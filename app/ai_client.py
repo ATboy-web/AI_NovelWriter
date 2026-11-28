@@ -12,6 +12,7 @@ AI客户端模块 v3.0 - 生产级AI服务接口
 - 多模型深度思考模式 (DeepSeek/GLM/Qwen/Kimi)
 """
 
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
@@ -510,11 +511,15 @@ class AIClient:
     def _log(self, msg: str):
         """日志记录（静默模式，不影响主流程）"""
         try:
-            from loguru import logger
+            from loguru import logger as _logger
 
-            logger.info(f"[AI] {msg}")
+            _logger.info(f"[AI] {msg}")
         except Exception as _silent_e:
-            logger.debug(f"[ai_client] 捕获异常: {_silent_e}")
+            # ❗ 这里**不能**再引用 `logger`：函数内的 `from loguru import logger`
+            # 会把它变成**局部名**，导入失败时 except 里用它必然抛
+            # `UnboundLocalError` —— 把"日志写不出去"升级成"主流程异常"，
+            # 而本方法的整个契约就是"不影响主流程"。（2026-11-28 补测时实测复现）
+            logging.getLogger(__name__).debug(f"[ai_client] 捕获异常: {_silent_e}")
 
     # ============================================================ 配置读取
 

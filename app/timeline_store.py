@@ -487,9 +487,19 @@ class TimelineStore:
             merged[key] = dict(raw)
 
         previous = [r for r in (world_line.get("events") or []) if isinstance(r, dict)]
-        previous_keys = {
-            (int(r.get("chapter", 0) or 0), str(r.get("event", "") or "")) for r in previous if r.get("event")
-        }
+        # ❗ 与上面手工表的循环同款容错：`chapter` 可能是作者手改出来的非数字。
+        # 旧实现是集合推导里直接 `int(...)` —— 一处坏数据会让整次合并抛
+        # `ValueError`，表现为"时间线页面打不开"，而画面上的错误信息只是
+        # 一句 `invalid literal for int()`，完全指不到是哪个事件坏了。
+        previous_keys: set[tuple[int, str]] = set()
+        for row in previous:
+            if not row.get("event"):
+                continue
+            try:
+                previous_keys.add((int(row.get("chapter", 0) or 0), str(row.get("event", "") or "")))
+            except (TypeError, ValueError):
+                logger.warning(f"[timeline_store] 世界线里有一条事件的 chapter 非法，已忽略: {row.get('event')!r}")
+                continue
         added = len(set(merged) - previous_keys)
         dropped = len(previous_keys - set(merged))
         ordered = [merged[k] for k in sorted(merged, key=lambda k: (k[0], k[1]))]

@@ -799,8 +799,22 @@ class MemoryManager:
         if page_file.exists():
             try:
                 events = json.loads(page_file.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as _silent_e:
-                logger.debug(f"[memory_manager] 捕获异常: {_silent_e}")
+                if not isinstance(events, list):
+                    # 内容不是列表同样是"读不出来"，按损坏处理（见下方说明）
+                    raise ValueError(f"分页内容不是列表：{type(events).__name__}")
+            except (OSError, json.JSONDecodeError, ValueError) as _silent_e:
+                # 🔴 **读失败绝不能当成"这一页是空的"**。
+                # 旧实现这里只记 debug，然后照常用 `events = []` 往下走 ——
+                # 于是紧接着的 `atomic_write_json(page_file, events)` 会把
+                # 一整页历史事件**覆盖成只剩新加的这一条**。
+                # 分页损坏（磁盘错误、手工编辑出错、进程被杀在写一半）本来就
+                # 是可诊断的问题，但被这一覆盖后，数据就真的没了。
+                # 现在的判据：读不出来就不写，让原文件留在磁盘上可人工修复，
+                # 并把原因记成 warning（debug 级别在这个场景太轻）。
+                logger.warning(
+                    f"[memory_manager] 时间线分页不可读，已跳过本次写入以保护现有事件: {page_file.name}: {_silent_e}"
+                )
+                return
 
         events.append(
             {

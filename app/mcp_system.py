@@ -731,6 +731,12 @@ class MCPServer:
             text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False, default=str)
             return self._ok(msg_id, {"content": [{"type": "text", "text": text}], "isError": False})
 
+        # ⚠️ 这条兜底也必须遵守"通知不回响应"：方法**登记在** `JSONRPC_METHODS`
+        # 里但本类没实现时（上游协议扩展了 `resources/list` 之类、本类还没接），
+        # 若来的是通知（无 id），返回 error 会违反 JSON-RPC 2.0 ——
+        # 客户端会把它当成"对某条请求的响应"，进而错配 request id。
+        if is_notification:
+            return None
         return self._error(msg_id, -32601, f"Method not implemented: {method}")
 
     @staticmethod

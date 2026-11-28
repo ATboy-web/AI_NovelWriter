@@ -14,7 +14,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+import pytest
 
 from app.panels import ui_kit
 from app.panels.base import BasePanel
@@ -186,3 +189,439 @@ class TestStatusAndConfirm:
         panel.set_status("出错", kind="error")
 
         assert seen == [("出错", "error")]
+
+
+class TestFocusSearch:
+    """`Ctrl+F` 的落点：优先本面板的搜索框，否则广度遍历找 `_ui_kit_search` 标记的控件。"""
+
+    def _panel(self, **attrs):
+        panel = Panel(FakeApp())
+        for key, value in attrs.items():
+            setattr(panel, key, value)
+        return panel
+
+    def test_direct_search_entry(self):
+        class Entry:
+            def __init__(self):
+                self.focused = False
+
+            def focus_set(self):
+                self.focused = True
+
+        entry = Entry()
+        panel = self._panel(_toolkit_search_entry=entry)
+
+        assert panel.focus_search() is True
+        assert entry.focused is True
+
+    def test_direct_entry_tcl_error_returns_false(self):
+        """控件已销毁时 `focus_set` 抛 TclError —— 降级成 False，不能炸。"""
+        import tkinter as tk
+
+        class Dead:
+            def focus_set(self):
+                raise tk.TclError("已销毁")
+
+        panel = self._panel(_toolkit_search_entry=Dead())
+
+        assert panel.focus_search() is False
+
+    def test_no_container(self):
+        assert Panel(FakeApp()).focus_search() is False
+
+    def test_finds_marked_child(self):
+        class Child:
+            _ui_kit_search = True
+
+            def __init__(self):
+                self.focused = False
+
+            def focus_set(self):
+                self.focused = True
+
+        target = Child()
+
+        class Container:
+            def winfo_children(self):
+                return [target]
+
+        panel = self._panel(container=Container())
+
+        assert panel.focus_search() is True
+        assert target.focused is True
+
+    def test_walks_into_grandchildren(self):
+        """搜索框可能嵌在 tool_content_frame 里两三层 —— 必须递归找。"""
+
+        class Leaf:
+            _ui_kit_search = True
+
+            def __init__(self):
+                self.focused = False
+
+            def focus_set(self):
+                self.focused = True
+
+        leaf = Leaf()
+
+        class Mid:
+            def winfo_children(self):
+                return [leaf]
+
+        class Root:
+            def winfo_children(self):
+                return [Mid()]
+
+        panel = self._panel(container=Root())
+
+        assert panel.focus_search() is True
+
+    def test_returns_false_when_no_marked_child(self):
+        class Child:
+            def winfo_children(self):
+                return []
+
+        class Container:
+            def winfo_children(self):
+                return [Child()]
+
+        assert self._panel(container=Container()).focus_search() is False
+
+    def test_winfo_children_tcl_error_returns_false(self):
+        import tkinter as tk
+
+        class Dead:
+            def winfo_children(self):
+                raise tk.TclError("已销毁")
+
+        assert self._panel(container=Dead()).focus_search() is False
+
+    def test_marked_child_focus_error_returns_false(self):
+        import tkinter as tk
+
+        class Child:
+            _ui_kit_search = True
+
+            def focus_set(self):
+                raise tk.TclError("已销毁")
+
+        class Container:
+            def winfo_children(self):
+                return [Child()]
+
+        assert self._panel(container=Container()).focus_search() is False
+
+    def test_falls_back_to_tool_content_frame(self):
+        class Child:
+            _ui_kit_search = True
+
+            def __init__(self):
+                self.focused = False
+
+            def focus_set(self):
+                self.focused = True
+
+        target = Child()
+
+        class Frame:
+            def winfo_children(self):
+                return [target]
+
+        panel = self._panel(tool_content_frame=Frame())
+
+        assert panel.focus_search() is True
+
+
+class TestOpenNovelDir:
+    """打开另一个作品要**交给宿主**的 `_load_novel` —— 自己拼流程必然漏步骤。"""
+
+    def test_empty_dir_returns_false(self):
+        assert Panel(FakeApp()).open_novel_dir("") is False
+        assert Panel(FakeApp()).open_novel_dir(None) is False
+
+    def test_no_host_loader(self):
+        """宿主没提供入口时返回 False 并告警（调用方据此提示）。"""
+        assert Panel(FakeApp()).open_novel_dir("/tmp/novel") is False
+
+    def test_delegates_to_host(self, tmp_path):
+        seen: list[Path] = []
+
+        class Host:
+            root = None
+            tool_content_frame = None
+
+            def _load_novel(self, path):
+                seen.append(path)
+
+        panel = Panel(Host())
+
+        assert panel.open_novel_dir(tmp_path) is True
+        assert seen == [tmp_path]
+
+    def test_loader_failure_returns_false(self):
+        class Host:
+            root = None
+            tool_content_frame = None
+
+            def _load_novel(self, *_a):
+                raise RuntimeError("作品损坏")
+
+        assert Panel(Host()).open_novel_dir("/tmp/x") is False
+
+    def test_non_callable_loader_is_ignored(self):
+        class Host:
+            root = None
+            tool_content_frame = None
+            _load_novel = "不是可调用对象"
+
+        assert Panel(Host()).open_novel_dir("/tmp/x") is False
+
+
+class TestAttributeProxying:
+    """属性代理：面板可以直接写 `self.ai_client`，与 v2 写法一致。"""
+
+    def test_read_forwards_to_host(self):
+        class Host:
+            ai_client = "AI-CLIENT"
+            root = None
+            tool_content_frame = None
+
+        panel = Panel(Host())
+
+        assert panel.ai_client == "AI-CLIENT"
+
+    def test_dunder_is_not_proxied(self):
+        """`copy` / `pickle` 会探测一堆 dunder，转发只会得到迷惑的 AttributeError。"""
+
+        class Host:
+            root = None
+            tool_content_frame = None
+
+        panel = Panel(Host())
+
+        with pytest.raises(AttributeError):
+            panel.__deepcopy__
+
+    def test_unbound_panel_raises_readable_error(self):
+        panel = Panel(None)
+
+        with pytest.raises(AttributeError, match="未绑定宿主"):
+            panel.ai_client
+
+    def test_local_write_does_not_leak_to_host(self):
+        class Host:
+            root = None
+            tool_content_frame = None
+
+        panel = Panel(Host())
+        panel.some_local = 1
+
+        assert "some_local" not in vars(panel.app), "面板写属性漏到了宿主身上"
+
+    def test_proxy_writes_class_forwards(self):
+        class Host:
+            root = None
+            tool_content_frame = None
+            shared = 0
+
+        class ProxyPanel(Panel):
+            panel_key = "test_proxy_panel"
+            proxy_writes = True
+
+        panel = ProxyPanel(Host())
+        panel.shared = 42
+
+        assert panel.app.shared == 42
+
+    def test_proxy_writes_still_keeps_private_locally(self):
+        class Host:
+            root = None
+            tool_content_frame = None
+
+        class ProxyPanel(Panel):
+            panel_key = "test_proxy_private_panel"
+            proxy_writes = True
+
+        panel = ProxyPanel(Host())
+        panel._secret = "x"
+
+        assert panel.__dict__["_secret"] == "x"
+        assert not hasattr(panel.app, "_secret")
+
+
+class TestDetach:
+    def test_detach_clears_host_and_built_flag(self):
+        class Host:
+            root = None
+            tool_content_frame = None
+
+        panel = Panel(Host())
+        panel.mark_built(True)
+
+        panel.detach()
+
+        assert panel.__dict__["app"] is None
+        assert panel.is_built is False
+
+    def test_on_hide_exception_still_detaches(self):
+        """`on_hide` 抛错也要完成脱离 —— 否则宿主退出时留着半死面板。"""
+
+        class Host:
+            root = None
+            tool_content_frame = None
+
+        class BadPanel(Panel):
+            panel_key = "test_bad_detach_panel"
+
+            def on_hide(self):
+                raise RuntimeError("on_hide 坏了")
+
+        panel = BadPanel(Host())
+
+        with pytest.raises(RuntimeError):
+            panel.detach()
+
+        assert panel.__dict__["app"] is None, "on_hide 抛错后没有脱离宿主"
+
+
+class TestBuildNotImplemented:
+    def test_base_build_raises(self):
+        panel = Panel(FakeApp())
+
+        with pytest.raises(NotImplementedError, match="build"):
+            BasePanel.build(panel, None)
+
+
+class TestConfirmAndApply:
+    """`confirm_and_apply` 是"删除/卸载"类不可逆操作的统一形态。
+
+    此前 `mcp_panel._on_remove` 与 `plugin_panel._on_uninstall` 是逐字相同的两份副本
+    （取选中项 → 确认 → 调管理器 → 按 `ok` 报结果），差别只有文案与方法名。
+    """
+
+    class Result:
+        def __init__(self, ok, message="完成"):
+            self.ok = ok
+            self.message = message
+
+    def test_cancelled_does_not_run_action(self, monkeypatch):
+        from app import dialogs
+
+        monkeypatch.setattr(dialogs, "confirm", lambda *_a, **_kw: False)
+        ran: list[bool] = []
+        panel = Panel(FakeApp())
+
+        result = panel.confirm_and_apply(prompt="确定删除？", title="删除", action=lambda: ran.append(True))
+
+        assert result is False
+        assert ran == [], "用户取消后仍然执行了动作"
+
+    def test_confirmed_runs_action_and_reports(self, monkeypatch):
+        from app import dialogs
+
+        monkeypatch.setattr(dialogs, "confirm", lambda *_a, **_kw: True)
+        seen: list[tuple] = []
+        panel = Panel(FakeApp())
+        panel._set_effect = lambda text, kind: seen.append((text, kind))
+
+        result = panel.confirm_and_apply(prompt="确定？", title="删除", action=lambda: self.Result(True, "已删除"))
+
+        assert result is True
+        assert seen == [("已删除", "success")]
+
+    def test_failure_reports_error_kind(self, monkeypatch):
+        from app import dialogs
+
+        monkeypatch.setattr(dialogs, "confirm", lambda *_a, **_kw: True)
+        seen: list[tuple] = []
+        panel = Panel(FakeApp())
+        panel._set_effect = lambda text, kind: seen.append((text, kind))
+
+        panel.confirm_and_apply(prompt="确定？", title="删除", action=lambda: self.Result(False, "删不掉"))
+
+        assert seen == [("删不掉", "error")]
+
+    def test_missing_effect_setter_is_silent(self, monkeypatch):
+        """子类没实现 `_set_effect` 时静默跳过状态栏更新 —— 不因此中断操作。"""
+        from app import dialogs
+
+        monkeypatch.setattr(dialogs, "confirm", lambda *_a, **_kw: True)
+        panel = Panel(FakeApp())
+
+        assert panel.confirm_and_apply(prompt="确定？", title="x", action=lambda: self.Result(True)) is True
+
+
+class TestAttachEvents:
+    """订阅范围：`topics` 参数优先；都为空时不订阅任何主题。"""
+
+    def _panel(self, topics=()):
+        class P(Panel):
+            panel_key = "test_attach_panel"
+            topics_of_interest = topics
+
+        return P(FakeApp())
+
+    def test_empty_topics_subscribes_nothing(self):
+        class Bus:
+            def __init__(self):
+                self.calls = []
+
+            def subscribe(self, topic, handler):
+                self.calls.append(topic)
+                return lambda: None
+
+        bus = Bus()
+
+        assert self._panel().attach_events(bus) == []
+        assert bus.calls == []
+
+    def test_uses_class_topics(self):
+        class Bus:
+            def __init__(self):
+                self.calls = []
+
+            def subscribe(self, topic, handler):
+                self.calls.append(topic)
+                return lambda: None
+
+        bus = Bus()
+        panel = self._panel(topics=("novel.opened", "chapter.saved"))
+
+        panel.attach_events(bus)
+
+        assert bus.calls == ["novel.opened", "chapter.saved"]
+
+    def test_explicit_topics_override_class(self):
+        class Bus:
+            def __init__(self):
+                self.calls = []
+
+            def subscribe(self, topic, handler):
+                self.calls.append(topic)
+                return lambda: None
+
+        bus = Bus()
+        panel = self._panel(topics=("a",))
+
+        panel.attach_events(bus, topics=("b",))
+
+        assert bus.calls == ["b"]
+
+    def test_wildcard_collapses_to_single(self):
+        """通配已覆盖一切 —— 与具体主题同订会让同一事件投递两遍。"""
+        from app.events import WILDCARD
+
+        class Bus:
+            def __init__(self):
+                self.calls = []
+
+            def subscribe(self, topic, handler):
+                self.calls.append(topic)
+                return lambda: None
+
+        bus = Bus()
+        panel = self._panel(topics=(WILDCARD, "novel.opened"))
+
+        panel.attach_events(bus)
+
+        assert bus.calls == [WILDCARD]

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from app.memory_manager import CharacterDataGuardError
@@ -284,9 +285,16 @@ class GenerateCharacters:
 
         # 保存角色文件
         saved_count = 0
-        chars_dir = self.memory.novel_dir / "characters" if hasattr(self.memory, "novel_dir") else None
-        if chars_dir is None:
-            chars_dir = self.memory.memory_dir.parent / "characters"
+        # ❗ 判据必须落在**值**上，不能落在"属性是否存在"上：
+        # `hasattr(memory, "novel_dir")` 在 `novel_dir is None` 时也返回 True，
+        # 于是 `None / "characters"` 直接抛 TypeError —— 下面 289 行的回落
+        # 永远走不到，表现为"角色生成成功但一个文件都没存"（且无告警）。
+        # 这与 `novel_agent` 里 `str(None)` 得到 `"None"` 是同一类错误。
+        novel_dir = getattr(self.memory, "novel_dir", None)
+        if novel_dir:
+            chars_dir = Path(novel_dir) / "characters"
+        else:
+            chars_dir = Path(getattr(self.memory, "memory_dir", Path("."))).parent / "characters"
         chars_dir.mkdir(exist_ok=True)
 
         for name, info in chars.items():

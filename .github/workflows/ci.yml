@@ -324,7 +324,7 @@ jobs:
     name: CI Status
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [ lint, test, build-android, security ]
+    needs: [ lint, test, build-android, security, release ]
     if: always()
     steps:
       - name: Check status
@@ -343,6 +343,12 @@ jobs:
             name="${pair%%=*}"
             result="${pair#*=}"
             echo "- $name: $result"
+            # release 只在 tag 上跑，非 tag 推送必然是 skipped —— 那是正常的；
+            # 但**真跑了却失败**（EXE 打不出/Release 建不上）必须让汇总变红，
+            # 否则"CI 绿"会和"发版失败"同时成立。
+            if [ "$name" = "release" ] && [ "$result" = "skipped" ]; then
+              continue
+            fi
             if [ "$result" != "success" ]; then
               failed=1
             fi

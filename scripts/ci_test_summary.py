@@ -58,7 +58,14 @@ def _counts(tail: str) -> tuple[int, int]:
 
 
 def _conclusion(tail: str, failed: int) -> str:
-    if failed or "Required test coverage" in tail or "ERROR at setup" in tail:
+    """判定这次 pytest 是否失败。
+
+    ⚠️ 只认 `not reached`：覆盖率达标时 pytest 也会打印
+    `Required test coverage of 97.0% reached.` —— 早期版本写成
+    `"Required test coverage" in tail`，于是**全绿也发了一个 failure 的 check run**
+    （三个 Python 版本各一个红叉，比没有诊断更误导）。
+    """
+    if failed or "not reached" in tail or "ERROR at setup" in tail:
         return "failure"
     return "success"
 
@@ -111,8 +118,10 @@ def publish(
         with urllib.request.urlopen(request, timeout=30) as response:
             print(f"[ci-summary] 已发布 {name}（HTTP {response.status}）")
         return True
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
-        # 诊断通道失败不能拖垮作业
+    except Exception as exc:  # noqa: BLE001 - 诊断通道失败绝不能拖垮作业
+        # 这里刻意捕获**所有**异常（不只是 URLError）：权限不足（fork PR 的
+        # GITHUB_TOKEN 是只读）、限流、DNS 失败、甚至 GitHub 改字段导致 422，
+        # 任何一种都不该把"测试通过"变成"CI 失败"。主判据是 pytest 的退出码。
         print(f"[ci-summary] 发布失败（忽略）：{type(exc).__name__}: {exc}")
         return False
 

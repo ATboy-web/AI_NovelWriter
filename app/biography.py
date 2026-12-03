@@ -69,13 +69,26 @@ def character_rows(characters: Mapping[str, Any]) -> list[tuple[str, tuple]]:
     """角色 → Treeview 行。列：角色 / 分类 / 阵营 / 重要度 / 传记。
 
     `iid` 用 `ch{角色名}`；角色名可能含空格但不会是 `#`，故与分支行不冲突。
+
+    ❗ 必须容忍"值不是字典"与"重要度不是数字"：`characters.json` 是用户可见的
+    文件（面板里还能手改），写坏一条就整列渲染崩掉。`filter_characters` 早就
+    做了这层防护，这里此前漏了 —— 表现是"打开传记面板白屏"，错误信息只有
+    `'str' object has no attribute 'get'`，指不到是哪个角色坏了。
     """
+
+    def info_of(name: str) -> dict:
+        raw = characters.get(name)
+        return raw if isinstance(raw, dict) else {}
+
+    def importance_of(name: str) -> int:
+        try:
+            return int(info_of(name).get("importance", 5) or 5)
+        except (TypeError, ValueError):
+            return 5
+
     rows: list[tuple[str, tuple]] = []
-    for name in sorted(
-        characters,
-        key=lambda n: (-int((characters[n] or {}).get("importance", 5) or 5), str(n)),
-    ):
-        info = characters.get(name) or {}
+    for name in sorted(characters, key=lambda n: (-importance_of(n), str(n))):
+        info = info_of(name)
         has_bio = "✓" if (info.get("biography") or info.get("biography_file")) else "—"
         rows.append(
             (

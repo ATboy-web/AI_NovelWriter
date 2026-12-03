@@ -584,21 +584,45 @@ class TestActionButtons:
         assert warnings and "请先打开小说" in warnings[0][1]
 
     def test_open_dir_success_and_failure(self, panel, tracker, monkeypatch, tmp_path):
+        from app import usage_ui
+
         monkeypatch.setattr(tracker, "_novel_dir", tmp_path)
         opened = []
-        monkeypatch.setattr("os.startfile", lambda p: opened.append(p))
+        # ❗ 不能直接 patch `os.startfile`：那是 **Windows 专有** API，
+        # 在 Linux 上 `monkeypatch.setattr` 会因属性不存在而报 AttributeError
+        # （CI 上就是这么红的）。patch 我们自己的分发函数即可，跨平台一致。
+        monkeypatch.setattr(usage_ui, "_system_open", lambda p: opened.append(p))
         panel._open_usage_dir()
-        assert opened and opened[0].endswith("usage")
+        assert opened and str(opened[0]).endswith("usage")
         assert (tmp_path / "usage").is_dir()
 
         def boom(_p):
             raise OSError("无资源管理器")
 
-        monkeypatch.setattr("os.startfile", boom)
+        monkeypatch.setattr(usage_ui, "_system_open", boom)
         infos = []
         monkeypatch.setattr("app.usage_ui.dialogs.showinfo", lambda *a: infos.append(a))
         panel._open_usage_dir()
         assert infos and "无法自动打开" in infos[0][1]
+
+    def test_system_open_dispatches_by_platform(self, monkeypatch):
+        """`_system_open` 三个平台分支各走各的命令（此前只有 Windows 能开）。"""
+        from app import usage_ui
+
+        called = []
+        monkeypatch.setattr("os.startfile", lambda p: called.append(("win", p)), raising=False)
+        monkeypatch.setattr(usage_ui.subprocess, "Popen", lambda args: called.append(("nix", args)))
+
+        monkeypatch.setattr(usage_ui.sys, "platform", "win32")
+        usage_ui._system_open(Path("D:/x"))
+        monkeypatch.setattr(usage_ui.sys, "platform", "darwin")
+        usage_ui._system_open(Path("/tmp/x"))
+        monkeypatch.setattr(usage_ui.sys, "platform", "linux")
+        usage_ui._system_open(Path("/tmp/x"))
+
+        assert called[0][0] == "win"
+        assert called[1][1][0] == "open"
+        assert called[2][1][0] == "xdg-open"
 
     def test_copy_summary_success_and_tclerror(self, panel):
         panel.usage_summary_var = FakeVar("累计 1k tokens")

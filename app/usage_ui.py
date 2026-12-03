@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
@@ -36,6 +38,26 @@ from .token_estimator import format_tokens
 from .usage_tracker import usage_tracker
 
 __all__ = ["UsagePanelMixin", "TASK_LABELS", "summarize_rows", "format_cost_cell"]
+
+
+def _system_open(path: Path) -> None:
+    """用系统默认方式打开目录 —— **跨平台**。
+
+    此前这里是裸的 `os.startfile(...)`：那是 Windows 专有 API，Linux/macOS 上
+    根本没有这个属性，靠外层 `except AttributeError` 兜住 ⇒ 用户点"打开目录"
+    只会看到"无法自动打开"，功能等于不存在。
+    （`panels/illustration|mcp|plugin_panel` 早已各自写过 win/darwin/else 三支分发，
+    这里是第四处；后续若收敛成公共工具，优先改它们共同的调用点。）
+    """
+    if sys.platform.startswith("win"):
+        import os
+
+        os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606 - 本地目录
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])  # noqa: S603,S607 - 固定命令名
+    else:
+        subprocess.Popen(["xdg-open", str(path)])  # noqa: S603,S607 - 固定命令名
+
 
 #: 任务类型的显示名（面板与 CSV 都用它）
 TASK_LABELS = {
@@ -430,9 +452,7 @@ class UsagePanelMixin:
         path = target / "usage"
         path.mkdir(parents=True, exist_ok=True)
         try:
-            import os
-
-            os.startfile(str(path))  # noqa: S606 - 打开资源管理器
+            _system_open(path)
         except (AttributeError, OSError) as exc:
             dialogs.showinfo("用量目录", f"{path}\n（无法自动打开：{exc}）")
 

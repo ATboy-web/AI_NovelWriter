@@ -40,6 +40,24 @@ def _clean_text() -> str:
     return "他推开门，风灌进来，桌上的纸翻了一页。"
 
 
+def _synthetic_rules() -> list:
+    """**自带**的规则样本，不依赖"本机装过技能库"。
+
+    此前这里用 get_skill_library().enabled_skills()：CI 上没有用户技能目录，
+    拿到空列表，三条用例直接红（本地因为装过技能才绿 —— 典型的
+    "测试依赖开发机数据"）。_select_rules / review_criteria 收的是普通对象列表，
+    直接构造 SkillRule 即可，顺便把等级组合固定下来。
+    """
+    from app.skill_library import SkillRule
+
+    return [
+        SkillRule(level="A", title="1. 翻案腔", body="", order=1),
+        SkillRule(level="B", title="2. 对举套式", body="", order=2),
+        SkillRule(level="F", title="6. 解释性插入语", body="", order=3),
+        SkillRule(level="X", title="3. 禁区规则", body="", order=4),
+    ]
+
+
 class TestSelectRules:
     """`_select_rules(rules, preset)`：按 rule_ids 显式挑，或按 include_levels 挑。
 
@@ -48,12 +66,7 @@ class TestSelectRules:
 
     @staticmethod
     def _real_rules() -> list:
-        from app.skill_library import get_skill_library
-
-        library = get_skill_library()
-        if library is None:
-            pytest.skip("技能库不可用")
-        return [rule for skill in library.enabled_skills() for rule in skill.rules]
+        return _synthetic_rules()
 
     def test_rule_ids_take_precedence(self):
         """`rule_ids` 非空时只按编号挑，不再看等级。"""
@@ -554,12 +567,7 @@ class TestReviewCriteria:
 
     @staticmethod
     def _rules():
-        from app.skill_library import get_skill_library
-
-        library = get_skill_library()
-        if library is None:
-            pytest.skip("技能库不可用")
-        return [rule for skill in library.enabled_skills() for rule in skill.rules]
+        return _synthetic_rules()
 
     def test_contains_three_sections(self):
         text = wp.review_criteria(self._rules())

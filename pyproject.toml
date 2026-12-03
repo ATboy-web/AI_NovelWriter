@@ -38,12 +38,12 @@ dependencies = [
 # 被迫安装一个数百 MB、永不使用的重型依赖。
 vector = ["chromadb>=0.4.0"]
 dev = [
-    "pytest>=7.0",
-    "pytest-cov>=4.0",
-    "pytest-asyncio>=0.23",
-    "respx>=0.20",
-    "ruff>=0.1.0",
-    "mypy>=1.0",
+    "pytest>=7.0,<10",
+    "pytest-cov>=4.0,<8",
+    "pytest-asyncio>=0.23,<2",
+    "respx>=0.20,<1",
+    "ruff>=0.16,<0.17",
+    "mypy>=1.0,<3",
     # backend/tests 需要导入 backend/shared/middleware（FastAPI/Starlette 中间件）
     # 与 JWT 验签逻辑，否则该目录下的测试在 CI 中无法收集。
     "fastapi>=0.110",
@@ -110,6 +110,13 @@ ignore = ["E501", "E701", "E702", "W291", "W293"]
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true
+# ❗ 固定平台的类型口径：mypy 默认按**运行平台**裁剪 `if sys.platform == ...`
+# 分支，于是同一份代码在 Windows（开发机）与 Linux（CI）会得到不同结论 ——
+# 2026-11-21 之后 CI 长期红的真因就是它：`app/secure_config.py` 的
+# `_crypt32` 只在 win32 分支赋值，Linux 上那段不被分析 ⇒ 4 条 has-type 错误，
+# 而本机（Windows）永远看不到。固定成 linux 让"本地绿 = CI 绿"。
+# 代价：win32 专有分支不再被类型检查 ⇒ 平台专有属性请在类体里显式声明类型。
+platform = "linux"
 
 [tool.coverage.run]
 source = ["app"]
@@ -285,4 +292,12 @@ precision = 1
 #       再怎么补也不会超过上界，不需要每批都去改数字；
 #     - 剩余未覆盖集中在**不可达分支**（策略冗余、条件重叠）与
 #       模块级导入兜底，继续抬阈值只会逼人写"测试假绿"。
-fail_under = 98.6
+#   2026-12-03 修正为 **97.0**（依据换成"CI 平台上实测"，而不是 Windows 本地）：
+#     - 98.6 是按 **Windows 本地**的 99.24 定的，但 CI 跑 ubuntu：
+#       Tk 用例整体 skip、win32 分支不执行，实测只有 **97.41%**
+#       ⇒ 阈值高于最低平台，pytest-cov 在「Run tests」这一步就失败，
+#       后面的 Coverage gate 与可见性步骤全被跳过（连"实测多少"都看不到）。
+#     - 同一事实：Windows 100% / Linux 97.4% ⇒ 按**最低平台**取 97.0，留 0.4 缓冲。
+#     - 上界 = 97.0 + 4.0 = 101 > 100 ⇒ 棘轮退化为"永不误报"，符合接近封顶的形态。
+#     - 每次调整前请**先在 CI 上实测**（见 docs/CI_TROUBLESHOOTING.md），不要用本地数字。
+fail_under = 97.0

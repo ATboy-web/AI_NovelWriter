@@ -25,7 +25,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from cryptography.fernet import Fernet
 
@@ -51,6 +51,12 @@ class _WindowsDPAPI:
     """
 
     _AVAILABLE = False
+    # ❗ 显式声明：这两个属性只在「sys.platform == win32」分支里赋值，
+    # 而 mypy 会按**运行平台**裁剪分支 —— 在 Linux 上那段根本不被分析，
+    # 于是 self._crypt32 成了"无定义"，报到 4 个调用点（has-type 错误）。
+    # 声明成 Any 既消除平台差异，也如实表达"可能根本没有这个对象"。
+    _crypt32: Any
+    _kernel32: Any
 
     class _DATA_BLOB(ctypes.Structure):
         _fields_ = [

@@ -287,10 +287,16 @@ class AppConfig:
         # 只有「磁盘上原本就有旧格式文件」才需要留档 —— 全新安装没东西可备份
         self._migration_backup_pending = migrated and file_existed
         if migrated:
+            # 显式收窄类型：`config` 是 `Dict[str, object]`（DEFAULT_CONFIG.copy()），
+            # 直接 `config[PROFILES_SECTION]["active_profile"]` 会被 mypy 判成
+            # "object 不可下标"。顺手做一次防御读取：万一将来 normalize 出岔子，
+            # 这里只会少打一个字段，而不是在启动路径上抛 TypeError。
+            section = config.get(PROFILES_SECTION)
+            active = section.get("active_profile", "") if isinstance(section, dict) else ""
             logger.info(
                 "配置已升级为多 Profile 结构（schema_version=%s，active_profile=%s）",
                 PROFILES_SCHEMA_VERSION,
-                config[PROFILES_SECTION]["active_profile"],
+                active,
             )
         return config
 

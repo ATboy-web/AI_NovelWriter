@@ -27,15 +27,29 @@ on:
 env:
   PYTHON_VERSION: '3.11'
 
+# 最小权限：默认只读。此前**没有**这个块 —— 实际权限取决于仓库设置，
+# 若仓库是 "Read and write permissions" 则每个作业都手握写权限，
+# 第三方 action（含 `@v3` 之类的浮动 tag）就能改仓库。
+# 发布作业单独提 `contents: write`，其余一律只读。
+permissions:
+  contents: read
+
+# 同一 PR 的新推送取消旧运行（排队中的旧运行没有意义，还占并发额度）。
+# push 到 main 不取消：可能正处在发布（tag）流程里，中断会留下半成品 Release。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # ---------- 代码质量 ----------
   lint:
     name: Lint (ruff + mypy)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -79,14 +93,21 @@ jobs:
   test:
     name: Tests (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    # 30 分钟上限：实测全量约 9.5 分钟。没有上限时，一个卡死的用例会
+    # 一直占着 runner（默认 6 小时），既烧额度又让后续提交排队。
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # 把 pytest 结果发布成公开可读的 check run（诊断通道，见脚本注释）
+      checks: write
     strategy:
       fail-fast: false
       matrix:
         python-version: [ '3.11', '3.12', '3.13' ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -98,9 +119,23 @@ jobs:
       - name: Run tests
         # 显式列出两个测试目录：pyproject 的 testpaths 只在无参数运行时生效，
         # 历史上写成 `pytest tests/` 导致 backend/tests 从未在 CI 中执行。
+        #
+        # `tee pytest.log` + `pipefail`：日志既要给 Actions 看，也要留给下一步
+        # 发布成 check run（原始日志需要 admin 权限才能从 API 读，见脚本注释）。
         run: |
+          set -o pipefail
           python -m pytest tests/ backend/tests/ -v --tb=short \
-            --cov=app --cov-report=xml --cov-report=json --cov-report=term-missing
+            --cov=app --cov-report=xml --cov-report=json --cov-report=term-missing \
+            2>&1 | tee pytest.log
+
+      - name: Publish test summary
+        # `always()`：成功也发（只含汇总），失败时才是真正要紧的诊断入口。
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python scripts/ci_test_summary.py pytest.log --python "${{ matrix.python-version }}"
 
       - name: Coverage gate
         # 2026-09-17 起为**阻断式**。此前覆盖率可以任意下降而无人拦截：
@@ -118,6 +153,10 @@ jobs:
       # "整个桌面端测到 86%"——实测全 app 口径只有 50%。
       # 本步不改判定，只把真实风险面**摆到 CI 日志里**，并给出补测优先级。
       - name: Coverage visibility (full-app scope)
+        # 即使测试失败也要跑：覆盖率数字正是排查"为什么红"的关键信息。
+        # 此前没有 always()，于是 pytest 一失败这些步骤全被跳过，
+        # 日志里连"实测多少"都看不到。
+        if: always()
         run: python scripts/coverage_visibility.py --report coverage.json --json-out coverage_visibility.json
 
       # P1-6：后端此前从不计覆盖率（--cov=app 只统计桌面端）。
@@ -126,6 +165,7 @@ jobs:
       # 注意：服务入口测试用子进程隔离（两个服务的包名都叫 app），
       # 子进程内的执行不计入本报告，故这里反映的是进程内可测部分。
       - name: Backend coverage (visibility)
+        if: always()
         # 用后端专用 rc（backend/.coveragerc，其中 fail_under=0），
         # 不在命令行传覆盖率阈值参数：tests/test_coverage_gate.py 明确禁止那样做
         # （会制造第二个阈值真相源）。根 pyproject 的阈值是**桌面端**的，不适用于后端。
@@ -134,7 +174,7 @@ jobs:
             --cov=backend --cov-report=json:coverage-backend.json --cov-report=term
 
       - name: Upload coverage
-        if: matrix.python-version == '3.13'
+        if: always() && matrix.python-version == '3.13'
         uses: codecov/codecov-action@v4
         with:
           file: ./coverage.xml
@@ -146,8 +186,9 @@ jobs:
   build-android:
     name: Android Build (debug)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: actions/setup-java@v4
         with:
@@ -193,8 +234,9 @@ jobs:
   security:
     name: Security Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check for secrets
         # P2-10：原先用 `@main` —— 上游任何一次提交都会直接改变本仓的扫描行为，
@@ -203,7 +245,7 @@ jobs:
         with:
           extra_args: --only-verified
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -226,12 +268,13 @@ jobs:
     needs: [ lint, test ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -259,7 +302,7 @@ jobs:
         run: python scripts/release_notes.py "${GITHUB_REF_NAME#v}" --out release_notes.md
 
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: installer/dist/AI_NovelWriter.exe
           body_path: release_notes.md
@@ -272,14 +315,31 @@ jobs:
   status:
     name: CI Status
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [ lint, test, build-android, security ]
     if: always()
     steps:
       - name: Check status
+        # 四个作业**全部**参与判定。
+        # 旧实现漏了 `security`：它失败了这一步仍然打印 "CI passed"，
+        # 于是仓库徽章是绿的、真实漏洞扫描却是红的 —— 比没有汇总更糟。
+        # 同时不再把 `cancelled` 当成通过（超时/手动取消都在这里显形）。
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          ANDROID: ${{ needs.build-android.result }}
+          SECURITY: ${{ needs.security.result }}
         run: |
-          if [ "${{ needs.lint.result }}" == "failure" ] || \
-             [ "${{ needs.test.result }}" == "failure" ] || \
-             [ "${{ needs.build-android.result }}" == "failure" ]; then
+          failed=0
+          for pair in "lint=$LINT" "test=$TEST" "build-android=$ANDROID" "security=$SECURITY"; do
+            name="${pair%%=*}"
+            result="${pair#*=}"
+            echo "- $name: $result"
+            if [ "$result" != "success" ]; then
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
             echo "CI failed"
             exit 1
           fi

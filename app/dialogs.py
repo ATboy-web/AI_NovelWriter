@@ -357,7 +357,9 @@ def edit_items(
     def edit_selected() -> None:
         index = selected_index()
         if index is None:
-            return
+            # 需真实 Tk 交互才可达（要先建窗口、且列表保持未选中）。
+            # 覆盖率口径是 `-k "not Tk"`，Tk 用例被整体排除，故不可计。
+            return  # pragma: no cover - 真实 Tk 交互
         value = ask_text(win, "编辑条目", "内容：", initial=model.get(index), validate=_non_empty)
         if value is not None and model.edit(index, value):
             refresh(index)
@@ -365,7 +367,7 @@ def edit_items(
     def remove_selected() -> None:
         index = selected_index()
         if index is None:
-            return
+            return  # pragma: no cover - 真实 Tk 交互
         if model.remove(index):
             refresh(index)
 

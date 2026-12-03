@@ -111,7 +111,7 @@ class TestAntiSlopCheck:
         assert _agent()._call_anti_slop_check("正文") == []
 
 
-class TestKnowledgeGraphContext:
+class TestGraphContext:
     def test_returns_string(self, monkeypatch):
         from app import writing_skills
 

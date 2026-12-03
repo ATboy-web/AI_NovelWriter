@@ -96,7 +96,7 @@ class TestChmodTolerance:
         assert any("chmod" in str(line) or "OSError" in str(line) for line in logs)
 
 
-class TestKeyRotation:
+class TestSecretRotation:
     """`_rotate_key` 是**解密失败后的恢复路径**：备份旧密钥、生成新密钥。
 
     它接一个 `exc` 参数（触发轮换的那个异常），用于日志归因。

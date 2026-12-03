@@ -135,7 +135,7 @@ class TestProviderDisableIsExplicit:
 # ====================================================================== 评审故障必须降级
 
 
-class TestReviewFailureDoesNotKillChapter:
+class TestReviewFailureDoesNotDropChapter:
     """评审是**质量门**，不是出稿的前置条件。
 
     上一版把评审的 `allow_reasoning_fallback` 改成 False（对：不拿工作笔记当成品），

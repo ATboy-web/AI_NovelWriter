@@ -619,7 +619,11 @@ class NovelAgent:
             result.append(latest[:lb])
             used += lb
         for ch in reversed(chapters[:-1]):
-            if used >= budget:
+            # 数学上不可达：`used` 的初值是 `0.4 * budget`，之后每轮只加上
+            # `0.3 * (budget - used)`，即 `used_n = budget - 0.7^n * (budget - used_0)`，
+            # 对任何正的 budget 都严格小于 budget（只收敛、不超过）。
+            # 保留是为了预算口径将来变化时仍有一道硬闸。
+            if used >= budget:  # pragma: no cover - 0.7^n 收敛，永不达上界
                 break
             cb = min(int((budget - used) * 0.3), len(ch))
             if cb > 50:

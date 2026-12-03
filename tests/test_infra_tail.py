@@ -104,7 +104,7 @@ class TestAnnotateNonListPage:
         assert manager.annotate_event(1, "目标事件", location="山门") is True, "非 dict 条目挡住了后面的匹配"
 
 
-class TestKeywordCacheCap:
+class TestCacheCapForKeywords:
     def test_cache_cleared_when_full(self, monkeypatch):
         """关键词缓存到上限要整体清空（1268）—— 否则长跑内存缓慢上涨。"""
         monkeypatch.setattr(mm.MemoryManager, "_KW_CACHE", {})

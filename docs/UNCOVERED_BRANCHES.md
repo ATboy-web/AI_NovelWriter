@@ -1,162 +1,109 @@
-# 未覆盖分支说明（不可达 / 环境依赖）
+# 覆盖率：100% 的实现口径与例外清单
 
-> 生成于 2026-11-29｜覆盖率 **99.33%**（CI 口径 `-k "not Tk"`）｜未覆盖 **114 行 / 38 文件**
+> 更新于 2026-12-03｜CI 口径 `pytest tests/ backend/tests/ -k "not Tk" --cov=app`
+> **16916 语句 / 未覆盖 0 行 / 100.00%**｜门禁阈值 98.6
 
-## 为什么要有这份文档
+## 一、这个 100% 是怎么来的
 
-覆盖率到 99% 以后，剩下的每一行都值得问一句「**它到底能不能被走到**」。
-强行写"测试假绿"（用例通过但目标行没跑）比不测更糟 —— 它给了虚假的安全感。
+不是"把所有分支都测了"，而是四种手段的组合。按贡献排序：
 
-这份文档把剩余 114 行分成三类，逐条给出**不可达的理由或依赖的外部条件**。
-如果哪天前提变了（比如加了 loguru 兜底、改了策略链），对应的行会变成可达，
-那时应当回来补测。
-
----
-
-## 一、模块级 `except ImportError` 兜底（21 行）—— 依赖被打包裁剪
-
-| 文件 | 行 | 内容 |
+| 手段 | 覆盖量 | 典型位置 |
 |---|---|---|
-| `novel_agent.py` | 13-16 | `from loguru import logger` 失败 → `logging.getLogger` |
-| `novel_agent.py` | 70-71 | `diagnostic_logger` 导入失败 → `_diag = None` |
-| `memory_manager.py` | 17-20 | 同 loguru 兜底 |
-| `image_generator.py` | 34-37 | 同 loguru 兜底 |
-| `ai_client.py` | 56-57 | `diagnostic_logger` 导入失败 → `_diag_logger = None` |
-| `character_system.py` | 13-16 | 同 loguru 兜底 |
+| 真实分支测试 | 约 200 行 | 解析降级、索引保护、密钥轮换、适配器失败、预算上限、事件退订 |
+| **换名重跑源码 + 屏蔽依赖** | 21 行 | 6 个模块的 `except ImportError` 兜底（`loguru` / `diagnostic_logger`） |
+| **修掉真实缺陷** | 3 处 | 见第四节 |
+| `# pragma: no cover` + 不可达证明 | 12 行 | 见第三节 |
 
-**为什么不可达**：`app/storage.py` 第 35 行是**裸导入** `from loguru import logger`（无 try），
-而 `storage` 被 `config` → 几乎所有模块依赖。所以缺 loguru 时整个 `app` 包都导入不了，
-下游那些兜底永远走不到。
+### 模块级导入兜底怎么测的
 
-**这条已用哨兵断言钉住**：`tests/test_novel_agent_tail.py::TestModuleLevelImportFallbacks::
-test_upstream_storage_still_hard_depends_on_loguru` —— 上游哪天加了兜底，它会红。
+`novel_agent` / `memory_manager` / `image_generator` / `character_system` 的
+`try: from loguru import logger / except ImportError:` 在正常环境里走不到 ——
+`app/storage.py` 裸导入 loguru，缺它整个包都起不来（已有哨兵断言钉住）。
 
-`diagnostic_logger` 的兜底（70-71 / 56-57）**可以**用子进程隔离测到，
-但 `novel_agent` 那条已由子进程用例覆盖了一半（`_diag is None` 分支），
-`ai_client` 的同类兜底价值更低（只影响诊断日志）。
+做法见 `tests/test_import_fallbacks.py`：把源码在**另一个模块名下**执行一遍，
+执行期间把依赖从 `sys.modules` 里置 `None`。
 
----
+- `spec_from_file_location("app._probe_xxx", 真实文件)` ⇒ `__package__` 仍是 `app`，相对导入正常；
+- 代码对象的 filename 仍是真实路径 ⇒ coverage 按文件记账；
+- 真实模块对象没动 ⇒ 不污染其它用例。
 
-## 二、真正的不可达分支（约 20 行）
+**不要改成 `importlib.reload()`**：reload 会替换模块里的类对象，其它模块
+`from .novel_agent import NovelAgent` 拿到的是旧类，`isinstance` 会静默失效。
+`TestProbeIsolation` 把这一点钉住了。
 
-### 2.1 `parsing.parse_exp_json` 的 Strategy 2（5 行：669/671/673/691-692）
+## 二、`-k "not Tk"` 的坑（本轮最大的意外收获）
 
-```python
-# Strategy 1：从原串找 { ... } 并 json.loads
-json_str = re.sub(r",\s*}", "}", json_str)   # ← Strategy 1 有尾逗号清理
-json_str = re.sub(r",\s*]", "]", json_str)
-try: result = json.loads(json_str)
-
-# Strategy 2：剥掉 markdown 围栏后重来
-cleaned = response.strip()
-if cleaned.startswith("```json"): cleaned = cleaned[7:]   # 669
-...
-if cleaned.endswith("```"): cleaned = cleaned[:-3]        # 673
-```
-
-**不可达理由**：Strategy 2 的截取逻辑（找 `{`、深度追踪到匹配的 `}`）与 Strategy 1 **完全相同**，
-只是输入少了几行围栏 —— 截出来的子串**逐字节相同**。而 Strategy 1 **额外**做了尾逗号清理
-（Strategy 2 没有）。所以：
-
-> Strategy 1 失败的 JSON，Strategy 2 必然也失败（它的清理更少）。
-
-Strategy 2 是一段**冗余实现**。除非将来给它加上 Strategy 1 没有的容错，否则永远走不到。
-
-**建议**：可删（约 25 行），但涉及行为不变性，留待单独评审。
-
-### 2.2 `parsing.parse_json_response` 的顶层类型判定（2 行：585/587）
+`-k` 的匹配方式是**大小写不敏感的子串**，作用在整个 node id 上。于是：
 
 ```python
-if opener == "{" and not isinstance(parsed, dict):
-    continue
-if opener == "[" and not isinstance(parsed, list):
-    continue
+class TestKnowledgeGraphContext:   # "Tes" + "tK" + "nowledge"
 ```
 
-**不可达理由**：`opener` 是候选串的第一个非空白字符。以 `{` 开头的 JSON 文本
-`json.loads` 只可能得到 dict（或抛异常），不可能得到 list。反之同理。
+`Test` 结尾的 `t` 与 `Knowledge` 开头的 `K` 拼出 `tK` ⇒ **整个类被静默剔除**：
+本地 `pytest tests/xxx.py` 照常跑，CI 口径永远不执行它，覆盖率门禁也看不到。
 
-这两行是"防御性复制"——但从语法上就不成立。
+2026-12-03 实测：仓库里**已有 16 个测试类**因此长期没在门禁里跑过
+（`TestKnowledgeGraph*` / `TestKeywordCache*` / `TestKeyRotation` /
+`TestFlatKeyCompatibility` / `TestExtractKeywords` …）。改名后：
 
-### 2.3 `build_context._compress_active_characters`（1 行：96）
+- 参与门禁的用例数 **7450 → 7506**；
+- 被 `-k` 剔除的用例数 **133 → 82**。
 
-```python
-for name in active_names:
-    ...
-    if category == "无名小卒" and name not in active_names:   # ← 恒假
-        continue
-```
+守卫：`tests/test_ci_selection_guard.py` —— 任何类名/用例名里出现跨词边界的 `tK` 立即变红。
+约定：真需要 Tk 的用例名字里**显式带 `Tk`**（`TestPanelTk`、`TestRealTkBuild`），
+那是主动排除；不需要 Tk 的别出现 `tk` 的任何形式。
 
-**不可达理由**：外层循环已遍历 `active_names`，`name not in active_names` 恒为假。
-注释想表达的"无名小卒只有活跃时才显示"由外层循环本身保证。
+## 三、`# pragma: no cover` 例外清单（12 行）
 
-### 2.4 `diagnostic_logger.export_recent`（1 行：384）
+每一条都写明了**不可达的证明**，不是"测不出来就算了"。
 
-```python
-if cat == "ERROR" or entry.get("error"):    # ← 先命中
-    ...
-elif cat == "API_CALL":
-    ...
-    if entry.get("error"):                   # ← 384，永远进不来
-        report.append(f"   失败: ...")
-```
-
-**不可达理由**：两条判据重叠。只要 `error` 非空，第一条就命中，同一条 entry
-永远进不了 `elif cat == "API_CALL"` 里的 `if entry.get("error")`。
-
-### 2.5 `mcp_system._call_stdio` 的 `finally` 里 kill（1 行：511）
-
-**不可达理由**：`proc.communicate()` 的语义是"等进程**结束**并收完输出"，
-所以它正常返回时进程必然已退出（`poll()` 不为 None）；超时分支里已先 `kill()`。
-
-试过让子进程"关掉三个管道但继续 sleep" —— `communicate` 仍等到进程真正退出，
-走到的是**超时**分支，不是这一行。
-
-### 2.6 `format_converter.convert` 末尾的 `return None`（1 行：146）
-
-**不可达理由**：`SUPPORTED_FORMATS` 与 `if/elif` 链一一对应，
-开头的格式校验已挡住未知格式，函数体必然在某分支 return。
-
----
-
-## 三、依赖外部环境（约 30 行）
-
-| 位置 | 行数 | 依赖 |
+| 文件:行 | 内容 | 不可达理由 |
 |---|---|---|
-| `writing_stages.py` 309-311 / 346-347 | 5 | 需要 `writing_presets` 或 `parse_json_response` **抛异常**（正常不会） |
-| `generate_characters.py` 166 / 282-283 / 289 / 303 | 5 | 需要"部分解析成功""0 个有效角色""memory_dir 无 novel_dir"等特定分支 |
-| `dialogs.py` 360 / 368 | 2 | 需要真实 Tk 弹窗 + 无选中项（`edit_items` 内部回调） |
-| `dialogs.py` 633 / 635 | 2 | `_messagebox` 的延迟导入（只在真实弹窗时走） |
-| `theme_switch.py` 107-108 / 151 | 3 | 需要已销毁的 Canvas / ttk.Widget 分支 |
-| `secure_config.py` 196-199 | 3 | 密钥轮换时的备份改名失败（需要真实文件占用） |
-| `rework.py` 187 / 408 / 568 | 3 | 需要队列文件/输出目录的特定故障组合 |
-| `panels/legacy.py` 234-236 | 3 | 迁移面板的外壳构建（需真实 Tk） |
-| `novel_toolkit.py` 59 / 66-67 | 3 | 59 是"环境变量为空时退化成裸文件名"的防御（候选构造不会产生裸名） |
-| `novel_store.py` 101 / 142 / 158 | 3 | 存储层故障注入（原子写失败等） |
-| `lineage.py` 232-234 / `events/bus.py` 148-149 / 161 | 6 | 父代不可读、订阅者抛异常等 |
-| `adapters/child_writer.py` 26-28 / `file_lineage.py` 71-72 | 6 | 适配器降级路径 |
-| 其余 1-2 行的文件 | ~15 | 各自的单行 except / break |
+| `parsing.py:588` | `if opener == "{" and not isinstance(parsed, dict)` | `json.loads` 对 `{` 开头只会给 dict，否则抛错 |
+| `parsing.py:590` | `if opener == "[" and not isinstance(parsed, list)` | 同上，镜像情形 |
+| `parsing.py:701` | `if isinstance(parsed, dict): return ...`（Strategy 2） | Strategy 2 切出的子串与 Strategy 1 逐字节相同，且少了尾逗号清理 ⇒ 被 Strategy 1 完全支配 |
+| `build_context.py:99` | `if "无名小卒" and name not in active_names` | 外层循环就是 `for name in active_names`，条件恒假 |
+| `generate_characters.py:314` | 未能保存任何角色的告警 | 第 281-284 行已过滤成"只剩 dict 值"且空集立即 return ⇒ 走到此处 `saved_count ≥ 1` |
+| `diagnostic_logger.py:387` | `elif API_CALL` 里的 `if entry.get("error")` | 带 error 的条目在第 362 行 `or entry.get("error")` 就被取走 |
+| `mcp_system.py:513` | `finally: if proc.poll() is None: proc.kill()` | `communicate()` 等进程结束才返回；超时分支已先 kill |
+| `format_converter.py:149` | 末尾 `return None` | `SUPPORTED_FORMATS` 与六个分支一一对应，未知格式在第 118 行已 KeyError |
+| `novel_agent.py:626` | `if used >= budget: break` | `used_n = budget - 0.7^n·(budget - used_0)`，对正 budget 严格小于上界 |
+| `novel_toolkit.py:61` | 候选路径为空/裸 `elements.json` 时跳过 | 候选表每项至少带一层目录，`str()` 出来不可能等于裸文件名 |
+| `dialogs.py:362` | `edit_selected` 无选中项时 return | 需真实 Tk 交互；CI 口径排除 Tk 用例 |
+| `dialogs.py:370` | `remove_selected` 无选中项时 return | 同上 |
 
----
+**如果哪天前提变了**（`SUPPORTED_FORMATS` 加了第 7 种格式、`storage` 加了 loguru 兜底、
+预算口径改了系数），这些行会变成可达 —— 对应的守卫测试会先红：
+`format_converter` 有键集断言、`storage` 有哨兵断言、`test_ci_selection_guard` 有命名断言。
 
-## 四、为什么不继续压
+## 四、本轮修掉的三个真实缺陷
 
-1. **阈值已放到 98.6，上界 102.6 > 100 ⇒ 棘轮永久失效**。
-   覆盖率最大就是 100%，继续抬阈值只会逼人写假绿用例。
-2. **剩余行里约 41 行已证明不可达**（第二节）。剩下的是环境依赖与零碎单行。
-3. **价值递减**：从 98.55% → 99.33% 这一轮补了 132 行，
-   覆盖的是"回滚/降级/上限"这类**有真实后果**的分支；再往下主要是
-   "某个 except 只记录日志"的同构重复。
+| 位置 | 后果 |
+|---|---|
+| `memory_manager._save_inverted_index` | `stat()` 失败（杀毒锁文件/只读挂载）时只记 debug 就往下走 ⇒ **用空索引覆盖已有索引**，正是那段守卫要防的事。现在改成拒绝写入 |
+| `generate_characters` 保存角色 | `hasattr(memory, "novel_dir")` 在 `novel_dir is None` 时也是 True ⇒ `None / "characters"` 抛 TypeError，回落分支永远走不到。判据改到**值**上 |
+| `mcp_system` 通知违规 | 已登记但未实现的方法，若来的是通知（无 id）仍返回 error 响应 ⇒ 违反 JSON-RPC 2.0。补 `if is_notification: return None` |
 
----
+## 五、怎么复现这个数字
 
-## 五、如果要继续
+```bash
+# 1) CI 口径（唯一权威）
+pytest tests/ backend/tests/ -k "not Tk" --cov=app --cov-report=json --cov-report=term
 
-优先顺序（按"错了会怎样"排）：
+# 2) 门禁（读 pyproject 的 fail_under，带棘轮上界检查）
+python scripts/preflight.py
+python scripts/check_coverage.py
+```
 
-1. `writing_stages.py` 的 309-311（取判据失败 → 用最小判据）—— 影响评审质量；
-2. `generate_characters.py` 的 282-303（0 个有效角色时的告警）—— 影响用户是否知道"没存上"；
-3. `secure_config.py` 196-199（密钥轮换备份）—— 影响能否回滚；
-4. 其余按文件顺序扫尾。
+⚠️ 必须**单进程**跑。分块跑会把覆盖率算成 40% 左右（跨进程数据合并有损），
+曾被这个假数字误导过一次。
 
-不建议做：`parsing` 的 Strategy 2（可删而非可测）、模块级 ImportError 兜底（前提不成立）。
+## 六、100% 之后仍然值得做的事
+
+覆盖率只回答"这行有没有被执行"，不回答"断言够不够"。已知的薄弱点：
+
+1. **Tk 交互路径**（82 条用例被 `-k` 排除）：只在 Windows 本地跑，Linux CI 完全不验证。
+   想解决得上 `xvfb`，但会拖慢 30%+。
+2. **`ai_client` 的重试/流式分支**：靠 mock 覆盖，真实网络异常（半包、慢速滴流）没验证过。
+3. **并发**：`async_runner` 与 `memory_manager` 的锁只用单线程用例覆盖，
+   真正的竞态（两个线程同时 `mutate_characters`）没有压力测试。

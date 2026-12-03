@@ -269,7 +269,12 @@ class MemoryManager:
                     )
                     return
             except OSError as exc:
-                logger.debug(f"[memory_manager] 已忽略异常（OSError）：{exc}")
+                # ❗ 查不出大小就**不能写**。旧实现这里只记 debug 然后继续往下走，
+                # 于是 `stat()` 失败（杀毒软件锁文件、只读挂载、路径过长）时
+                # 仍会用空索引覆盖已有索引 —— 正是上面那段守卫要防的事，
+                # 被异常路径整个绕过去了，且日志里只有一行 debug。
+                logger.warning(f"[memory_manager] 无法检查倒排索引大小，拒绝覆盖（{exc}）")
+                return
         atomic_write_json(self.inverted_index_file, self._inverted_index, indent=None)
 
     def _load_character_activity(self) -> Dict:

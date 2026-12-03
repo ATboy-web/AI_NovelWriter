@@ -164,7 +164,7 @@ class TestAiKeyProfiles:
         assert sc.has_ai_key(DEFAULT_PROFILE_NAME) is True
 
 
-class TestKeyProtectionFallbacks:
+class TestSecretProtection:
     def test_chmod_failure_is_ignored(self, sc, monkeypatch):
         """`chmod` 在 Windows/网络盘上可能失败 —— 只记日志，不阻断密钥落盘。"""
         import app.secure_config as mod

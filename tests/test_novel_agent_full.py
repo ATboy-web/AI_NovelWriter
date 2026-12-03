@@ -166,7 +166,7 @@ class TestCallAntiSlopCheck:
             assert isinstance(result, list)
 
 
-class TestGetKnowledgeGraphContext:
+class TestGraphContextAccess:
     """_get_knowledge_graph_context 深度测试"""
 
     def test_basic(self):

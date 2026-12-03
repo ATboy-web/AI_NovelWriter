@@ -610,7 +610,7 @@ class TestUninstall:
         assert (outside / "keep.txt").exists()
 
 
-class TestKeySanitizing:
+class TestSanitizingKeys:
     def test_chinese_and_spaces(self):
         assert sanitize_skill_key("去 AI 味") == "去-AI-味"
 

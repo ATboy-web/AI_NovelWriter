@@ -299,7 +299,7 @@ class TestHealthCheckRecommendations:
         assert "5000" in joined or "归档" in joined, f"超量没有提示归档：{report['recommendations']}"
 
 
-class TestKeywordCacheCap:
+class TestCacheCapForKeywords:
     def test_cache_cleared_when_full(self, monkeypatch):
         """关键词缓存到上限要整体清空（1254）—— 否则长跑几小时内存缓慢上涨。"""
         monkeypatch.setattr(mm.MemoryManager, "_KW_CACHE", {})

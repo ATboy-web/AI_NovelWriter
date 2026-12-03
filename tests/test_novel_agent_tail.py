@@ -134,7 +134,7 @@ class TestWritingStylePromptTolerance:
         assert isinstance(text, str)
 
 
-class TestKnowledgeGraphContext:
+class TestGraphContext:
     def test_success_path(self, monkeypatch):
         """导入成功 + 调用成功 ⇒ 返回图谱文本（520-523 三行都在 try 里）。"""
         agent = _agent()

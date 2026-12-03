@@ -55,7 +55,10 @@ class ElementLibrary:
         ]
 
         for json_path in candidates:
-            if not str(json_path).strip() or str(json_path) == "elements.json":
+            # 死分支：candidates 里每一项都至少带一层目录（`novel_data/…` 或
+            # 绝对目录），`str()` 出来不可能是空串、也不可能是裸的 `elements.json`。
+            # 这是旧版候选表（含 `Path("elements.json")`）留下的守卫，保留无害。
+            if not str(json_path).strip() or str(json_path) == "elements.json":  # pragma: no cover - 候选表已无裸文件名
                 continue  # 环境变量为空时不要退化成当前目录下的裸文件名
             try:
                 if json_path.exists():

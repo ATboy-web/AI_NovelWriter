@@ -140,7 +140,7 @@ class TestWritingStyleConfig:
         assert c.genre_style == "玄幻"
 
 
-class TestKnowledgeGraph:
+class TestGraphKnowledge:
     """KnowledgeGraph 深度测试"""
 
     def test_init(self):

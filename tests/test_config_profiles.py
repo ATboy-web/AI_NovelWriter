@@ -181,7 +181,7 @@ class TestLegacyMigration:
 # ===================================================================== 兼容
 
 
-class TestFlatKeyCompatibility:
+class TestFlatProfileKeys:
     """活跃 Profile 必须镜像到顶层扁平键，v2 调用点零改动。"""
 
     def test_default_profile_visible_through_flat_get(self, home):

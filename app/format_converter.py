@@ -143,7 +143,10 @@ class FormatConverter:
             logger.error("[format_converter] 格式转换失败: {}", e)
             return None
 
-        return None
+        # 不可达：上面第 118 行已用 `self.SUPPORTED_FORMATS[format_type]` 取过 ext，
+        # 未知格式在那里就抛 KeyError 了；而 `SUPPORTED_FORMATS` 的键与
+        # 上面六个分支**一一对应**（由 tests 里的键集断言钉住，新增格式会先红）。
+        return None  # pragma: no cover - 键集与分支一一对应，见守卫测试
 
     def _to_txt(self, content: str, title: str, output_file: Path, chapters: List[Dict] = None) -> str:
         """转换为TXT"""

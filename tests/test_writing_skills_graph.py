@@ -210,7 +210,7 @@ class TestAntiSlop:
         assert isinstance(fixes, list)
 
 
-class TestKnowledgeGraphPersistence:
+class TestGraphKnowledgePersistence:
     def test_save_and_load(self, tmp_path):
         kg = _graph()
         kg.add_relation("林风", "苏雪", "师门")

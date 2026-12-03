@@ -432,7 +432,7 @@ class TestBiographyInputValidation:
 # ======================================================================== M6
 
 
-class TestKeywordCacheThreadSafety:
+class TestCacheThreadSafety:
     """M6：类级关键词缓存必须加锁。"""
 
     def test_cache_lock_exists(self):

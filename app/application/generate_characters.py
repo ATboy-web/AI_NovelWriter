@@ -308,7 +308,10 @@ class GenerateCharacters:
         if saved_count > 0:
             self.log(f"[角色] 已保存 {saved_count} 个角色到 {chars_dir}")
         else:
-            self.log("[角色] 警告：未能保存任何角色文件！")
+            # 不可达：第 281-284 行已把 `chars` 过滤成"只剩 dict 值"，且过滤后
+            # 为空会立刻 return。所以走到这里时循环至少执行一次 `saved_count += 1`。
+            # 保留是给"将来在循环里加了跳过条件"留的告警位。
+            self.log("[角色] 警告：未能保存任何角色文件！")  # pragma: no cover - 过滤后必然 ≥ 1
 
         # 写回 memory/characters.json。
         # 关键：必须与既有角色取并集，不能整体覆盖 —— `chars` 只包含本次 AI

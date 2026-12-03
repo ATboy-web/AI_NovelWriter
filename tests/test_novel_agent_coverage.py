@@ -716,7 +716,7 @@ class TestCallAntiSlopCheckEdgeCases:
         assert isinstance(result, list)
 
 
-class TestGetKnowledgeGraphContextEdgeCases:
+class TestGraphContextEdgeCases:
     """_get_knowledge_graph_context 边缘情况测试"""
 
     def test_with_character(self):

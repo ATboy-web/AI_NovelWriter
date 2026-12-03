@@ -581,9 +581,13 @@ def parse_json_response(response: str, default, is_list: bool = False):
                 parsed = json.loads(candidate)
             except (json.JSONDecodeError, ValueError):
                 continue
-            if opener == "{" and not isinstance(parsed, dict):
+            # 下面两条是**语法上不可能成立**的防御（`json.loads` 对以 `{` 开头的
+            # 字符串只会给出 dict、以 `[` 开头只会给出 list，否则直接抛错），
+            # 保留是为了"顶层类型与开头字符一致"这条不变量在读代码时显式可见。
+            # 真正会命中类型不符的是下面按 `is_list` 判的那条。
+            if opener == "{" and not isinstance(parsed, dict):  # pragma: no cover - 语法上不可达
                 continue
-            if opener == "[" and not isinstance(parsed, list):
+            if opener == "[" and not isinstance(parsed, list):  # pragma: no cover - 语法上不可达
                 continue
             if is_list and not isinstance(parsed, list):
                 continue
@@ -688,7 +692,13 @@ def parse_exp_json(response: str) -> dict:
         if end_idx > start:
             try:
                 parsed = json.loads(cleaned[start:end_idx])
-                if isinstance(parsed, dict):
+                # 🔴 Strategy 2 **必然弱于** Strategy 1，所以这段永远拿不到结果：
+                # 两者切出的都是"首个 `{` 到配平 `}`"的**同一段文本**，而 Strategy 1
+                # 还会先把尾逗号（`,}` / `,]`）修掉再解析。Strategy 1 解析失败的，
+                # Strategy 2 一定同样失败；Strategy 1 成功的早已 return。
+                # 保留是因为它是"清理 markdown 后重试"这一策略的完整形状，
+                # 删掉会让读者以为这一步只做前缀清理、不打算解析。
+                if isinstance(parsed, dict):  # pragma: no cover - 被 Strategy 1 完全支配
                     return _normalize_exp_entries(parsed)
             except (json.JSONDecodeError, ValueError) as exc:
                 logger.debug(f"[parsing] 已忽略异常（(json.JSONDecodeError, ValueError)）：{exc}")

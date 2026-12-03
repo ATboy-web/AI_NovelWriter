@@ -507,7 +507,10 @@ class MCPClient:
             proc.communicate()
             raise _JsonRpcError(f"{method} 超时（>{self._timeout_for(method):.0f}s）") from None
         finally:
-            if proc.poll() is None:
+            # 不可达：`communicate()` 会一直等到子进程退出（这一点在
+            # tests/test_mcp_system_stdio.py 里用真子进程验证过），超时分支则
+            # 已在上面 `proc.kill()` 过。留作"将来改用非阻塞读"时的清理位。
+            if proc.poll() is None:  # pragma: no cover - communicate 等进程结束
                 proc.kill()
         if len(stdout or "") > _MAX_LINE_BYTES:
             raise _JsonRpcError("服务端输出超过 8MB，已中止")

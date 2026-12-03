@@ -308,3 +308,23 @@ class TestAiCreateCharacter:
         result = system.ai_create_character(None, role="主角")
         assert isinstance(result, dict)
         assert result.get("error")
+
+
+class TestLevelUpLog:
+    """升级要**写进战斗日志**（`character_system` 1117）。
+
+    为什么这条不能省：升级是玩家唯一能直接感知的成长反馈。经验发对了但日志没写，
+    界面上就是打完仗什么都没发生 —— 用户会以为经验没给。
+    """
+
+    def test_level_up_appended_to_battle_log(self, system: CharacterSystem):
+        character = CharacterProfile("强者")
+        character.attributes.update({"力量": 100, "体质": 100, "幸运": 0})
+        character.max_hp = character.hp = 500
+        set_active(system, character)
+        # 升级取决于经验曲线（与本次要测的分支无关）⇒ 直接给定"升级了"
+        character.add_exp = lambda _exp: {"leveled_up": True, "current_level": 5}
+
+        result = system.simulate_battle({"name": "史莱姆", "hp": 10, "attack": 1, "defense": 0})
+
+        assert any("★ 升级！" in line for line in result["log"]), f"升级了却没写进战斗日志：{result['log']}"

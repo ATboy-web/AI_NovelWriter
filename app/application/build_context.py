@@ -92,7 +92,11 @@ class BuildContext:
                     if isinstance(info, dict):
                         category = info.get("category", "")
                         # "无名小卒"只有活跃时才显示，不活跃则跳过
-                        if category == "无名小卒" and name not in active_names:
+                        # 不可达：外层循环就是 `for name in active_names`，
+                        # 所以 `name not in active_names` 恒为 False。
+                        # 真正把"不活跃的无名小卒"挡在外面的是上一层的
+                        # active_names 来源（`get_active_characters`）。
+                        if category == "无名小卒" and name not in active_names:  # pragma: no cover - 循环变量必在集合内
                             continue
                     important_chars[name] = info
             # 合并：活跃角色 + 主角/关键人物

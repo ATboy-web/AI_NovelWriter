@@ -365,7 +365,7 @@ class TestRefreshDoesNotDuplicateChrome:
         assert len(host._frames["timeline"].winfo_children()) == 3
 
 
-class TestKpiRowUpdates:
+class TestDashboardRowUpdatesTk:
     """**回归（截图实证）**：上一版靠"比对字体"找数值 Label，
     而 `cget("font")` 返回 Tcl 字体名（字符串），与 `UIStyle.font()` 元组**永不相等**
     —— KPI 卡片永远停在占位符"—"。现在由 `kpi_row` 直接交出数值 Label 列表。"""

@@ -199,7 +199,7 @@ class TestIndex:
         assert sorted(results) == [1, 5]
 
 
-class TestExtractKeywords:
+class TestExtractingKeywords:
     """关键词提取测试"""
 
     def test_extract_chinese(self):

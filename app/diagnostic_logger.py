@@ -380,7 +380,11 @@ class DiagnosticLogger:
                 if res:
                     usage = res.get("usage", {})
                     report.append(f"   用量: {usage} | 回复: {res.get('content_preview', '')[:100]}")
-                if entry.get("error"):
+                # 不可达：带 `error` 的 API_CALL 在第 362 行就被
+                # `cat == "ERROR" or entry.get("error")` 那个分支取走了，
+                # 走不到这个 elif 里。保留是为了"将来把 error 从上面的判据里
+                # 拆出去"时，API 段仍然能把失败原因打出来。
+                if entry.get("error"):  # pragma: no cover - 被上面的 or 判据完全支配
                     report.append(f"   失败: {entry['error'].get('message', '')[:100]}")
 
         report.append("\n" + "═" * 60)

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-novel-writer"
-version = "3.4.1"
+version = "3.4.2"
 description = "AI 长篇小说创作工坊：135 类题材（可自定义）、5 Agent 协作、世界线分支与 20 面板工作台"
 requires-python = ">=3.11"
 # P2-10：运行期依赖统一加**主版本上界**。原先只有下界（`httpx>=0.24` 之类），

@@ -315,7 +315,12 @@ jobs:
           files: installer/dist/AI_NovelWriter.exe
           body_path: release_notes.md
           draft: false
-          prerelease: false
+          # 标签带 '-' 即预发布（v3.4.2-rc1）：GitHub 会明确标注，且不占 Latest。
+          # 此前写死 false ⇒ 一个 rc 标签会和正式版一样挂在 Releases 顶部，
+          # 用户分不清哪个能装。
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          # 预发布不更新 Latest 指针（表达式返回字符串，action 只认 "true"/"false"）
+          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

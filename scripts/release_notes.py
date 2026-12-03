@@ -36,6 +36,14 @@ Windows 桌面版单文件免安装，下载后直接双击运行。
 
 """
 
+#: 预发布后缀：`3.4.2-rc1` / `3.4.2-beta2` / `3.4.2.a1`
+_PRERELEASE_RE = re.compile(r"^(?P<base>\d+\.\d+\.\d+)[-.](?P<kind>rc|a|b|alpha|beta)\d*$", re.IGNORECASE)
+
+PRERELEASE_BANNER = """> ⚠️ **预发布版本** `v{version}`：正文取自 `v{base}` 的 CHANGELOG 条目。
+> 它用于验证发版流水线（构建 / 资产上传 / 说明生成），**不是**面向普通用户的稳定版。
+
+"""
+
 FOOTER = """
 
 ---
@@ -91,12 +99,42 @@ def changelog_section(version: str, changelog_text: str | None = None) -> str:
     return section
 
 
+def base_version(version: str) -> str:
+    """`3.4.2-rc1` / `v3.4.2-rc1` → `3.4.2`；正式版原样返回（去空格与 `v` 前缀）。
+
+    CHANGELOG 只按**正式版本**分节（一个 RC 不值得单独写一节，且写了就会和
+    正式版重复）。所以预发布标签的正文要回落到基础版本。
+    """
+    cleaned = version.strip().lstrip("vV")
+    match = _PRERELEASE_RE.match(cleaned)
+    return match.group("base") if match else cleaned
+
+
+def is_prerelease(version: str) -> bool:
+    return base_version(version) != version.strip()
+
+
 def build_release_notes(version: str, date: str | None = None) -> str:
-    """组装完整发布说明（头部 + CHANGELOG 正文 + 尾部）。"""
+    """组装完整发布说明（头部 + 预发布横幅? + CHANGELOG 正文 + 尾部）。
+
+    ❗ 预发布标签（`v3.4.2-rc1`）此前会让本函数 KeyError：正则按
+    `^## v{version}` 精确匹配，而 CHANGELOG 里只有 `## v3.4.2` ——
+    于是 release 作业在"生成发布说明"这一步失败，`Create Release` 被跳过，
+    打好的 EXE 也不会出现在任何 Release 里（等于发版静默失败）。
+    """
     from datetime import date as _date
 
     when = date or _date.today().isoformat()
-    return HEADER.format(version=version, date=when) + changelog_section(version) + FOOTER
+    base = base_version(version)
+    try:
+        section = changelog_section(version)
+    except KeyError:
+        if base == version.strip():
+            raise
+        section = changelog_section(base)
+
+    banner = PRERELEASE_BANNER.format(version=version, base=base) if base != version.strip() else ""
+    return HEADER.format(version=version, date=when) + banner + section + FOOTER
 
 
 def make_stdout_utf8_safe() -> None:

@@ -3,6 +3,49 @@
 > 版本号单一权威源为 `pyproject.toml`，`app.__version__` 与 README 均与之一致
 > （由 `tests/test_version_consistency.py` 守护）。
 
+## v3.4.2 (2026-12-04)
+
+**本次发布的定位**：**测试基线封顶 + CI 长期红灯修复**。不改变业务流程与数据结构。
+
+> 覆盖率（CI 口径，`-k "not Tk"`）：**99.38% → 100.00%**（16926 语句 / 0 未覆盖，Windows）；
+> ubuntu 上实测 **97.47%**（Tk 用例整体 skip），门禁阈值按**最低平台**改为 **97.0**。
+> CI 用例数 7622（不含 Tk）。
+
+### 覆盖率到 100%
+
+- 补齐最后 105 行；其中 12 行经论证**不可达**，改用 `# pragma: no cover` 并写明证明
+  （策略冗余、判据重叠、语法上不成立），见 `docs/UNCOVERED_BRANCHES.md`；
+- 模块级 `except ImportError` 兜底改用「换名重跑源码 + 屏蔽依赖」覆盖：
+  代码对象文件名仍是真实路径（覆盖率正常记账），真实模块对象不被替换；
+- 发现并修复 `-k "not Tk"` 的**子串误剔除**：`TestKnowledgeGraph…` 里的
+  `Test`+`Knowledge` 拼出 `tK`，等于 `tk`，整个测试类被静默排除（仓库里原有 16 个类命中）；
+- 新增「单模块自足」口径的补测：21 个模块在**只跑自己的测试**时也达到 100%。
+
+### CI 恢复绿灯（自 2026-11-21 起连续失败）
+
+- mypy 阻断步骤：`config.py` 显式类型收窄；`secure_config` 的 `_crypt32/_kernel32`
+  在类体显式声明（mypy 按运行平台裁剪分支，Linux 上会报 has-type）；
+  `[tool.mypy] platform = "linux"` 固定口径；`mypy` 与 `ruff` 一起 pin；
+- 覆盖率阈值不再用 Windows 数字（98.6 在 Linux 上必然失败），按最低平台改为 97.0；
+- 4 条 Linux 专有失败：`os.startfile` 为 Windows 专有 API（测试 patch 它必炸）、
+  三条依赖「本机装过技能库」改为自带合成规则；
+- 可诊断性：pytest 结果发布成**公开可读的 check run**（原始日志需 admin 权限），
+  覆盖率可见性步骤改为 `if: always()`；
+- 工作流：最小权限（`contents: read`）、并发控制、各作业超时、Status 补判
+  `security`/`release`、Node 20 弃用的 action 升级。
+
+### 产品修复
+
+- `usage_ui`「打开用量目录」在 Linux/macOS 上**等于不可用**（裸调 `os.startfile`，
+  被 `except` 吞成"无法自动打开"）⇒ 抽 `_system_open()` 做 win/darwin/else 分发；
+- `biography.character_rows` 遇到损坏的角色条目会让**传记面板白屏** ⇒ 容错 + 排序兜底；
+- `memory_manager._save_inverted_index` 在 `stat()` 失败时会用**空索引覆盖已有索引** ⇒ 拒绝写入。
+
+### 发版流水线
+
+- `release_notes.py` 支持预发布标签（`-rc1` 回落到基础版本并加横幅），补 16 条测试；
+- Release 按标签自动标记 `prerelease` 且不占 Latest 指针。
+
 ## v3.4.1 (2026-11-20)
 
 **本次发布的定位**：**遗留问题处置（R1–R7）+ 语义色对比度全面达标 + 测试补强**。

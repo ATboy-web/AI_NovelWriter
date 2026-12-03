@@ -32,7 +32,7 @@
 {
   "kind": "uncaught" | "thread" | "fatal",
   "timestamp": "2026-11-25T15:04:05",
-  "app_version": "3.4.1",
+  "app_version": "<app.__version__，不在此处写死>",
   "python": "3.11.9 (CPython)",
   "platform": "Windows-10-...",
   "executable": "...\\AI_NovelWriter.exe",

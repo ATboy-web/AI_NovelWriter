@@ -87,6 +87,60 @@ curl -s "https://api.github.com/repos/<owner>/<repo>/commits/<sha>/check-runs" \
 - 顶层 `permissions: contents: read`，只有 `release` 提 `contents: write`；
 - 每个作业都有 `timeout-minutes`（防止卡死用例占 runner 6 小时）；
 - 同 PR 连推会取消旧运行（`concurrency`），main 不取消（避免打断发布）；
-- `status` 汇总判定 **lint / test / build-android / security 四项**，
-  任何一项不是 `success` 就失败 —— 漏判 `security` 会让徽章变绿而漏洞扫描是红的；
+- `status` 汇总判定 **lint / test / build-android / security / release 五项**，
+  任何一项不是 `success` 就失败（`release` 的 `skipped` 只在非 tag 时放行）——
+  漏判 `security` 会让徽章变绿而漏洞扫描是红的；漏判 `release` 会让"发版失败"与"CI 绿"同时成立；
 - `release` 依赖 `[lint, test, security]`：检出真凭据时不该照样发版。
+
+## 六、发版验证（预发布标签）
+
+发版作业只在 `v*` 标签上跑，平时任何 PR 都碰不到它 —— 所以**改完发版相关代码，
+必须真的走一遍**（2026-12-03 的 `v3.4.2-rc1` 就是为此打的）。
+
+### 步骤
+
+```bash
+# 1) 版本号五处同改（pyproject / _FALLBACK_VERSION / 两个 README / CHANGELOG）
+python - <<'PY'   # 或直接改，然后跑一致性守卫
+PY
+pytest tests/test_version_consistency.py -q
+
+# 2) 本地先试跑发布说明（最容易在 tag 时才炸的一步）
+python scripts/release_notes.py 3.4.2-rc1 --out /tmp/notes.md
+
+# 3) 推 tag（annotated），触发完整流水线
+git tag -a v3.4.2-rc1 -m "v3.4.2-rc1 预发布：验证发版流水线"
+git push origin refs/tags/v3.4.2-rc1
+```
+
+### 验证清单（全程可用公开 API，无需 gh）
+
+```bash
+# 作业结论（含 Build EXE & Release）
+curl -s "https://api.github.com/repos/<o>/<r>/actions/runs?event=push&per_page=20" \
+  | jq -r '.workflow_runs[] | select(.head_branch=="v3.4.2-rc1") | "\(.id) \(.status) \(.conclusion)"'
+
+# Release 与资产（含 GitHub 计算的 sha256）
+curl -s "https://api.github.com/repos/<o>/<r>/releases/tags/v3.4.2-rc1" \
+  | jq '{tag:.tag_name, prerelease, assets:[.assets[]|{name,size,digest}]}'
+```
+
+- `prerelease` 必须为 `true`（标签含 `-` 时工作流自动设置，且不占 Latest 指针）；
+- 资产大小应与本地同 commit 构建同量级（±几百 KB 属正常：CI 的 Python 补丁版本
+  与依赖版本可能不同，本项目没有 lockfile）；
+- 资产 `digest` 是 GitHub 计算的 sha256，可直接给用户校验。
+
+### 如果发错了
+
+```bash
+# 先删 Release（会解除 tag 与 Release 的关联），再删远端 tag
+# Release：网页或 API `DELETE /repos/{o}/{r}/releases/{id}`
+git push origin :refs/tags/v3.4.2-rc1
+```
+
+### 已知网络限制
+
+`release-assets.githubusercontent.com` 在部分网络下只有 ~30 KB/s，
+完整下载 28 MB 需要十几分钟（`HEAD` 1.8 秒就返回，别把"HEAD 很快"当成"下载会很快"）。
+CI 侧不受影响（runner 在 GitHub 内网）。
+

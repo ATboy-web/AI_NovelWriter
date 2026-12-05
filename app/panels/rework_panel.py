@@ -367,22 +367,17 @@ class ReworkPanel(BasePanel):
     # ------------------------------------------------------------------ 全书重写
 
     def _bulk_ai_client(self) -> Any:
-        """优先用宿主已配置的客户端；宿主没有就自己构造一个。
+        """取宿主已配置的 AI 客户端；宿主没给就返回 `None`。
 
-        构造失败返回 `None` —— 由调用方给出"请先在 AI 设置里配置"的提示，
-        而不是让按钮点了没反应。
+        ❗ **面板不自己构造客户端**（2026-12-05 改）：此前这里会 `from app.ai_client
+        import AIClient; AIClient(AppConfig())` 兜底，等于面板知道"AI 客户端怎么造、
+        配置从哪读"。后果是：改 AI 客户端构造方式（换 base_url 策略、加超时参数）时，
+        这个面板会被漏掉，而且它跑在后台线程里，错了只表现为"整书重写按钮没反应"。
+
+        宿主（`shell_ui`）本来就持有 `self.ai_client`，所以这条兜底在真实应用里
+        走不到；构造失败返回 `None`，由调用方给出"请先在 AI 设置里配置"的提示。
         """
-        client = getattr(self.app, "ai_client", None) if self.app is not None else None
-        if client is not None:
-            return client
-        try:
-            from app.ai_client import AIClient
-            from app.config import AppConfig
-
-            return AIClient(AppConfig())
-        except Exception as exc:  # noqa: BLE001 - 配置损坏也不该让面板崩
-            logger.warning(f"[整书重写] 构造 AI 客户端失败：{exc}")
-            return None
+        return getattr(self.app, "ai_client", None) if self.app is not None else None
 
     def _bulk_ui(self, fn) -> None:
         """把回调排到主线程。`BulkRewriter` 的进度回调在**后台线程**触发。"""

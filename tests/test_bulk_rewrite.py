@@ -395,7 +395,9 @@ class TestPanelWiring:
         from app.panels.rework_panel import ReworkPanel
 
         panel = ReworkPanel()
-        assert panel._bulk_ai_client() is not None or panel._bulk_ai_client() is None
+        # 未绑定宿主 ⇒ 没有 AI 客户端（面板**不再**自己构造），且不能抛。
+        # 这条断言原本写成 `is not None or is None`（恒真，等于没断言）。
+        assert panel._bulk_ai_client() is None
         panel._bulk_ui(lambda: None)  # 无 root 时直接执行
 
     def test_idle_buttons_disabled(self):

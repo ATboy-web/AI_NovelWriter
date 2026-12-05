@@ -9,8 +9,8 @@
 | 指标 | 值 |
 |---|---|
 | 内部模块数 | 131 |
-| 依赖边数 | 384 |
-| 其中函数内延迟导入 | 76 |
+| 依赖边数 | 382 |
+| 其中函数内延迟导入 | 74 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -64,9 +64,9 @@
 | `panels.base` | 11 |
 | `panels.ui_kit` | 11 |
 | `parsing` | 10 |
-| `config` | 8 |
 | `diagnostic_logger` | 8 |
-| `ai_client` | 7 |
+| `config` | 7 |
+| `ai_client` | 6 |
 | `memory_manager` | 6 |
 | `novel_toolkit` | 6 |
 | `token_estimator` | 6 |
@@ -185,7 +185,7 @@
 | `panels.memory_viz_panel` | 🔴`ui_style` |
 | `panels.plugin_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`plugin_system`, 🔴`ui_style` |
 | `panels.registry` | ⚪`panels`, ⚪`panels.base`, ⚪`panels.legacy` |
-| `panels.rework_panel` | ⚪`ai_client`, 🔴`async_runner`, 🔴`bulk_rewrite`, ⚪`config`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`rework`, 🔴`ui_style` |
+| `panels.rework_panel` | 🔴`async_runner`, 🔴`bulk_rewrite`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`rework`, 🔴`ui_style` |
 | `panels.skill_library_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`skill_library`, 🔴`style_dna`, 🔴`ui_style`, 🔴`writing_presets` |
 | `panels.story_flow_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
 | `panels.style_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |

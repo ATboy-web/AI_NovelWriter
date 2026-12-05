@@ -237,6 +237,50 @@ jobs:
           path: mobile-app/novel-app/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+  # ---------- 打包冒烟（Windows）----------
+  # 为什么要有这一条：`app/__init__.py` 对导入失败是 `_ImportStub` **降级**而非崩溃，
+  # 所以"缺依赖 / 少 hiddenimports"在打包时**不报错**，只是对应功能静默失效
+  # （导出、加密配置、图片处理…）。只跑单元测试无法发现 —— 必须真的把 EXE 打出来、启动、
+  # 数一遍面板。见 docs/CI_TROUBLESHOOTING.md 与上司评审意见第 4 条。
+  build-exe:
+    name: Build EXE & Smoke
+    runs-on: windows-latest
+    timeout-minutes: 30
+    needs: [ lint ]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install build deps
+        # 必须按 pyproject 装齐：只装 pyinstaller 打出的包会缺运行时依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" pyinstaller
+
+      - name: Build EXE
+        working-directory: installer
+        run: pyinstaller novel_app.spec --noconfirm
+
+      - name: Bundle manifest check
+        # 用 Analysis-00.toc 核对"代码真的会 import 的模块"是否都在包里
+        run: python scripts/check_bundle.py "installer/build/novel_app/Analysis-00.toc"
+
+      - name: Startup smoke
+        # 标题非空 + 面板数 19/5 + 无导入失败 + 能正常退出（见 scripts/smoke_exe.py）
+        run: |
+          python scripts/smoke_exe.py --exe "installer/dist/AI_NovelWriter.exe" 2>&1 | tee smoke.log
+
+      - name: Upload smoke log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exe-smoke-log
+          path: smoke.log
+          if-no-files-found: ignore
+
   # ---------- 安全扫描 ----------
   security:
     name: Security Scan
@@ -329,7 +373,7 @@ jobs:
     name: CI Status
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [ lint, test, build-android, security, release ]
+    needs: [ lint, test, build-android, build-exe, security, release ]
     if: always()
     steps:
       - name: Check status
@@ -341,10 +385,11 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
           ANDROID: ${{ needs.build-android.result }}
+          EXE: ${{ needs.build-exe.result }}
           SECURITY: ${{ needs.security.result }}
         run: |
           failed=0
-          for pair in "lint=$LINT" "test=$TEST" "build-android=$ANDROID" "security=$SECURITY"; do
+          for pair in "lint=$LINT" "test=$TEST" "build-android=$ANDROID" "build-exe=$EXE" "security=$SECURITY"; do
             name="${pair%%=*}"
             result="${pair#*=}"
             echo "- $name: $result"

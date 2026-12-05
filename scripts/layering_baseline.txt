@@ -1,0 +1,23 @@
+# 分层守卫的历史基线（**只减不增**）
+#
+# 格式：`<仓库内路径>::<被依赖的模块>`，不含行号（行号会随编辑漂移）。
+# 由 `scripts/check_layering.py` 读取；出现基线**之外**的跨层依赖会让 preflight 与 CI 失败。
+#
+# 这 8 处是 2026-12-05 的实测存量。清理顺序按"错了会怎样"排：
+#
+#   1. app/panels/rework_panel.py::app.ai_client     ← 最该先清：面板直接调 AI，
+#      违反"面板只做输入与展示"。改走 novel_agent 的公开方法即可。
+#   2. app/panels/timeline_panel.py::app.memory_manager
+#      app/panels/lineage_panel.py::app.novel_store   ← 领域数据直读，应经应用层
+#   3. 其余 4 处 app.storage（读配置/落盘工具函数）—— 危险性低，
+#      但同样是"面板知道存储细节"；可在面板改为注入式读写后再清。
+#
+# 清理时**删掉对应行**即可；脚本会提示"基线里 N 条已不存在，可以删掉"。
+
+app/panels/biography_panel.py::app.storage
+app/panels/layout.py::app.storage
+app/panels/lineage_panel.py::app.storage
+app/panels/lineage_panel.py::app.novel_store
+app/panels/rework_panel.py::app.ai_client
+app/panels/timeline_panel.py::app.storage
+app/panels/timeline_panel.py::app.memory_manager

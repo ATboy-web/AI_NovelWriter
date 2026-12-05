@@ -89,6 +89,9 @@ def main(argv: list[str] | None = None) -> int:
         "ruff format --check", *_run([py, "-m", "ruff", "format", "--check", "app", "tests", "backend", "scripts"])
     )
     ok &= _step("依赖图：hard 循环", *_run([py, str(SCRIPTS / "module_graph.py"), "--check"]))
+    # 循环依赖不是唯一的分层坏味道：**反向**依赖（领域 import 面板、面板直调 AI）
+    # 可以完全没有环。存量 8 处已入基线，出现新的就失败。
+    ok &= _step("分层：单向依赖", *_run([py, str(SCRIPTS / "check_layering.py")]))
 
     doc_code, doc_out = _run([py, str(SCRIPTS / "module_graph.py"), "--check-doc"])
     if doc_code != 0 and not args.no_fix:

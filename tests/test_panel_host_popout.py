@@ -21,10 +21,10 @@ from typing import Any
 
 import pytest
 
-from app.panels import host as host_module
-from app.panels import registry
-from app.panels.base import BasePanel
-from app.panels.host import MODE_SINGLE, MODE_SPLIT, PanelHost
+from app.ui.panels import host as host_module
+from app.ui.panels import registry
+from app.ui.panels.base import BasePanel
+from app.ui.panels.host import MODE_SINGLE, MODE_SPLIT, PanelHost
 
 
 class FakeWidget:
@@ -173,7 +173,7 @@ class TestLegacyChromeRepolish:
         不是字段；而用 `type()` 造子类会触发 `BasePanel.__init_subclass__` 的
         **自动注册**（同一 key 直接抛 ValueError）。所以这里直接临时替换 property。
         """
-        import app.panels.ui_kit as ui_kit
+        import app.ui.panels.ui_kit as ui_kit
 
         polished: list[Any] = []
         monkeypatch.setattr(ui_kit, "polish_legacy", lambda widget: polished.append(widget) or 3)

@@ -2,7 +2,7 @@
 
 ## 为什么单独成模块
 
-`app/panels/layout.py::save` 原先自己 `from app.storage import atomic_write_json`
+`app/ui/panels/layout.py::save` 原先自己 `from app.storage import atomic_write_json`
 再 `mkdir`，是分层守卫里"面板/布局模块直连存储"的最后一处之一。布局模块本只负责
 **纯数据**（`PanelLayout` 的字段、校验与序列化，不碰 Tk、不碰盘），
 "文件怎么写、写失败怎么办"属于落盘编排，放在应用层：

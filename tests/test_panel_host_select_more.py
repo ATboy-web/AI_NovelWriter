@@ -19,10 +19,10 @@ from typing import Any
 
 import pytest
 
-from app.panels import host as host_module
-from app.panels import registry
-from app.panels.base import BasePanel
-from app.panels.host import MODE_SINGLE, MODE_SPLIT, PanelHost
+from app.ui.panels import host as host_module
+from app.ui.panels import registry
+from app.ui.panels.base import BasePanel
+from app.ui.panels.host import MODE_SINGLE, MODE_SPLIT, PanelHost
 
 
 class FakeWidget:
@@ -197,13 +197,13 @@ class TestToggleAndHide:
 
 class TestApplyLayout:
     def test_unknown_primary_falls_back(self, host, registered):
-        from app.panels.layout import PanelLayout
+        from app.ui.panels.layout import PanelLayout
 
         assert host.apply_layout(PanelLayout(mode=MODE_SINGLE, primary="根本没有这个面板")) is True
         assert host._layout.primary in registry.PANEL_REGISTRY
 
     def test_mode_var_synced(self, host, registered):
-        from app.panels.layout import PanelLayout
+        from app.ui.panels.layout import PanelLayout
 
         class Var:
             def __init__(self):
@@ -241,7 +241,7 @@ class TestSecondaryVarSync:
 class TestPopoutNoticeBuild:
     def test_notice_uses_ui_kit(self, host, registered, monkeypatch):
         """占位提示要经过 `ui_kit` —— 少了它宿主区就是一片空白。"""
-        import app.panels.ui_kit as ui_kit
+        import app.ui.panels.ui_kit as ui_kit
 
         calls: list[tuple] = []
         # `empty_state(frame, text, hint, glyph=…, action_text=…, action_command=…)`
@@ -329,7 +329,7 @@ class TestChromePolishLog:
             pytest.skip("无显示环境，跳过真实 Tk 外壳用例")
 
         try:
-            import app.panels.ui_kit as ui_kit
+            import app.ui.panels.ui_kit as ui_kit
 
             seen: list[int] = []
             monkeypatch.setattr(ui_kit, "polish_legacy", lambda _w: (seen.append(7), 7)[1])

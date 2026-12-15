@@ -3,7 +3,7 @@
 ## 边界
 
 允许：`app.storage`、标准库、第三方 SDK。
-禁止：`app.panels.*`、`tkinter`（适配器不认识界面）。
+禁止：`app.ui.panels.*`、`tkinter`（适配器不认识界面）。
 
 ## 当前实现
 

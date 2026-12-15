@@ -38,11 +38,11 @@ FORBIDDEN_PREFIXES: dict[str, tuple[str, ...]] = {
     # 领域层：只有标准库。任何 app.* 都不该出现。
     "domain": ("app.", "tkinter", "customtkinter"),
     # 端口层：只描述接口，不该引入任何具体实现或第三方 SDK。
-    "ports": ("app.adapters", "app.application", "app.panels", "app.storage", "app.ai_client", "tkinter"),
+    "ports": ("app.adapters", "app.application", "app.ui.panels", "app.storage", "app.ai_client", "tkinter"),
     # 适配器：可以碰存储与 SDK，但不能碰界面，也不能反向依赖用例层。
-    "adapters": ("app.application", "app.panels", "tkinter", "customtkinter"),
+    "adapters": ("app.application", "app.ui.panels", "tkinter", "customtkinter"),
     # 应用层：只编排 domain 与 ports。直接 import 适配器会让用例绑死实现。
-    "application": ("app.adapters", "app.panels", "tkinter", "customtkinter"),
+    "application": ("app.adapters", "app.ui.panels", "tkinter", "customtkinter"),
 }
 
 

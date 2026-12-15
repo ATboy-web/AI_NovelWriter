@@ -234,10 +234,10 @@ class TestPanelRegistryEdges:
         真实场景：基类/混入类也是 `BasePanel` 子类，它们不该出现在面板列表里。
         误登记的表现是侧栏多一个点不开的空面板。
         """
-        from app.panels import registry as pr
-        from app.panels.base import BasePanel
+        from app.ui.panels import registry as pr
+        from app.ui.panels.base import BasePanel
 
-        module = types.ModuleType("app.panels._probe_no_key")
+        module = types.ModuleType("app.ui.panels._probe_no_key")
 
         class _NoKey(BasePanel):
             pass
@@ -249,7 +249,7 @@ class TestPanelRegistryEdges:
 
     def test_create_returns_instance(self):
         """`create(key, app)` 正常路径返回实例（`panels/registry` 251）。"""
-        from app.panels import registry as pr
+        from app.ui.panels import registry as pr
 
         panel = pr.create("biography", _Any())
 
@@ -264,7 +264,7 @@ class TestPanelHostNonWidgetContainer:
         无 Tk 环境（CI、单测）里面板宿主仍会被构造；这条守卫让"脱出面板"
         变成无害的 no-op，而不是 `AttributeError: 'NoneType' has no attribute 'winfo_toplevel'`。
         """
-        from app.panels.host import PanelHost
+        from app.ui.panels.host import PanelHost
 
         host = PanelHost.__new__(PanelHost)
         host._popouts = {}
@@ -276,7 +276,7 @@ class TestPanelHostNonWidgetContainer:
 class TestPanelLayoutDefaultPath:
     def test_default_path_points_to_user_dir(self):
         """布局文件落在用户目录（`panels/layout` 58），不是 cwd。"""
-        from app.panels.layout import default_path
+        from app.ui.panels.layout import default_path
 
         path = default_path()
 
@@ -540,7 +540,7 @@ class TestLegacyPanelAssemblyFailure:
         12 个 v2 面板是**逐个**动态装配的：其中一个依赖缺失（比如插件被裁掉）
         不能让整批面板消失 —— 那会让侧栏空掉一半，且错误只在启动日志里。
         """
-        from app.panels import legacy as lg
+        from app.ui.panels import legacy as lg
 
         def boom(_spec):
             raise ImportError("面板模块缺失")

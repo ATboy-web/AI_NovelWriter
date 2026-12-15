@@ -208,7 +208,7 @@ class TestImageHasARealEntryPoint:
     """**这一条是本轮的核心**：当初的问题不是"接口不好"，而是"根本没有调用方"。"""
 
     def test_illustration_panel_exists_and_is_registered(self):
-        from app.panels import registry
+        from app.ui.panels import registry
 
         registry.load_panels()
         keys = {s.key for s in registry.all_panels()}
@@ -217,7 +217,7 @@ class TestImageHasARealEntryPoint:
 
     def test_panel_actually_calls_the_generator(self):
         """源码级确认面板真的调了生成（而不是又建一个没人用的对象）。"""
-        src = (_REPO_ROOT / "app" / "panels" / "illustration_panel.py").read_text(encoding="utf-8")
+        src = (_REPO_ROOT / "app" / "ui" / "panels" / "illustration_panel.py").read_text(encoding="utf-8")
         assert "generate_to_novel" in src, "面板没有调用生成入口"
         assert "check_backend" in src, "面板没有后端检测入口"
 
@@ -229,7 +229,7 @@ class TestImageHasARealEntryPoint:
         在被测代码变化后**永久静默**（例如有人删掉 PIL 分支，测试就永远绿着）。
         现在改成真断言：**要么没有 PIL 导入，要么每个导入都被 try/except ImportError 包住**。
         """
-        src = (_REPO_ROOT / "app" / "panels" / "illustration_panel.py").read_text(encoding="utf-8")
+        src = (_REPO_ROOT / "app" / "ui" / "panels" / "illustration_panel.py").read_text(encoding="utf-8")
         tree = ast.parse(src)
 
         guarded_imports = 0
@@ -255,11 +255,11 @@ class TestImageHasARealEntryPoint:
     def test_panel_is_declared_for_packaging(self):
         """原生面板是按字符串动态导入的，spec 不列就会在打包后少一块。"""
         spec = (_REPO_ROOT / "installer" / "novel_app.spec").read_text(encoding="utf-8")
-        assert "app.panels.illustration_panel" in spec, "spec 的 hiddenimports 没列插图面板"
+        assert "app.ui.panels.illustration_panel" in spec, "spec 的 hiddenimports 没列插图面板"
 
     def test_panel_runs_generation_off_the_ui_thread(self):
         """SD 一张图几十秒，同步跑会让界面假死。"""
-        src = (_REPO_ROOT / "app" / "panels" / "illustration_panel.py").read_text(encoding="utf-8")
+        src = (_REPO_ROOT / "app" / "ui" / "panels" / "illustration_panel.py").read_text(encoding="utf-8")
         assert "BackgroundRunner" in src, "生成没有走后台线程"
 
 
@@ -480,7 +480,7 @@ class TestIllustrationPanelRealTk:
     def test_builds_and_lists_prompts(self, tk_root, tmp_path):
         import tkinter as tk
 
-        from app.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
 
         novel = _novel_with_prompts(tmp_path)
         app = _FakeApp(novel)
@@ -497,7 +497,7 @@ class TestIllustrationPanelRealTk:
     def test_build_without_novel_is_graceful(self, tk_root):
         import tkinter as tk
 
-        from app.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
 
         frame = tk.Frame(tk_root)
         panel = IllustrationPanel(_FakeApp(None))
@@ -509,7 +509,7 @@ class TestIllustrationPanelRealTk:
         import tkinter as tk
 
         from app.events import TOPIC_CHAPTER_SAVED, TOPIC_NOVEL_OPENED
-        from app.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
 
         frame = tk.Frame(tk_root)
         panel = IllustrationPanel(_FakeApp(_novel_with_prompts(tmp_path)))
@@ -521,7 +521,7 @@ class TestIllustrationPanelRealTk:
         panel.detach()
 
     def test_prompt_body_extraction_prefers_ai_prompt(self, tmp_path):
-        from app.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
 
         p = _novel_with_prompts(tmp_path) / "scene_prompts" / "ch0001_epic_scene_1_prompt.txt"
         body = IllustrationPanel._read_prompt_body(p)
@@ -529,7 +529,7 @@ class TestIllustrationPanelRealTk:
 
     def test_prompt_body_falls_back_to_scene_line(self, tmp_path):
         """没有 `AI提示词:` 标记时退回 `场景:` 行（手动生成的提示词可能没有该标记）。"""
-        from app.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
 
         p = tmp_path / "x.txt"
         p.write_text("章节: 第1章\n场景: 只有场景行\n", encoding="utf-8")
@@ -539,7 +539,7 @@ class TestIllustrationPanelRealTk:
         """未选中提示词时点生成 —— 应给出提示而不是抛异常。"""
         import tkinter as tk
 
-        from app.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
 
         frame = tk.Frame(tk_root)
         panel = IllustrationPanel(
@@ -559,7 +559,7 @@ class TestIllustrationPanelRealTk:
         """
         import tkinter as tk
 
-        from app.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
 
         gen = ImageGenerator(_make_config(img_provider="comfyui"))
         called = {}

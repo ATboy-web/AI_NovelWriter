@@ -459,13 +459,13 @@ class TestScan:
 
 class TestPanelIntegration:
     def test_panel_registered(self):
-        from app.panels.registry import all_panels, load_panels
+        from app.ui.panels.registry import all_panels, load_panels
 
         load_panels(force=True)
         assert "rework" in [panel.key for panel in all_panels()]
 
     def test_panel_metadata(self):
-        from app.panels.rework_panel import ReworkPanel
+        from app.ui.panels.rework_panel import ReworkPanel
 
         assert ReworkPanel.key == "rework"
         assert ReworkPanel.title == "回炉重造"
@@ -473,7 +473,7 @@ class TestPanelIntegration:
 
     def test_panel_without_host(self):
         """未绑定宿主时不能崩（自动化测试就是这种场景）。"""
-        from app.panels.rework_panel import ReworkPanel
+        from app.ui.panels.rework_panel import ReworkPanel
 
         panel = ReworkPanel()
         assert panel._store() is None

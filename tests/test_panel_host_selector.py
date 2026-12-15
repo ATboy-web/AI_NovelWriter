@@ -25,9 +25,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.panels import host as host_module
-from app.panels import registry
-from app.panels.host import MODE_SINGLE, MODE_SPLIT, PanelHost
+from app.ui.panels import host as host_module
+from app.ui.panels import registry
+from app.ui.panels.host import MODE_SINGLE, MODE_SPLIT, PanelHost
 
 
 class FakeWidget:

@@ -1,4 +1,4 @@
-# 对上位评审意见的逐条回应（2026-12-05 初版，2026-12-15 更新）
+# 对上位评审意见的逐条回应（2026-12-05 初版，2026-12-15 更新，2026-12-16 收尾）
 
 > 针对《上司的意见.txt》的 8 条判断、5 项最小验证、5 条约定、1 项结构风险，
 > 逐条给出**当前事实 + 证据 + 本轮动作 + 遗留**。
@@ -9,9 +9,11 @@
 意见里**最要紧的两条**（CI 长期失败、打包后功能静默缺失）已经修掉并有自动化守住；
 **测试体系**比意见估计的强（覆盖率 CI 口径 100%，240+ 测试文件）；**架构收敛的"守门"**
 已补上分层守卫，并且 **2026-12-15 把面板侧历史直连 7 处全部清零**（基线文件 0 条）——
-此后任何新的跨层依赖都会让 `preflight` 与 CI 直接变红。仍待做的收敛项是
-「分支创建端到端用例」「插件/MCP 注册表统一」「`app/panels → app/ui/panels` 搬迁」
-（顺序与理由见第六节，均已记录、未偷做）。
+此后任何新的跨层依赖都会让 `preflight` 与 CI 直接变红。第六节列的收敛项
+**2026-12-16 已全部做完**：分支创建收进应用层用例并强制"必须基于历史检查点"
+（`app/application/create_branch.py` + `tests/test_create_branch.py`）、插件与 MCP 共用
+一套扩展注册表（`app/extension_registry.py`）、面板包搬迁到 `app/ui/panels` 且保留
+**同一模块对象**的兼容层（`app/panels/__init__.py`）。下表与第六节均按实际落点更新。
 
 ---
 
@@ -50,7 +52,7 @@
 |---|---|
 | `domain` / `ports` 不得依赖 面板·适配器·Provider·应用层·tkinter | **0 违规** |
 | `application` 不得依赖 面板·tkinter | **0 违规** |
-| `panels` 不得直连 AI / 存储 / 领域实现 | **0 违规**（2026-12-05 存量 8 处 → 12-15 全部清零） |
+| `panels`（现 `app/ui/panels`，兼容层 `app/panels` 同查）不得直连 AI / 存储 / 领域实现 | **0 违规**（2026-12-05 存量 8 处 → 12-15 全部清零） |
 
 为什么要基线而不是一次清零：意见也主张"渐进式迁移"。2026-12-05 先建基线再按
 "错了会怎样"逐条清，2026-12-15 **全部清空**：
@@ -97,12 +99,12 @@ app/{application,domain,ports,adapters,ui/panels,events,compatibility}
 现状：
 
 ```text
-app/{application,domain,ports,adapters,panels,events,providers}  + 67 个顶层模块
+app/{application,domain,ports,adapters,ui/panels,events,providers}  + 67 个顶层模块
 ```
 
 | 偏差 | 现状 | 理由 |
 |---|---|---|
-| 无 `app/ui/panels` | 面板在 `app/panels` | 20 个面板 + 30 多个测试引用 `app.panels.*`；挪目录的收益是"命名更准"，成本是一次全仓改名（且要维护兼容层）。**意见本身也说"旧模块暂时通过兼容入口调用"** ⇒ 先加守卫、已把面板直连清零（12-15），搬迁仍留到最后且先做兼容层 |
+| ~~无 `app/ui/panels`~~ | **2026-12-16 已补**：面板在 `app/ui/panels/`，旧路径 `app/panels/` 只剩一层兼容转发 | 此前记的理由是"改名影响 20 面板 + 30 多个测试引用，收益只是命名更准"；本轮**先做兼容层再搬**，改名成本被压成"机械替换 + 一条守卫测试"。**意见本身也说"旧模块暂时通过兼容入口调用"** ⇒ 兼容层正是那个兼容入口，新旧路径拿到的是**同一个模块对象** |
 | 无 `app/compatibility` | 兼容靠"模块内再导出"（如 `panels/biography_panel` 转出 `app.biography` 的符号） | 现在只有零星几处，做一个空目录反而像"预留垃圾场"；等真正需要双路径时再建 |
 | `providers/` 独立于 `adapters/` | 13 家模型适配在 `app/providers/` | `providers` 是**协议适配**（把统一 `ChatRequest` 翻译成各家请求体），与"存储/文件适配器"职责不同；拆开更清楚，也已用注册表收敛（新增一家只改注册表一处） |
 | `backend/` 保持可选服务 | 未与桌面端共享业务实现 | 与意见一致：`backend/` 只做 HTTP 包装，不复刻领域规则 |
@@ -122,7 +124,7 @@ app/{application,domain,ports,adapters,panels,events,providers}  + 67 个顶层�
 ## 五、结构性风险的处理方式（第 8 条）
 
 被依赖最多的 6 个模块：`storage(34)`、`dialogs(30)`、`async_runner(27)`、
-`ui_style(20)`、`panels(14)`、`events(12)`。
+`ui_style(20)`、`ui.panels`（原 `panels`，14）、`events(12)`。
 
 **不做**：把它们抽成接口再注入一遍 —— 这会让 30+ 处调用点同时改动，风险高于收益。
 
@@ -143,12 +145,40 @@ app/{application,domain,ports,adapters,panels,events,providers}  + 67 个顶层�
      `layout → storage`（→ `application/layout_store`）、
      `biography_panel → storage`（→ `app/biography` 读写函数）；
    - 基线文件当前 0 条，守卫反转成"只要出现任何跨层依赖就失败"；
-3. **世界线领域模型**（待做）：`domain/lineage.py` 已独立，但"分支创建必须基于历史检查点"
-   目前靠 `guard_child_path` 一处强制，建议补一条"分支创建"的端到端用例；
-4. **插件与 MCP 的扩展接口**（待做）统一（现在是两套注册表）；
-5. 目录搬迁（`app/panels → app/ui/panels`）**最后做**，且必须先有兼容层
-   （前置条件"面板直连清零"已于 12-15 满足，但改名影响 20 面板 + 30 多个测试引用，
-   仍留到最后并先做兼容层）。
+3. ~~**世界线领域模型**~~ ✅ **2026-12-16 完成**：
+   `domain/lineage.py` 已独立，但"分支创建必须基于历史检查点"原先靠 `guard_child_path`
+   一处强制、且创建逻辑长在面板里（自拼 `meta.json` / 自己数分支号 / 自己抄素材）。
+   现在：
+   - 整体收进 `app/application/create_branch.py`：`create_branch(parent_dir, decision_point,
+     n_chapters) -> BranchPlan` 负责**校验检查点 → 分配分支号 → 建目录 → 写 meta → 拷素材**；
+     面板 `timeline_ui._create_branch_novel` 只剩"调用例 + 起线程生成大纲"；
+   - 校验变成**五条可测的拒绝条件**（缺父代 / 章号非整数 / <1 / 父代无章节 / 超出最后一章），
+     且**在建目录之前**就抛 `ValueError`，不留半成品目录；
+   - 分支号取 `timelines/branch_*` 的**最大后缀 + 1**（删掉中间分支不复用编号）；
+   - 领域层补 `build_branch_record` / `last_chapter_number` 纯函数（只用标准库，
+     由 `tests/test_architecture_layers.py` 的分层规则守着）；
+   - `tests/test_create_branch.py` 41 条：检查点守卫、分支号分配、meta 原子写、
+     端到端可发现性（放进 `timelines/` 后能被 `ListBranches` 与 `BuildGenerationTree` 看到）。
+4. ~~**插件与 MCP 的扩展接口**~~ ✅ **2026-12-16 统一**：
+   - 新增 `app/extension_registry.py`：`ExtensionRegistry[T]`（登记/反登记/启停/名单）、
+     `JsonStateFile`（容错读 + 原子写）、`sanitize_extension_name`（结构判据）、
+     `ExtensionItem` 协议；
+   - `PluginManager` / `MCPManager` 都改为**委托**同一套实现，各自公开属性语义不变
+     （`PluginManager.plugins` 与注册表**共享同一个 dict**，老测试仍能直接改它）；
+   - 顺手修掉 3 处**真实漂移**：插件状态此前是裸 `open()` 写（断电丢配置）→ 原子写；
+     MCP 名字此前放行 `a..b`（路径穿越）→ 与插件同一套结构判据；
+     两边各写一遍的"条目过滤 + 落盘" → 收敛到一处；
+   - `tests/test_extension_registry.py` 36 条，含"必须用共享注册表、不许再手写 `.tmp` +
+     `json.dump`"的源码守卫。
+5. ~~目录搬迁（`app/panels → app/ui/panels`）~~ ✅ **2026-12-16 完成，且先做了兼容层**：
+   - 27 个模块整体 `git mv` 到 `app/ui/panels/`；`app/panels/__init__.py` 只做转发 ——
+     把 `sys.modules['app.panels']` 指向 `app.ui.panels` 本体、并把全部子模块登记为别名，
+     于是新旧路径拿到**同一个模块对象**（`isinstance` 不判假，注册表也不会因"同一个 key
+     两个类"抛错）；
+   - 全仓 68 个文件的字面量改到新路径（`novel_app` / 面板 / 脚本 / 测试 / spec /
+     覆盖率 omit）；分层规则**新旧两条路径都查**，防止实现搬回旧目录；
+   - `tests/test_panel_package_move.py` 14 条钉住"新目录是真实实现、旧目录只剩 `__init__.py`、
+     兼容层里没有类也没有相对再导出、全仓不再有旧字面量"。
 
 ---
 

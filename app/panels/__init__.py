@@ -1,77 +1,51 @@
-"""工具面板混入模块 + v3 面板框架。
+"""兼容层：面板包已搬迁到 :mod:`app.ui.panels`（2026-12-16 收尾轮）。
 
-v2 的 12 个 `*PanelMixin` 仍在此转出（它们由 `legacy.LegacyPanelAdapter` 适配进新框架，
-面板内代码一行未改）。v3 的面板框架也在此转出，调用方不必知道内部布局：
-`base`（面板契约）· `registry`（注册表）· `legacy`（迁移适配器）· `host`（容器与生命周期）·
-`ui_kit`（统一视觉组件库）· `layout`（分栏与停靠记忆）。
+## 这层做什么
+
+**只做转发**，一行实现都不留：`app.panels` 下的全部模块都已 `git mv` 到
+`app/ui/panels/`，真正的代码在那里。旧 import（`from app.panels.base import BasePanel`、
+`import app.panels.registry`、`from app.panels import layout`）继续可用，是因为
+这里把 `app.ui.panels` 的**同一个模块对象**挂到了旧名字上。
+
+## 为什么不是 `from app.ui.panels import *`
+
+那样会得到**两份**模块对象 —— `app.panels.base.BasePanel` 与
+`app.ui.panels.base.BasePanel` 将变成两个不同的类：`isinstance` 判假，
+`registry.register()` 还会因"同一个 key 被两个不同类占用"直接抛错。
+所以这里做的是 `sys.modules` 别名（`is` 相等），不是再导出一遍。
+
+## 什么时候能删
+
+删掉本文件后，全仓不得再出现 `app.panels` 字面量（`tests/test_panel_package_move.py`
+就是这条守卫）。留着它是为了外部插件与脚本不必跟着改 import。
+
+## 注意
+
+子模块别名靠 `pkgutil.iter_modules` 枚举真实目录 —— 源码树与 `pip install` 后可用；
+打成 PyInstaller EXE 后目录枚举返回空，此时只有 `app.ui.panels` 本身可用，
+（EXE 内的入口本来就走新路径，不受影响）。
 """
 
-from .adapt_panel import AdaptPanelMixin
-from .base import BasePanel
-from .batch_ops_panel import BatchOpsPanelMixin
-from .biography_panel import BiographyPanel
-from .bridges_panel import BridgesPanelMixin
-from .chapter_analysis_panel import ChapterAnalysisPanelMixin
-from .descriptions_panel import DescriptionsPanelMixin
-from .dialogue_panel import DialoguePanelMixin
-from .elements_panel import ElementsPanelMixin
-from .host import PanelHost
-from .layout import MODE_SINGLE, MODE_SPLIT, PanelLayout
-from .legacy import LegacyPanelAdapter, register_legacy_panels
-from .lineage_panel import LineagePanel
-from .memory_viz_panel import MemoryVizPanelMixin
-from .registry import (
-    NATIVE_PANEL_MODULES,
-    PANEL_REGISTRY,
-    PanelSpec,
-    all_panels,
-    create,
-    default_key,
-    get,
-    grouped,
-    load_panels,
-    register,
-)
-from .story_flow_panel import StoryFlowPanelMixin
-from .style_panel import StylePanelMixin
-from .summary_mgmt_panel import SummaryMgmtPanelMixin
-from .timeline_panel import TimelinePanel
-from .websearch_panel import WebSearchPanelMixin
+from __future__ import annotations
 
-__all__ = [
-    # ---- v3 面板框架
-    "BasePanel",
-    "LegacyPanelAdapter",
-    "MODE_SINGLE",
-    "MODE_SPLIT",
-    "NATIVE_PANEL_MODULES",
-    "PANEL_REGISTRY",
-    "PanelHost",
-    "PanelLayout",
-    "PanelSpec",
-    "all_panels",
-    "create",
-    "default_key",
-    "get",
-    "grouped",
-    "load_panels",
-    "register",
-    "register_legacy_panels",
-    # ---- v3 原生面板（P4b）
-    "BiographyPanel",
-    "LineagePanel",
-    "TimelinePanel",
-    # ---- v2 面板 Mixin（由 legacy 适配器驱动）
-    "AdaptPanelMixin",
-    "BatchOpsPanelMixin",
-    "BridgesPanelMixin",
-    "ChapterAnalysisPanelMixin",
-    "DescriptionsPanelMixin",
-    "DialoguePanelMixin",
-    "ElementsPanelMixin",
-    "MemoryVizPanelMixin",
-    "StoryFlowPanelMixin",
-    "StylePanelMixin",
-    "SummaryMgmtPanelMixin",
-    "WebSearchPanelMixin",
-]
+import importlib
+import pkgutil
+import sys
+
+_NEW_PACKAGE = "app.ui.panels"
+_OLD_PACKAGE = "app.panels"
+
+
+def _alias_submodules() -> None:
+    """把 `app.panels.<名>` 登记成 `app.ui.panels.<名>` 的别名（同一 module 对象）。"""
+    for info in pkgutil.iter_modules(sys.modules[_NEW_PACKAGE].__path__):
+        module = importlib.import_module(f"{_NEW_PACKAGE}.{info.name}")
+        sys.modules.setdefault(f"{_OLD_PACKAGE}.{info.name}", module)
+
+
+# 先让目标包跑完（它会导入 20 个面板），再登记子模块别名
+importlib.import_module(_NEW_PACKAGE)  # noqa: E402
+_alias_submodules()
+
+# 关键一行：旧包名指向**同一个**模块对象 —— `app.panels is app.ui.panels`
+sys.modules[__name__] = sys.modules[_NEW_PACKAGE]

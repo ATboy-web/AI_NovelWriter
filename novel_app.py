@@ -79,7 +79,14 @@ from app.navigation import NavigationManager
 from app.note_ui import NoteUIMixin
 from app.novel_toolkit import BridgeLibrary, DescriptionLibrary, ElementLibrary
 from app.outline_ui import OutlineUIMixin
-from app.panels import (
+from app.persistence_ui import PersistenceMixin
+from app.reader_ui import ReaderUIMixin
+
+# ==================== P2-1 拆分出的功能域 Mixin ====================
+from app.shell_ui import ShellMixin
+from app.timeline_ui import TimelineMixin
+from app.toolkit_ui import ToolkitUIMixin
+from app.ui.panels import (
     AdaptPanelMixin,
     BatchOpsPanelMixin,
     BridgesPanelMixin,
@@ -93,13 +100,6 @@ from app.panels import (
     SummaryMgmtPanelMixin,
     WebSearchPanelMixin,
 )
-from app.persistence_ui import PersistenceMixin
-from app.reader_ui import ReaderUIMixin
-
-# ==================== P2-1 拆分出的功能域 Mixin ====================
-from app.shell_ui import ShellMixin
-from app.timeline_ui import TimelineMixin
-from app.toolkit_ui import ToolkitUIMixin
 from app.usage_tracker import usage_tracker
 from app.usage_ui import UsagePanelMixin
 from app.writing_skills_panel import WritingSkillsPanelMixin

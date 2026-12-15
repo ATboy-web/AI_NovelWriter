@@ -52,7 +52,6 @@ ALLOWED_RAW_WRITES: tuple[tuple[str, str, str], ...] = (
     ("image_generator.py", "open(filepath,", "写出生成的图片"),
     ("plugin_system.py", "open(dest,", "解压/复制插件文件"),
     ("cloud_storage.py", "open(tmp,", "下载先落 tmp"),
-    ("mcp_system.py", "tmp.write_text(", "写临时配置文件后 rename"),
     # ---- 低价值状态：坏了重新开始的代价可接受，暂不动
     ("reading_manager.py", "bookmarks_file", "书签/阅读历史，重建成本低"),
     ("reading_manager.py", "reading_history_file", "同上"),
@@ -60,7 +59,6 @@ ALLOWED_RAW_WRITES: tuple[tuple[str, str, str], ...] = (
     ("note_manager.py", "open(self.sticky_file", "便签，单行文本"),
     ("note_manager.py", "open(self.project_note_file", "工程笔记"),
     ("note_manager.py", "open(note_file", "文档笔记"),
-    ("plugin_system.py", "open(self.state_file", "插件启用状态"),
     ("performance_monitor.py", "open(filepath,", "性能采样落盘"),
     ("timeline_ui.py", "(branch_dir /", "分支小说的 meta/outline（新建产物）"),
     ("timeline_ui.py", "ch_file.write_text(", "分支小说章节（新建产物）"),

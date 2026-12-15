@@ -46,9 +46,11 @@ __all__ = [
     "describe_plan_items",
     "make_character_transform",
     "branches_dir",
+    "build_branch_record",
     "build_inheritance",
     "dedupe_preserve_order",
     "describe_generation_row",
+    "last_chapter_number",
     "render_plot_report",
     "is_within",
 ]
@@ -214,6 +216,59 @@ def is_within(root: Any, target: Any) -> bool:
     if target_s == root_s:
         return False
     return target_s.startswith(root_s + os.sep)
+
+
+def build_branch_record(
+    parent_meta: Mapping[str, Any] | None,
+    parent_dir: Any,
+    branch_id: str,
+    origin_chapter: int = 0,
+    title: str = "",
+) -> "LineageRecord":
+    """按父代 meta 构造一条**分支**的代际记录（纯函数）。
+
+    分支与父代**同一代**（它是另一条世界线，不是下一代），但对父代依然
+    `child_scope=readonly_parent`（分支也不能改父代数据）。`origin_chapter`
+    记录它从第几章分叉 —— 这就是"历史检查点"。
+    """
+    parent_path = Path(parent_dir) if parent_dir else None
+    meta = parent_meta if isinstance(parent_meta, Mapping) else {}
+    parent_record = LineageRecord.from_meta(meta)
+    return LineageRecord(
+        generation=(parent_record.generation if parent_record else 1),
+        parent_novel=str(parent_path) if parent_path else "",
+        parent_title=str(meta.get("title") or (parent_path.name if parent_path else "")),
+        era_gap_years=0,
+        inherited=dict(DEFAULT_INHERITED),
+        child_scope=SCOPE_READONLY_PARENT,
+        kind=KIND_BRANCH,
+        branch_id=str(branch_id),
+        origin_chapter=int(origin_chapter or 0),
+    )
+
+
+def last_chapter_number(meta: Mapping[str, Any] | None, chapter_stems: Iterable[str]) -> int:
+    """父代"最后一章"：优先 `meta.chapter_count` / `total_chapters`，否则数章号最大值。
+
+    为什么优先 meta：作者可能只写了前几章却预告了总章数（`chapter_count=100`），
+    续集的"角色是否已死亡"之类的判定该按**设定**而不是当前文件数。
+    章号从 `chapter_0007` 这种文件名里取**最后一段数字**（不能取第一段：
+    `chapter` 后面才是章号）。
+
+    `chapter_stems` 是 `chapters/*.txt` 的 `stem`（不含 `.txt`），由调用方从磁盘列出 ——
+    本函数不碰文件系统，便于穷举测试。
+    """
+    if isinstance(meta, Mapping):
+        for key in ("chapter_count", "total_chapters"):
+            value = _as_int(meta.get(key))
+            if value:
+                return value
+    numbers: list[int] = []
+    for stem in chapter_stems:
+        found = _DIGITS_RE.findall(str(stem))
+        if found:
+            numbers.append(int(found[-1]))
+    return max(numbers) if numbers else 0
 
 
 @dataclass

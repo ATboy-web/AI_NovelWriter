@@ -23,7 +23,7 @@ import _source_scan as _scan  # noqa: E402
 
 from app import lineage as lin  # noqa: E402
 from app.events import TOPIC_CHAPTER_SAVED, TOPIC_CHARACTER_CHANGED, TOPIC_TIMELINE_CHANGED  # noqa: E402
-from app.panels import BiographyPanel, LineagePanel, TimelinePanel, registry  # noqa: E402
+from app.ui.panels import BiographyPanel, LineagePanel, TimelinePanel, registry  # noqa: E402
 
 REPO_ROOT = Path(__file__).parent.parent
 P4B_MODULES = ("timeline_panel", "biography_panel", "lineage_panel")
@@ -71,7 +71,7 @@ class TestRegistration:
         改成"包含"：既守住 P4b 的登记，也不禁止将来新增。
         """
         registered = set(registry.NATIVE_PANEL_MODULES)
-        expected = {f"app.panels.{m}" for m in P4B_MODULES}
+        expected = {f"app.ui.panels.{m}" for m in P4B_MODULES}
         assert expected <= registered, f"P4b 面板未登记：{sorted(expected - registered)}"
 
     def test_orders_ascending_within_group(self):
@@ -111,8 +111,8 @@ class TestRegistration:
 
 class TestTimelineRows:
     def test_chapter_axis_rows(self):
-        from app.panels.timeline_panel import chapter_axis_rows
         from app.timeline_store import TimelineEvent
+        from app.ui.panels.timeline_panel import chapter_axis_rows
 
         rows = chapter_axis_rows(
             [
@@ -132,7 +132,7 @@ class TestTimelineRows:
         assert len(values[3]) <= 60
 
     def test_track_rows_sorted_by_importance(self):
-        from app.panels.timeline_panel import track_rows
+        from app.ui.panels.timeline_panel import track_rows
 
         rows = track_rows(
             {
@@ -143,13 +143,13 @@ class TestTimelineRows:
         assert [iid for iid, _ in rows] == ["tr甲", "tr乙"]
 
     def test_track_rows_truncates_long_history(self):
-        from app.panels.timeline_panel import track_rows
+        from app.ui.panels.timeline_panel import track_rows
 
         rows = track_rows({"甲": {"appearances": list(range(1, 31)), "importance": 5}})
         assert rows[0][1][3].endswith("…")
 
     def test_branch_rows_two_levels(self):
-        from app.panels.timeline_panel import branch_rows
+        from app.ui.panels.timeline_panel import branch_rows
 
         rows = branch_rows(
             [
@@ -164,7 +164,7 @@ class TestTimelineRows:
         assert rows[0][1][1] == "1 处抉择"
 
     def test_chronicle_rows_marks_readonly(self):
-        from app.panels.timeline_panel import chronicle_rows
+        from app.ui.panels.timeline_panel import chronicle_rows
 
         rows = chronicle_rows(
             [
@@ -176,7 +176,7 @@ class TestTimelineRows:
         assert rows[1][1][4] == "本代（可编辑）"
 
     def test_chronicle_iids_are_unique_per_event(self):
-        from app.panels.timeline_panel import chronicle_rows
+        from app.ui.panels.timeline_panel import chronicle_rows
 
         rows = chronicle_rows(
             [
@@ -187,7 +187,7 @@ class TestTimelineRows:
         assert len({iid for iid, _ in rows}) == 2
 
     def test_stats_text_omits_zero_extras(self):
-        from app.panels.timeline_panel import stats_text
+        from app.ui.panels.timeline_panel import stats_text
 
         text = stats_text(
             {
@@ -204,7 +204,7 @@ class TestTimelineRows:
         assert "事件 3 条" in text
 
     def test_stats_text_includes_extras_when_present(self):
-        from app.panels.timeline_panel import stats_text
+        from app.ui.panels.timeline_panel import stats_text
 
         text = stats_text({"events": 3, "manual": 2, "low_confidence": 1, "first_chapter": 1, "last_chapter": 9})
         assert "手工 2 条" in text and "低置信 1 条" in text and "1–9" in text
@@ -215,7 +215,7 @@ class TestTimelineRows:
 
 class TestBiographyLogic:
     def test_filter_by_keyword_matches_name_and_background(self):
-        from app.panels.biography_panel import filter_characters
+        from app.ui.panels.biography_panel import filter_characters
 
         chars = {
             "甲": {"personality": "沉默"},
@@ -227,7 +227,7 @@ class TestBiographyLogic:
         assert set(filter_characters(chars, keyword="")) == {"甲", "乙", "丙"}
 
     def test_filter_by_category_and_faction(self):
-        from app.panels.biography_panel import filter_characters
+        from app.ui.panels.biography_panel import filter_characters
 
         chars = {
             "甲": {"category": "主角", "faction": "正道"},
@@ -238,18 +238,18 @@ class TestBiographyLogic:
         assert set(filter_characters(chars, category="主角", faction="魔道")) == set()
 
     def test_filter_only_with_biography(self):
-        from app.panels.biography_panel import filter_characters
+        from app.ui.panels.biography_panel import filter_characters
 
         chars = {"甲": {"biography": "有"}, "乙": {"biography_file": "p"}, "丙": {}}
         assert set(filter_characters(chars, only_with_biography=True)) == {"甲", "乙"}
 
     def test_filter_tolerates_non_dict_entries(self):
-        from app.panels.biography_panel import filter_characters
+        from app.ui.panels.biography_panel import filter_characters
 
         assert set(filter_characters({"甲": "垃圾"})) == {"甲"}
 
     def test_character_rows_sorted_and_flags_biography(self):
-        from app.panels.biography_panel import character_rows
+        from app.ui.panels.biography_panel import character_rows
 
         rows = character_rows(
             {
@@ -262,12 +262,12 @@ class TestBiographyLogic:
         assert rows[1][1][4] == "—"
 
     def test_material_summary_empty_state(self):
-        from app.panels.biography_panel import material_summary
+        from app.ui.panels.biography_panel import material_summary
 
         assert "无" in material_summary([], [], [], [])
 
     def test_material_summary_counts(self):
-        from app.panels.biography_panel import material_summary
+        from app.ui.panels.biography_panel import material_summary
 
         text = material_summary([1, 2, 3], ["e1", "e2"], [{"content": "a"}], [{"title": "t"}])
         assert "出场章节 3 章" in text
@@ -276,7 +276,7 @@ class TestBiographyLogic:
         assert "手工故事线 1 段" in text
 
     def test_split_sections_with_headings(self):
-        from app.panels.biography_panel import split_sections
+        from app.ui.panels.biography_panel import split_sections
 
         sections = split_sections("## 出身\n内容A\n## 转折\n内容B")
         assert [s["title"] for s in sections] == ["出身", "转折"]
@@ -284,26 +284,26 @@ class TestBiographyLogic:
         assert sections[0]["id"] == "sec1"
 
     def test_split_sections_without_headings(self):
-        from app.panels.biography_panel import split_sections
+        from app.ui.panels.biography_panel import split_sections
 
         sections = split_sections("只有一段正文")
         assert len(sections) == 1
         assert sections[0]["title"] == "正文"
 
     def test_split_sections_empty(self):
-        from app.panels.biography_panel import split_sections
+        from app.ui.panels.biography_panel import split_sections
 
         assert split_sections("") == []
         assert split_sections("   ") == []
 
     def test_story_arcs_from_sections(self):
-        from app.panels.biography_panel import story_arcs_from_sections
+        from app.ui.panels.biography_panel import story_arcs_from_sections
 
         arcs = story_arcs_from_sections([{"title": "t", "content": "c"}, {"title": "空", "content": " "}])
         assert arcs == [{"title": "t", "content": "c"}]
 
     def test_structured_biography_shape(self):
-        from app.panels.biography_panel import structured_biography
+        from app.ui.panels.biography_panel import structured_biography
 
         data = structured_biography(
             "甲",
@@ -321,8 +321,8 @@ class TestBiographyLogic:
         assert data["provider"] == "deepseek"
 
     def test_prompt_includes_materials(self):
-        from app.panels.biography_panel import build_biography_prompt
         from app.timeline_store import TimelineEvent
+        from app.ui.panels.biography_panel import build_biography_prompt
 
         prompt = build_biography_prompt(
             "甲",
@@ -341,20 +341,20 @@ class TestBiographyLogic:
         assert "不要编造" in prompt
 
     def test_prompt_without_materials_still_valid(self):
-        from app.panels.biography_panel import build_biography_prompt
+        from app.ui.panels.biography_panel import build_biography_prompt
 
         prompt = build_biography_prompt("甲", {})
         assert "甲" in prompt
         assert "【角色档案】" in prompt
 
     def test_read_story_arcs_defaults(self, tmp_path):
-        from app.panels.biography_panel import read_story_arcs
+        from app.ui.panels.biography_panel import read_story_arcs
 
         assert read_story_arcs(tmp_path, "甲")["story_arcs"] == []
         assert read_story_arcs(None, "甲")["name"] == "甲"
 
     def test_read_story_arcs_corrupt_file(self, tmp_path):
-        from app.panels.biography_panel import read_story_arcs
+        from app.ui.panels.biography_panel import read_story_arcs
 
         stories = tmp_path / "character_stories"
         stories.mkdir()
@@ -362,7 +362,7 @@ class TestBiographyLogic:
         assert read_story_arcs(tmp_path, "甲")["story_arcs"] == []
 
     def test_load_biography_json(self, tmp_path):
-        from app.panels.biography_panel import load_biography_json
+        from app.ui.panels.biography_panel import load_biography_json
 
         assert load_biography_json(tmp_path, "甲") is None
         bio = tmp_path / "biographies"
@@ -372,7 +372,7 @@ class TestBiographyLogic:
 
     def test_biography_filename_is_sanitised(self, tmp_path):
         """角色名可能含路径分隔符等非法字符，落盘必须净化。"""
-        from app.panels.biography_panel import load_biography_json
+        from app.ui.panels.biography_panel import load_biography_json
 
         assert load_biography_json(tmp_path, "a/b:c") is None  # 不抛错即可
 
@@ -382,7 +382,7 @@ class TestBiographyLogic:
 
 class TestLineagePanelLogic:
     def test_novel_candidates_lists_novels_with_meta(self, tmp_path):
-        from app.panels.lineage_panel import novel_candidates
+        from app.ui.panels.lineage_panel import novel_candidates
 
         (tmp_path / "有meta").mkdir()
         (tmp_path / "有meta" / "meta.json").write_text(
@@ -395,7 +395,7 @@ class TestLineagePanelLogic:
         assert [c["title"] for c in candidates] == ["甲"]
 
     def test_novel_candidates_excludes_self(self, tmp_path):
-        from app.panels.lineage_panel import novel_candidates
+        from app.ui.panels.lineage_panel import novel_candidates
 
         me = tmp_path / "我"
         me.mkdir()
@@ -404,7 +404,7 @@ class TestLineagePanelLogic:
         assert novel_candidates(tmp_path, exclude_dir=me) == []
 
     def test_novel_candidates_skips_corrupt_meta(self, tmp_path):
-        from app.panels.lineage_panel import novel_candidates
+        from app.ui.panels.lineage_panel import novel_candidates
 
         bad = tmp_path / "坏"
         bad.mkdir()
@@ -417,7 +417,7 @@ class TestLineagePanelLogic:
 
         方向容易写反：`is_within(root, target)` 的含义是「target 在 root 之内」。
         """
-        from app.panels.lineage_panel import novel_candidates
+        from app.ui.panels.lineage_panel import novel_candidates
 
         me = tmp_path / "我"
         (me / "第二部").mkdir(parents=True)
@@ -435,13 +435,13 @@ class TestLineagePanelLogic:
         assert str(sibling) in names2
 
     def test_novel_candidates_missing_root(self, tmp_path):
-        from app.panels.lineage_panel import novel_candidates
+        from app.ui.panels.lineage_panel import novel_candidates
 
         assert novel_candidates(None) == []
         assert novel_candidates(tmp_path / "无") == []
 
     def test_lineage_rows(self):
-        from app.panels.lineage_panel import lineage_rows
+        from app.ui.panels.lineage_panel import lineage_rows
 
         rows = lineage_rows(
             [
@@ -468,7 +468,7 @@ class TestLineagePanelLogic:
         assert rows[1][1][2] == "前代史（只读）"
 
     def test_lineage_rows_marks_missing_dir(self):
-        from app.panels.lineage_panel import lineage_rows
+        from app.ui.panels.lineage_panel import lineage_rows
 
         rows = lineage_rows(
             [{"generation": 1, "title": "一", "novel_dir": "p", "is_current": False, "readonly": True, "missing": True}]
@@ -476,7 +476,7 @@ class TestLineagePanelLogic:
         assert rows[0][1][4] == "目录丢失"
 
     def test_inheritance_rows_without_plan(self):
-        from app.panels.lineage_panel import inheritance_rows
+        from app.ui.panels.lineage_panel import inheritance_rows
 
         rows = inheritance_rows({d: True for d in lin.INHERIT_DIMENSIONS}, None)
         assert len(rows) == len(lin.INHERIT_DIMENSIONS)
@@ -484,7 +484,7 @@ class TestLineagePanelLogic:
         assert "尚未选择父代" in rows[0][1][2]
 
     def test_inheritance_rows_marks_skipped(self, tmp_path):
-        from app.panels.lineage_panel import inheritance_rows
+        from app.ui.panels.lineage_panel import inheritance_rows
 
         parent = tmp_path / "p"
         parent.mkdir()
@@ -495,12 +495,12 @@ class TestLineagePanelLogic:
         assert "取消继承" in outline_row[1][2]
 
     def test_summary_without_lineage(self):
-        from app.panels.lineage_panel import lineage_summary
+        from app.ui.panels.lineage_panel import lineage_summary
 
         assert "第 1 代" in lineage_summary(None)
 
     def test_summary_with_lineage(self):
-        from app.panels.lineage_panel import lineage_summary
+        from app.ui.panels.lineage_panel import lineage_summary
 
         record = lin.LineageRecord(generation=2, parent_novel="p", parent_title="第一部", era_gap_years=20)
         text = lineage_summary(record)
@@ -562,7 +562,7 @@ class TestBiographyPersist:
 
 class TestPanelGuards:
     def _code(self, module: str) -> str:
-        return _scan.code_only(f"app/panels/{module}.py")
+        return _scan.code_only(f"app/ui/panels/{module}.py")
 
     @pytest.mark.parametrize("module", P4B_MODULES)
     def test_no_delete_character_entry(self, module):
@@ -729,7 +729,7 @@ class TestRealTkBuild:
         """端到端：宿主 → 注册表 → 三个面板逐个构建。"""
         import tkinter as tk
 
-        from app.panels.host import PanelHost
+        from app.ui.panels.host import PanelHost
 
         app = FakeApp(_novel(tmp_path))
         app.events = None

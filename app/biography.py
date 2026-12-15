@@ -2,9 +2,9 @@
 
 ## 为什么单独成模块
 
-这些函数原本长在 `app/panels/biography_panel.py` 里，于是出现了两个问题：
+这些函数原本长在 `app/ui/panels/biography_panel.py` 里，于是出现了两个问题：
 
-1. **核心 UI 要复用就得反向依赖面板层**（`character_ui` → `app.panels.*`），
+1. **核心 UI 要复用就得反向依赖面板层**（`character_ui` → `app.ui.panels.*`），
    分层方向上说不通；
 2. **同一件事有两份实现**：`character_ui._generate_character_biography` 的提示词
    只用 `char_info + outline[:5]`（完全不用已写正文），而面板用的是接入 RAG 与时间线的版本 ——

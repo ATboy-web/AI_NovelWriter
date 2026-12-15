@@ -39,10 +39,10 @@ HARDCODED_FONT_BASELINE: dict[str, int] = {}
 
 #: 参考实现（最早完成令牌化的文件），保持 0
 MIGRATED_FILES = (
-    "app/panels/timeline_panel.py",
-    "app/panels/biography_panel.py",
-    "app/panels/lineage_panel.py",
-    "app/panels/host.py",
+    "app/ui/panels/timeline_panel.py",
+    "app/ui/panels/biography_panel.py",
+    "app/ui/panels/lineage_panel.py",
+    "app/ui/panels/host.py",
 )
 
 
@@ -207,9 +207,9 @@ class TestFontRatchet:
         assert missing == [], f"基线引用了不存在的文件：{missing}"
 
     def test_app_and_tests_never_use_font_alone_where_a_token_exists(self):
-        """新代码的软约束：`app/panels/` 下不得再出现硬编码字体（面板层已全部迁移）。"""
+        """新代码的软约束：`app/ui/panels/` 下不得再出现硬编码字体（面板层已全部迁移）。"""
         offenders = {}
-        for path in sorted((APP / "panels").rglob("*.py")):
+        for path in sorted((APP / "ui" / "panels").rglob("*.py")):
             number = _hardcoded_fonts(path.read_text(encoding="utf-8"))
             if number:
                 offenders[path.name] = number

@@ -182,7 +182,7 @@ def switch_theme(root: tk.Misc, theme_id: str, config=None) -> str:
     try:
         UIStyle.apply_theme(root)
         # Treeview/焦点环/Combobox 下拉 option 数据库
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         ui_kit.apply_widget_theme(root)
         touched = retheme_widgets(root, old, UIStyle.COLORS)

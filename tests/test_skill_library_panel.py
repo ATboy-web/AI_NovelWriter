@@ -19,13 +19,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from test_skill_library import write_skill  # noqa: E402
 
-from app.panels.skill_library_panel import (  # noqa: E402
+from app.skill_library import MatchResult, parse_skill  # noqa: E402
+from app.ui.panels.skill_library_panel import (  # noqa: E402
     match_report,
     preview_text,
     skill_detail_lines,
     skill_rows,
 )
-from app.skill_library import MatchResult, parse_skill  # noqa: E402
 
 
 def _info(skill_root: Path) -> dict:
@@ -149,7 +149,7 @@ class TestPanelBuilds:
         import tkinter as tk
 
         from app import skill_library as sl
-        from app.panels.skill_library_panel import SkillLibraryPanel
+        from app.ui.panels.skill_library_panel import SkillLibraryPanel
 
         library = sl.SkillLibrary(skills_dir=tmp_path / "skills", registry_file=tmp_path / "skills.json")
         library.install(str(write_skill(tmp_path / "src")))
@@ -172,14 +172,14 @@ class TestPanelBuilds:
     def test_apply_enables_and_previews(self, tmp_path: Path, monkeypatch):
 
         from app import skill_library as sl
-        from app.panels.skill_library_panel import SkillLibraryPanel
+        from app.ui.panels.skill_library_panel import SkillLibraryPanel
 
         library = sl.SkillLibrary(skills_dir=tmp_path / "skills", registry_file=tmp_path / "skills.json")
         library.install(str(write_skill(tmp_path / "src")))
         monkeypatch.setattr(sl, "_library", library)
         captured: list[tuple[str, str]] = []
         monkeypatch.setattr(
-            "app.panels.skill_library_panel.dialogs.show_text",
+            "app.ui.panels.skill_library_panel.dialogs.show_text",
             lambda _parent, title, text, **_kw: captured.append((title, text)),
         )
 
@@ -199,7 +199,7 @@ class TestPanelBuilds:
     def test_match_without_text_explains(self, tmp_path: Path, monkeypatch):
 
         from app import skill_library as sl
-        from app.panels.skill_library_panel import SkillLibraryPanel
+        from app.ui.panels.skill_library_panel import SkillLibraryPanel
 
         library = sl.SkillLibrary(skills_dir=tmp_path / "skills", registry_file=tmp_path / "skills.json")
         monkeypatch.setattr(sl, "_library", library)

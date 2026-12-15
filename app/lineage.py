@@ -28,7 +28,6 @@
 
 from __future__ import annotations
 
-import re
 import shutil
 from pathlib import Path
 from typing import Any, Mapping
@@ -65,6 +64,7 @@ from app.domain.lineage import (  # noqa: F401 - 对外接口的一部分
     apply_age_progression,
     apply_death_status,
     branches_dir,  # 纯路径拼接（不判存在）
+    build_branch_record,
     build_inheritance,  # 继承编排（纯逻辑，落盘走 ChildWriter）
     build_inheritance_plan,  # 继承计划：纯规则在 domain
     dedupe_preserve_order,
@@ -72,14 +72,12 @@ from app.domain.lineage import (  # noqa: F401 - 对外接口的一部分
     extract_unresolved_plots,
     guard_child_path,
     is_within,
+    last_chapter_number,
     make_character_transform,
     resolve_child_target,
     unresolved_plot_keywords,
 )
 from app.storage import read_json_with_backup
-
-#: 从文件名/字符串里提取全部数字段（`chapter_0001` → ["0001"]）
-_DIGITS_RE = re.compile(r"\d+")
 
 __all__ = [
     "LINEAGE_KEY",
@@ -273,27 +271,19 @@ def branch_lineage_record(parent_dir: Any, branch_id: str, origin_chapter: int =
 
     关键点：分支与父代**同一代**（`generation` 不变）—— 它是另一条世界线，不是下一代。
     同时保留 `child_scope=readonly_parent`：分支也不能改父代的数据。
+
+    ## 分层说明（2026-12-15）
+
+    记录怎么构造（同代 / 只读 / 用哪份标题）是**领域规则**，已搬到
+    `domain.lineage.build_branch_record`（纯函数，可直接穷举测试）；
+    本函数只负责读一次父代 meta（`FileLineageMetaReader`）再转调。
     """
     parent_path = Path(parent_dir) if parent_dir else None
-    parent_record: LineageRecord | None = None
     parent_meta: dict = {}
     if parent_path is not None:
-        # 旧实现读了两遍（read_lineage 一次、read_meta 一次），标题与代际信息
-        # 可能来自不同版本的文件；这里只读一次。
         item, _status, _exists = FileLineageMetaReader().read(str(parent_path))
         parent_meta = dict(item)
-        parent_record = LineageRecord.from_meta(item)
-    return LineageRecord(
-        generation=(parent_record.generation if parent_record else 1),
-        parent_novel=str(parent_path) if parent_path else "",
-        parent_title=str(parent_meta.get("title") or (parent_path.name if parent_path else "")),
-        era_gap_years=0,
-        inherited=dict(DEFAULT_INHERITED),
-        child_scope=SCOPE_READONLY_PARENT,
-        kind=KIND_BRANCH,
-        branch_id=str(branch_id),
-        origin_chapter=int(origin_chapter or 0),
-    )
+    return build_branch_record(parent_meta, parent_path, branch_id, origin_chapter, title)
 
 
 # ====================================================================== 护栏
@@ -379,28 +369,25 @@ def inherited_plot_report(parent_dir: Any, limit: int = 8) -> str:
 def parent_last_chapter(parent_dir: Any) -> int:
     """父代的"最后一章"章号：优先 `meta.chapter_count`，否则数 `chapters/` 下的文件。
 
-    用于判断"哪些角色在父代范围内已经死亡"（见 `apply_death_status`）。
+    用于判断"哪些角色在父代范围内已经死亡"（见 `apply_death_status`），
+    以及"分支起点是否落在父代已有历史内"（`application.create_branch`）。
+
+    ## 分层说明（2026-12-15）
+
+    "取哪个数"的规则在 `domain.lineage.last_chapter_number`（纯函数）；
+    本函数只负责读 `meta.json` 与列 `chapters/` 的文件名。
     """
     if not parent_dir:
         return 0
     root = Path(parent_dir)
     meta, status = read_json_with_backup(root / "meta.json", default=None)
-    if status != "corrupt" and isinstance(meta, Mapping):
-        for key in ("chapter_count", "total_chapters"):
-            value = _as_int(meta.get(key))
-            if value:
-                return value
+    if status == "corrupt" or not isinstance(meta, Mapping):
+        meta = {}
     chapters_dir = root / "chapters"
-    if not chapters_dir.exists():
-        return 0
-    numbers = []
-    for path in chapters_dir.glob("*.txt"):
-        # 章节文件命名是 `chapter_0001.txt`：取**最后一段**数字，
-        # 不能取第一段（`chapter` 后面才是章号）。
-        found = _DIGITS_RE.findall(path.stem)
-        if found:
-            numbers.append(int(found[-1]))
-    return max(numbers) if numbers else 0
+    stems: list[str] = []
+    if chapters_dir.exists():
+        stems = [path.stem for path in chapters_dir.glob("*.txt")]
+    return last_chapter_number(meta, stems)
 
 
 def inherit_into_child(

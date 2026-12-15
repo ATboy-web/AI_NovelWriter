@@ -3,7 +3,7 @@
 ## 这一层的边界（重要）
 
 允许：标准库、`dataclasses`、`typing`。
-禁止：`app.storage` / `app.ai_client` / `app.panels.*` / `tkinter` / 任何 Provider SDK。
+禁止：`app.storage` / `app.ai_client` / `app.ui.panels.*` / `tkinter` / 任何 Provider SDK。
 
 理由见 `tests/test_architecture_layers.py`：那里有一条断言在**扫源码**，
 一旦有人在本层 import 了上层模块，测试立刻变红。这条约束比文档可靠 ——

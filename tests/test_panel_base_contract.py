@@ -16,8 +16,8 @@ import tkinter as tk  # noqa: F401 - 仅验证模块可导入（import 本身不
 
 import pytest
 
-from app.panels import registry
-from app.panels.base import BasePanel
+from app.ui.panels import registry
+from app.ui.panels.base import BasePanel
 
 
 class _Host:

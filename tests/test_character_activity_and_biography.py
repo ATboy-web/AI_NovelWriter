@@ -20,8 +20,8 @@ from app import biography as bio
 from app import character_ui
 from app.live_data import summarize_novel
 from app.memory_manager import MemoryManager
-from app.panels import biography_panel as bp
 from app.timeline_store import TimelineStore
+from app.ui.panels import biography_panel as bp
 
 sys.path.insert(0, str(Path(__file__).parent))
 import _source_scan as _scan  # noqa: E402

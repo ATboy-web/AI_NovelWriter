@@ -53,7 +53,7 @@
 1. **调色板先修**（一处改动改善全部 15 个面板）：`text_muted` 提亮到 4.54:1；
    新增 `accent_text / success_text / info_text / error_text / warning_text` 文字变体，
    并改掉 10 处"把填充色当文字色"的用法（`accent` 只有 2.75:1）。
-2. **一套组件库**（`app/panels/ui_kit.py`）：卡片 / 工具栏 / 搜索框 / 空态 / 状态栏 /
+2. **一套组件库**（`app/ui/panels/ui_kit.py`）：卡片 / 工具栏 / 搜索框 / 空态 / 状态栏 /
    轻提示 / 可滚动容器 / KPI 小块 / 徽标 / 表格 / 快捷键 —— 面板只管"放什么"，
    "长什么样、怎么交互"由库统一。
 3. **宿主统一外壳**（`PanelHost._build_with_chrome`）：每个面板自动获得

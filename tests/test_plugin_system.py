@@ -32,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import _source_scan as _scan  # noqa: E402
 
 from app import plugin_system as ps  # noqa: E402
-from app.panels import registry  # noqa: E402
-from app.panels.plugin_panel import PluginPanel, plugin_detail_lines, plugin_rows  # noqa: E402
+from app.ui.panels import registry  # noqa: E402
+from app.ui.panels.plugin_panel import PluginPanel, plugin_detail_lines, plugin_rows  # noqa: E402
 
 REPO_ROOT = Path(__file__).parent.parent
 
@@ -533,12 +533,12 @@ class TestPanelPure:
         assert spec.category == "运维"
 
     def test_module_listed_in_registry(self):
-        assert "app.panels.plugin_panel" in registry.NATIVE_PANEL_MODULES
+        assert "app.ui.panels.plugin_panel" in registry.NATIVE_PANEL_MODULES
 
     def test_listed_in_packaging_spec(self):
         """按字符串导入的面板必须同时出现在 spec 的 hiddenimports —— 否则打包后少一块。"""
         spec = _scan.read("installer/novel_app.spec")
-        assert "app.panels.plugin_panel" in spec
+        assert "app.ui.panels.plugin_panel" in spec
         assert "app.plugin_system" in spec
 
     def test_plugin_rows_shape(self):
@@ -659,7 +659,7 @@ class TestWiringGuard:
                 importers.append(py.relative_to(REPO_ROOT).as_posix())
         assert importers, "app/plugin_system.py 没有任何生产代码 import —— 它又变成死模块了"
         assert "app/writing_skills.py" in importers  # 消费端
-        assert "app/panels/plugin_panel.py" in importers  # 界面端
+        assert "app/ui/panels/plugin_panel.py" in importers  # 界面端
 
     def test_no_plugin_literal_outside_owner(self):
         """插件根目录路径只允许在 `plugin_system.py` 里拼接（防"同一事实写两处"）。"""
@@ -723,7 +723,7 @@ class TestPanelTk:
         """插件系统不可用时，面板必须显示"不可用"而不是崩溃或空白。"""
         import tkinter as tk
 
-        import app.panels.plugin_panel as panel_mod
+        import app.ui.panels.plugin_panel as panel_mod
 
         monkeypatch.setattr(panel_mod, "get_plugin_manager", lambda: None)
         root = _tk_harness.create_root()

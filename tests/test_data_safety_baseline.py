@@ -228,13 +228,13 @@ V3_MODULES = (
     "app/providers/balance.py",
     "app/providers/pricing.py",
     "app/events/bus.py",
-    "app/panels/base.py",
-    "app/panels/registry.py",
-    "app/panels/legacy.py",
-    "app/panels/timeline_panel.py",
-    "app/panels/biography_panel.py",
-    "app/panels/lineage_panel.py",
-    # ❗ 原为 `app/panels/usage_panel.py` —— 该文件从未存在（实际实现是 `app/usage_ui.py`），
+    "app/ui/panels/base.py",
+    "app/ui/panels/registry.py",
+    "app/ui/panels/legacy.py",
+    "app/ui/panels/timeline_panel.py",
+    "app/ui/panels/biography_panel.py",
+    "app/ui/panels/lineage_panel.py",
+    # ❗ 原为 `app/ui/panels/usage_panel.py` —— 该文件从未存在（实际实现是 `app/usage_ui.py`），
     # 于是这条"不得删除角色名"的硬约束在真实模块上一直被 `pytest.skip` 跳过。
     "app/usage_ui.py",
     "app/ai_settings_ui.py",

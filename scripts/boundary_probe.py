@@ -154,7 +154,7 @@ print("=" * 70)
 print("E. panel_layout sanitize（跨版本残留 key）")
 print("=" * 70)
 try:
-    from app.panels import layout as layout_mod
+    from app.ui.panels import layout as layout_mod
 
     lay = layout_mod.PanelLayout(primary="不存在的面板__xxx", secondary="也不存在__yyy", mode=layout_mod.MODE_SPLIT)
     sane = lay.sanitize({"章节", "角色"})

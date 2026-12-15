@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from app import lineage as lin
-from app.panels.timeline_panel import branch_rows
+from app.ui.panels.timeline_panel import branch_rows
 
 sys.path.insert(0, str(Path(__file__).parent))
 import _source_scan as _scan  # noqa: E402
@@ -38,7 +38,7 @@ def hardcoded_fonts(path: Path) -> int:
 class TestOpenNovelDir:
     def test_delegates_to_host_loader(self):
         """必须走宿主的 `_load_novel`（它会设目录、建 memory、广播 novel.opened）。"""
-        from app.panels.base import BasePanel
+        from app.ui.panels.base import BasePanel
 
         class Panel(BasePanel):
             key = "probe-open"
@@ -56,7 +56,7 @@ class TestOpenNovelDir:
         assert Path(calls[0]) == Path("/tmp/some-branch")
 
     def test_without_host_loader_returns_false(self):
-        from app.panels.base import BasePanel
+        from app.ui.panels.base import BasePanel
 
         class Panel(BasePanel):
             key = "probe-open2"
@@ -64,7 +64,7 @@ class TestOpenNovelDir:
         assert Panel(object()).open_novel_dir("/tmp/x") is False
 
     def test_loader_failure_is_contained(self):
-        from app.panels.base import BasePanel
+        from app.ui.panels.base import BasePanel
 
         class Panel(BasePanel):
             key = "probe-open3"
@@ -76,7 +76,7 @@ class TestOpenNovelDir:
         assert Panel(App()).open_novel_dir("/tmp/x") is False
 
     def test_empty_dir_returns_false(self):
-        from app.panels.base import BasePanel
+        from app.ui.panels.base import BasePanel
 
         class Panel(BasePanel):
             key = "probe-open4"
@@ -85,7 +85,7 @@ class TestOpenNovelDir:
 
     def test_panels_do_not_set_current_novel_dir_directly(self):
         """源码级：面板**不得**自己写 `current_novel_dir`（那会漏掉 memory/广播/刷新）。"""
-        for rel in ("app/panels/timeline_panel.py", "app/panels/lineage_panel.py"):
+        for rel in ("app/ui/panels/timeline_panel.py", "app/ui/panels/lineage_panel.py"):
             code = _scan.code_only(rel)
             assert "current_novel_dir =" not in code, f"{rel} 不应自己设置 current_novel_dir"
 
@@ -180,7 +180,7 @@ class TestTimelineBranchRows:
         assert len(rows) == 1
 
     def test_double_click_dispatches_by_prefix(self):
-        code = _scan.code_only("app/panels/timeline_panel.py")
+        code = _scan.code_only("app/ui/panels/timeline_panel.py")
         assert 'iid.startswith("br")' in code
         assert "open_novel_dir" in code
 
@@ -191,7 +191,7 @@ class TestTimelineBranchRows:
 class TestPanelStillClean:
     @pytest.mark.parametrize(
         "rel",
-        ["app/panels/timeline_panel.py", "app/panels/lineage_panel.py", "app/panels/base.py"],
+        ["app/ui/panels/timeline_panel.py", "app/ui/panels/lineage_panel.py", "app/ui/panels/base.py"],
     )
     def test_no_new_hardcoded_fonts(self, rel):
         """S5 的棘轮在改动后仍须成立（这轮又动了这两个面板）。"""
@@ -199,7 +199,7 @@ class TestPanelStillClean:
 
     def test_tree_helpers_keep_rows_nested(self):
         """世代的树填充必须把分支挂成子节点，而不是平铺。"""
-        from app.panels.lineage_panel import lineage_rows
+        from app.ui.panels.lineage_panel import lineage_rows
 
         rows = lineage_rows(
             [

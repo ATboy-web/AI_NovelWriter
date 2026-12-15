@@ -65,17 +65,23 @@ class LegacyPanelSpec:
 LEGACY_PANEL_SPECS: tuple[LegacyPanelSpec, ...] = (
     # ---- 创作素材（喂给 AI 的"原料"类工具）
     LegacyPanelSpec(
-        "elements", "元素库", "创作素材", 10, "app.panels.elements_panel", "ElementsPanelMixin", "_build_elements_tool"
+        "elements",
+        "元素库",
+        "创作素材",
+        10,
+        "app.ui.panels.elements_panel",
+        "ElementsPanelMixin",
+        "_build_elements_tool",
     ),
     LegacyPanelSpec(
-        "bridges", "桥段库", "创作素材", 20, "app.panels.bridges_panel", "BridgesPanelMixin", "_build_bridges_tool"
+        "bridges", "桥段库", "创作素材", 20, "app.ui.panels.bridges_panel", "BridgesPanelMixin", "_build_bridges_tool"
     ),
     LegacyPanelSpec(
         "descriptions",
         "描写库",
         "创作素材",
         30,
-        "app.panels.descriptions_panel",
+        "app.ui.panels.descriptions_panel",
         "DescriptionsPanelMixin",
         "_build_descriptions_tool",
     ),
@@ -84,22 +90,22 @@ LEGACY_PANEL_SPECS: tuple[LegacyPanelSpec, ...] = (
         "对话推演",
         "创作素材",
         40,
-        "app.panels.dialogue_panel",
+        "app.ui.panels.dialogue_panel",
         "DialoguePanelMixin",
         "_build_dialogue_tool",
     ),
     LegacyPanelSpec(
-        "style", "风格转换", "创作素材", 50, "app.panels.style_panel", "StylePanelMixin", "_build_style_tool"
+        "style", "风格转换", "创作素材", 50, "app.ui.panels.style_panel", "StylePanelMixin", "_build_style_tool"
     ),
     LegacyPanelSpec(
-        "adapt", "智能改编", "创作素材", 60, "app.panels.adapt_panel", "AdaptPanelMixin", "_build_adapt_tool"
+        "adapt", "智能改编", "创作素材", 60, "app.ui.panels.adapt_panel", "AdaptPanelMixin", "_build_adapt_tool"
     ),
     LegacyPanelSpec(
         "websearch",
         "热点改编",
         "创作素材",
         70,
-        "app.panels.websearch_panel",
+        "app.ui.panels.websearch_panel",
         "WebSearchPanelMixin",
         "_build_websearch_tool",
     ),
@@ -109,7 +115,7 @@ LEGACY_PANEL_SPECS: tuple[LegacyPanelSpec, ...] = (
         "故事流",
         "结构分析",
         10,
-        "app.panels.story_flow_panel",
+        "app.ui.panels.story_flow_panel",
         "StoryFlowPanelMixin",
         "_build_story_flow_tool",
     ),
@@ -118,7 +124,7 @@ LEGACY_PANEL_SPECS: tuple[LegacyPanelSpec, ...] = (
         "章节分析",
         "结构分析",
         20,
-        "app.panels.chapter_analysis_panel",
+        "app.ui.panels.chapter_analysis_panel",
         "ChapterAnalysisPanelMixin",
         "_build_chapter_analysis_tool",
     ),
@@ -128,7 +134,7 @@ LEGACY_PANEL_SPECS: tuple[LegacyPanelSpec, ...] = (
         "记忆可视化",
         "记忆与摘要",
         10,
-        "app.panels.memory_viz_panel",
+        "app.ui.panels.memory_viz_panel",
         "MemoryVizPanelMixin",
         "_build_memory_viz_tool",
     ),
@@ -137,13 +143,19 @@ LEGACY_PANEL_SPECS: tuple[LegacyPanelSpec, ...] = (
         "摘要管理",
         "记忆与摘要",
         20,
-        "app.panels.summary_mgmt_panel",
+        "app.ui.panels.summary_mgmt_panel",
         "SummaryMgmtPanelMixin",
         "_build_summary_mgmt_tool",
     ),
     # ---- 运维
     LegacyPanelSpec(
-        "batch_ops", "批量操作", "运维", 10, "app.panels.batch_ops_panel", "BatchOpsPanelMixin", "_build_batch_ops_tool"
+        "batch_ops",
+        "批量操作",
+        "运维",
+        10,
+        "app.ui.panels.batch_ops_panel",
+        "BatchOpsPanelMixin",
+        "_build_batch_ops_tool",
     ),
 )
 

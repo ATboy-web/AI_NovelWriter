@@ -3,6 +3,50 @@
 > 版本号单一权威源为 `pyproject.toml`，`app.__version__` 与 README 均与之一致
 > （由 `tests/test_version_consistency.py` 守护）。
 
+## 未发布 (2026-12-16)
+
+**本轮定位**：按《上司的意见》第六节的收敛顺序，把剩余三项（世界线分支创建端到端、
+插件与 MCP 扩展注册表统一、面板包搬迁）全部收口，并把每条边界落成可执行的守卫。
+
+### 世界线：分支创建走应用层用例（`app/application/create_branch.py`）
+
+- 面板 `timeline_ui._create_branch_novel` 不再自己拼 `meta.json`、自己算分支号、自己抄素材，
+  改调 `create_branch(parent_dir, decision_point, n_chapters) -> BranchPlan`；
+- **分支必须基于历史检查点**：`validate_checkpoint` 五条拒绝条件（缺父代、非整数、<1、
+  父代无章节、超出最后一章）—— 非法检查点在**建目录之前**就抛 `ValueError`，
+  不会再留下半个分支目录；
+- `next_branch_id` 取 `timelines/branch_*` 的**最大后缀 + 1**（删掉中间分支不会复用旧编号）；
+- 领域层 `app/domain/lineage.py` 补 `build_branch_record` / `last_chapter_number`（纯函数，
+  只用标准库）：这两段逻辑此前长在 `app/lineage.py` 里，磁盘 IO 与领域规则混在一起；
+- 新增 `tests/test_create_branch.py`（41 条）；`tests/test_branch_subproject.py` 改为同时断言
+  "面板走应用层"与"面板里不再有自拼 meta 的写法"。
+
+### 插件 / MCP：两套扩展注册表统一（`app/extension_registry.py`）
+
+- 新模块提供 `ExtensionRegistry[T]`（登记/反登记/启停/名单）、`JsonStateFile`
+  （容错读 + 原子写）、`sanitize_extension_name`（结构判据）与 `ExtensionItem` 协议；
+- `plugin_system.PluginManager` 与 `mcp_system.MCPManager` 都改为**委托**同一套实现，
+  同时保留各自对外的属性语义（`PluginManager.plugins` 与注册表**共享同一个 dict**）；
+- 顺手修掉三处**真实漂移**：插件状态文件此前是裸 `open()` 写（断电即丢配置）→ 原子写；
+  MCP 名字此前放行 `a..b`（路径穿越）→ 与插件同一套结构判据；
+  两边各写一遍的"条目过滤 + 落盘" → 收敛到一处；
+- 新增 `tests/test_extension_registry.py`（36 条），含"两个模块必须走共享注册表、且不许再有
+  裸写/手写临时文件"的源码守卫；`tests/test_atomic_write_guard.py` 的登记项同步删掉 2 条。
+
+### 目录：面板包搬迁 `app/panels → app/ui/panels`（先兼容层）
+
+- 27 个模块整体 `git mv` 到 `app/ui/panels/`，新增 `app/ui/__init__.py` 交代 UI 层定位；
+- 旧路径留一层**只做转发**的兼容层 `app/panels/__init__.py`：把 `sys.modules['app.panels']`
+  指向 `app.ui.panels` 本体，并把全部子模块登记为别名 —— 旧 import 与新 import 拿到的是
+  **同一个模块对象**（`is` 相等），因此 `isinstance` 不判假，注册表也不会因"同一个 key
+  被两个类占用"抛错（`NATIVE_PANEL_MODULES` 是字符串动态导入，这类事故人眼看不出来）；
+- 全仓 68 个文件里的 `app.panels` 字面量（`novel_app` / 面板 / 脚本 / 测试 /
+  `installer/novel_app.spec` / 覆盖率 omit）改到新路径；
+  分层守卫 `scripts/check_layering.py` 的规则**新旧两条路径都查**（防止实现搬回旧目录）；
+- 新增 `tests/test_panel_package_move.py`（14 条）钉住：新目录是真实实现、旧目录只剩
+  `__init__.py`、兼容层里没有类也没有相对再导出、全仓不再出现旧字面量、
+  覆盖率 omit 的每条路径都真实存在。
+
 ## v3.4.2 (2026-12-04)
 
 **本次发布的定位**：**测试基线封顶 + CI 长期红灯修复**。不改变业务流程与数据结构。

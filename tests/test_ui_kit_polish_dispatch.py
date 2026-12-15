@@ -18,7 +18,7 @@ import tkinter as tk
 
 import pytest
 
-from app.panels import ui_kit
+from app.ui.panels import ui_kit
 
 #: 假控件默认"支持一切选项"，除非测试显式收窄
 _ALL_OPTIONS = frozenset(

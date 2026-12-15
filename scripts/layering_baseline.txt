@@ -9,21 +9,21 @@
 #   - 以后若真出现"不得不暂时欠一笔"的情况，有地方记账而不是改规则；
 #   - 出现任何**新的**跨层依赖时，`check_layering.py` 直接红（没有豁免可用）。
 #
-#   1. ~~app/panels/rework_panel.py::app.ai_client~~ ✅ 2026-12-05 已清：
+#   1. ~~app/ui/panels/rework_panel.py::app.ai_client~~ ✅ 2026-12-05 已清：
 #      面板不再自己构造 AI 客户端，只接受宿主注入（返回 None 由调用方提示）。
-#   2. ~~app/panels/timeline_panel.py::app.memory_manager~~ ✅ 2026-12-15 已清：
+#   2. ~~app/ui/panels/timeline_panel.py::app.memory_manager~~ ✅ 2026-12-15 已清：
 #      写事件源与读角色白名单搬到 `app/application/timeline_events.py`（用例）——
 #      面板只调 `append_extracted_events` / `known_characters`。
-#   3. ~~app/panels/lineage_panel.py::app.novel_store~~ ✅ 2026-12-15 已清：
+#   3. ~~app/ui/panels/lineage_panel.py::app.novel_store~~ ✅ 2026-12-15 已清：
 #      代际记录写回搬到 `app/application/lineage_meta.py::write_lineage_record`
 #      （统一走 `NovelStore.update_meta`，删掉走不到的"读-改-写 meta.json"兜底）。
-#   4. ~~app/panels/timeline_panel.py::app.storage~~
-#      ~~app/panels/lineage_panel.py::app.storage~~ ✅ 2026-12-15 随 2/3 一并清掉：
+#   4. ~~app/ui/panels/timeline_panel.py::app.storage~~
+#      ~~app/ui/panels/lineage_panel.py::app.storage~~ ✅ 2026-12-15 随 2/3 一并清掉：
 #      两处 `app.storage` 都只服务于被搬走的代码（读 characters.json / 读 meta.json）。
-#   5. ~~app/panels/layout.py::app.storage~~ ✅ 2026-12-15 已清：
+#   5. ~~app/ui/panels/layout.py::app.storage~~ ✅ 2026-12-15 已清：
 #      布局落盘搬到 `app/application/layout_store.py::save_layout`（建目录 + 原子写 +
 #      失败收敛成 False），`panels/layout.py` 只提供纯数据 `PanelLayout`。
-#   6. ~~app/panels/biography_panel.py::app.storage~~ ✅ 2026-12-15 已清：
+#   6. ~~app/ui/panels/biography_panel.py::app.storage~~ ✅ 2026-12-15 已清：
 #      读写函数收进 `app/biography.py`（`biography_paths` / `save_biography` /
 #      `save_biography_text` / `append_story_arcs` / `load_character_profiles`）——
 #      与既有 `load_biography_json` / `read_story_arcs` 同一处，面板只剩调用与提示。

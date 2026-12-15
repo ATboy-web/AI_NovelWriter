@@ -5,8 +5,7 @@ import tkinter as tk
 from tkinter import scrolledtext, ttk
 
 from app import UIStyle, dialogs
-
-from ..async_runner import safe_after
+from app.async_runner import safe_after
 
 
 class DescriptionsPanelMixin:

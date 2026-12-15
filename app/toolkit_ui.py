@@ -14,9 +14,9 @@ from loguru import logger
 from app import SceneDetector, UIStyle, dialogs
 from app.async_runner import safe_after
 from app.format_converter import FormatConverter, ImageManager
-from app.panels import PanelHost
-from app.panels import layout as panel_layout
-from app.panels import registry as panel_registry
+from app.ui.panels import PanelHost
+from app.ui.panels import layout as panel_layout
+from app.ui.panels import registry as panel_registry
 
 
 class ToolkitUIMixin:
@@ -27,10 +27,10 @@ class ToolkitUIMixin:
 
         这一段替代了 v2 的两处硬编码：`shell_ui` 里手写的 12 个 Radiobutton，
         以及本文件里手写的 12 路 `if/elif`。两者表达的是同一份"有哪些面板"的信息，
-        写在两个文件里必然漂移；现在都由 `app/panels/registry.py` 渲染。
+        写在两个文件里必然漂移；现在都由 `app/ui/panels/registry.py` 渲染。
 
         布局（单栏/分栏、两个栏各放谁、分隔条比例、哪些面板脱出为独立窗口）
-        由 `app/panels/layout.py` 记忆到 `~/.ai_novel_writer/panel_layout.json`。
+        由 `app/ui/panels/layout.py` 记忆到 `~/.ai_novel_writer/panel_layout.json`。
         宿主本身**不碰文件**，只通过 `on_layout_changed` 回调把状态交出来。
         """
         panel_registry.load_panels()

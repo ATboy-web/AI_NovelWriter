@@ -237,7 +237,9 @@ _UI_ALLOWLIST = {
 
 def _is_ui_layer(path: Path) -> bool:
     rel = path.relative_to(_APP_DIR)
-    if rel.parts[0] == "panels":
+    if rel.parts[0] == "panels":  # 兼容层（面板包的旧路径）
+        return True
+    if tuple(rel.parts[:2]) == ("ui", "panels"):  # 面板搬迁后的真实位置
         return True
     return path.stem.endswith("_ui") or path.stem in _UI_ALLOWLIST
 

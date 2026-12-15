@@ -131,7 +131,7 @@ class TestStaticMountGuard:
         fake.mkdir()
         (fake / "x.py").write_text(
             "import tkinter as tk\n"
-            "from app.panels import ui_kit\n\n"
+            "from app.ui.panels import ui_kit\n\n"
             "def build(root):\n"
             "    ui_kit.button(root, '不该消失的按钮')\n",
             encoding="utf-8",
@@ -147,7 +147,7 @@ class TestStaticMountGuard:
         fake.mkdir()
         (fake / "x.py").write_text(
             "import tkinter as tk\n"
-            "from app.panels import ui_kit\n\n"
+            "from app.ui.panels import ui_kit\n\n"
             "def build(root):\n"
             "    ui_kit.button(root, 'A').pack(side=tk.LEFT)\n"
             "    b = ui_kit.button(root, 'B')\n"
@@ -164,7 +164,7 @@ class TestStaticMountGuard:
         fake = tmp_path / "app"
         fake.mkdir()
         (fake / "x.py").write_text(
-            "from app.panels import ui_kit\n\ndef build(root):\n    ui_kit.polish_legacy(root)\n",
+            "from app.ui.panels import ui_kit\n\ndef build(root):\n    ui_kit.polish_legacy(root)\n",
             encoding="utf-8",
         )
         monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
@@ -273,9 +273,9 @@ class TestPanelsActuallyRenderControls:
 
     def _build(self, key: str, tmp_path, monkeypatch):
 
-        from app.panels.illustration_panel import IllustrationPanel
-        from app.panels.mcp_panel import MCPPanel
-        from app.panels.plugin_panel import PluginPanel
+        from app.ui.panels.illustration_panel import IllustrationPanel
+        from app.ui.panels.mcp_panel import MCPPanel
+        from app.ui.panels.plugin_panel import PluginPanel
 
         if key == "mcp":
             from app import mcp_system as mcp
@@ -303,11 +303,11 @@ class TestPanelsActuallyRenderControls:
                 "_library",
                 sl.SkillLibrary(skills_dir=tmp_path / "skills", registry_file=tmp_path / "skills.json"),
             )
-            from app.panels.skill_library_panel import SkillLibraryPanel
+            from app.ui.panels.skill_library_panel import SkillLibraryPanel
 
             panel = SkillLibraryPanel()
         elif key == "rework":
-            from app.panels.rework_panel import ReworkPanel
+            from app.ui.panels.rework_panel import ReworkPanel
 
             panel = ReworkPanel()
         else:

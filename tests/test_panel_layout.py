@@ -26,10 +26,10 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from app.panels import registry  # noqa: E402
-from app.panels.base import BasePanel  # noqa: E402
-from app.panels.host import PanelHost  # noqa: E402
-from app.panels.layout import (  # noqa: E402
+from app.ui.panels import registry  # noqa: E402
+from app.ui.panels.base import BasePanel  # noqa: E402
+from app.ui.panels.host import PanelHost  # noqa: E402
+from app.ui.panels.layout import (  # noqa: E402
     MAX_RATIO,
     MIN_RATIO,
     MODE_SINGLE,

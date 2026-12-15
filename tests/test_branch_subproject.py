@@ -98,11 +98,21 @@ class TestBranchMetaPayload:
         assert record.is_branch is False
 
     def test_timeline_ui_writes_title_and_lineage(self):
-        """源码级：分支创建处必须写 `title` 与 `lineage`（否则打不开/进不了树）。"""
-        code = _scan.code_only("app/timeline_ui.py")
-        assert "branch_lineage_record" in code
-        assert '"title": branch_title' in code
-        assert '"lineage":' in code
+        """源码级：分支创建处必须写 `title` 与 `lineage`（否则打不开/进不了树）。
+
+        2026-12-15：元数据组装从 `timeline_ui._create_branch_novel` 下沉到
+        `app.application.create_branch`（可脱离 Tk 单测），守卫改盯新落点；
+        面板那一侧改为**负向**断言：不许再自己写 `meta.json` / 拼 lineage 记录。
+        """
+        creator = _scan.code_only("app/application/create_branch.py")
+        assert '"title": title' in creator
+        assert _scan.count_normalized(creator, '"lineage": record.as_dict()') == 1
+        assert "def build_branch_record(" in _scan.code_only("app/domain/lineage.py")
+
+        ui = _scan.code_only("app/timeline_ui.py")
+        assert _scan.count_normalized(ui, "create_branch(") >= 1, "面板必须走应用层用例"
+        assert "branch_lineage_record" not in ui, "面板不许自己拼代际记录"
+        assert '"origin_chapter": origin_ch' not in ui, "面板不许自己拼分支 meta"
 
 
 # ============================================================ 发现
@@ -209,7 +219,7 @@ class TestBranchInGenerationTree:
 
     def test_panel_rows_put_branch_under_its_owner(self, tmp_path):
         """面板层的行构造：作品一行 + 分支一行（`b{父行号}-{分支序号}`）。"""
-        from app.panels.lineage_panel import lineage_rows
+        from app.ui.panels.lineage_panel import lineage_rows
 
         parent = make_parent(tmp_path)
         make_branch(parent, "000")
@@ -221,7 +231,7 @@ class TestBranchInGenerationTree:
         assert "分叉" in rows[1][1][2]
 
     def test_panel_rows_mark_unopenable_branch(self, tmp_path):
-        from app.panels.lineage_panel import lineage_rows
+        from app.ui.panels.lineage_panel import lineage_rows
 
         parent = make_parent(tmp_path)
         (parent / "timelines" / "branch_009").mkdir(parents=True)
@@ -232,7 +242,7 @@ class TestBranchInGenerationTree:
         assert rows[1][1][4] == "缺少 meta"
 
     def test_panel_rows_mark_current_branch(self, tmp_path):
-        from app.panels.lineage_panel import lineage_rows
+        from app.ui.panels.lineage_panel import lineage_rows
 
         parent = make_parent(tmp_path)
         branch = make_branch(parent, "000")

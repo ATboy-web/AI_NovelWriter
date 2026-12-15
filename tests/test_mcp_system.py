@@ -37,8 +37,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import _source_scan as _scan  # noqa: E402
 
 from app import mcp_system as mcp  # noqa: E402
-from app.panels import registry  # noqa: E402
-from app.panels.mcp_panel import (  # noqa: E402
+from app.ui.panels import registry  # noqa: E402
+from app.ui.panels.mcp_panel import (  # noqa: E402
     MCPPanel,
     server_detail_lines,
     server_rows,
@@ -752,12 +752,12 @@ class TestPanelPure:
         assert spec.category == "运维"
 
     def test_module_listed_in_registry(self):
-        src = _scan.read("app/panels/registry.py")
-        assert "app.panels.mcp_panel" in src
+        src = _scan.read("app/ui/panels/registry.py")
+        assert "app.ui.panels.mcp_panel" in src
 
     def test_listed_in_packaging_spec(self):
         src = _scan.read("installer/novel_app.spec")
-        assert "app.panels.mcp_panel" in src
+        assert "app.ui.panels.mcp_panel" in src
         assert "app.mcp_system" in src
 
     def test_transport_summary_stdio(self):
@@ -887,7 +887,7 @@ class TestWiringGuard:
     def test_list_all_tools_is_called_in_production(self):
         hits = _production_call_sites("list_all_tools")
         assert hits, "MCPManager.list_all_tools 没有消费者 —— 注册即遗忘"
-        assert "app/panels/mcp_panel.py" in hits or "app/novel_agent.py" in hits
+        assert "app/ui/panels/mcp_panel.py" in hits or "app/novel_agent.py" in hits
 
     def test_the_thing_being_called_still_exists(self):
         """反向断言：只查调用点是不够的 —— 把定义删了调用点还在。"""
@@ -901,7 +901,7 @@ class TestWiringGuard:
     def test_mcp_module_is_not_orphan(self):
         """模块必须被**生产代码**引用（面板或 Agent 都行，但不能只有测试）。"""
         referenced_by = []
-        for rel in ("app/novel_agent.py", "app/panels/mcp_panel.py", "app/panels/registry.py"):
+        for rel in ("app/novel_agent.py", "app/ui/panels/mcp_panel.py", "app/ui/panels/registry.py"):
             if "mcp_system" in _scan.read(rel):
                 referenced_by.append(rel)
         assert referenced_by, "mcp_system 没有任何生产引用"
@@ -924,7 +924,7 @@ class TestWiringGuard:
 
     def test_panel_idioms_are_respected(self):
         """面板必须遵守两条易漏的约定：`mark_built(True)` 与不直接用 `self._log`。"""
-        code = _scan.code_only("app/panels/mcp_panel.py")
+        code = _scan.code_only("app/ui/panels/mcp_panel.py")
         assert "mark_built(True)" in code, "build() 必须以 mark_built(True) 结尾"
         assert "_log_safe" in code, "未绑定宿主时 self._log 会抛，必须走兜底"
 

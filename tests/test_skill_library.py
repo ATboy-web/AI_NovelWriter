@@ -671,16 +671,16 @@ class TestWiringGuard:
 
     def test_panel_is_registered(self):
         """面板必须出现在三处：注册表 / 面板模块 / 打包清单。"""
-        from app.panels import registry
+        from app.ui.panels import registry
 
-        assert "app.panels.skill_library_panel" in registry.NATIVE_PANEL_MODULES
+        assert "app.ui.panels.skill_library_panel" in registry.NATIVE_PANEL_MODULES
         registry.load_panels()
         spec = registry.get("skills")
         assert spec is not None and spec.title == "技能库"
 
     def test_spec_lists_dynamic_imports(self):
         spec = (REPO_ROOT / "installer" / "novel_app.spec").read_text(encoding="utf-8")
-        assert "'app.panels.skill_library_panel'" in spec
+        assert "'app.ui.panels.skill_library_panel'" in spec
         assert "'app.skill_library'" in spec
 
     def test_the_thing_being_called_still_exists(self):

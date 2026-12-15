@@ -7,7 +7,7 @@
 1. **机制验证**：带 `key` 的子类被自动登记；`NATIVE_PANEL_MODULES` 是唯一的原生清单
 2. **回归断言**：`toolkit_ui` 里不得再出现 `_build_*_tool` 分发链、
    `shell_ui` 里不得再出现硬编码的面板键（源码扫描，先剔除注释与文档字符串）
-3. **覆盖断言**：`app/panels/` 下每个 `*_panel.py` 都必须被登记表覆盖 ——
+3. **覆盖断言**：`app/ui/panels/` 下每个 `*_panel.py` 都必须被登记表覆盖 ——
    新建了面板文件却忘了登记，这是"静默失灵"最常见的一种
 
 迁移适配器的代理语义（读走宿主、写也走宿主、容器留给自己）用**假 Mixin + 假控件**验证，
@@ -21,17 +21,17 @@ from pathlib import Path
 import pytest
 
 from app.events import TOPIC_CHAPTER_SAVED, TOPIC_NOVEL_OPENED
-from app.panels import registry
-from app.panels.base import BasePanel
-from app.panels.host import PanelHost
-from app.panels.legacy import LEGACY_PANEL_SPECS, LegacyPanelAdapter, _make_adapter_class
+from app.ui.panels import registry
+from app.ui.panels.base import BasePanel
+from app.ui.panels.host import PanelHost
+from app.ui.panels.legacy import LEGACY_PANEL_SPECS, LegacyPanelAdapter, _make_adapter_class
 from app.ui_style import UIStyle
 
 sys.path.insert(0, str(Path(__file__).parent))
 import _source_scan as _scan  # noqa: E402
 
 REPO_ROOT = Path(__file__).parent.parent
-PANELS_DIR = REPO_ROOT / "app" / "panels"
+PANELS_DIR = REPO_ROOT / "app" / "ui" / "panels"
 
 #: 框架自身文件（不是面板，不参与"每个模块都要被登记"的覆盖检查）
 FRAMEWORK_MODULES = {"__init__.py", "base.py", "registry.py", "legacy.py", "host.py"}
@@ -230,7 +230,7 @@ class TestRegistrationCoverage:
         covered |= set(loaded.NATIVE_PANEL_MODULES)
 
         actual = {
-            f"app.panels.{path.stem}"
+            f"app.ui.panels.{path.stem}"
             for path in PANELS_DIR.glob("*.py")
             if path.name not in FRAMEWORK_MODULES and path.name.endswith("_panel.py")
         }
@@ -491,7 +491,7 @@ class TestPanelHost:
     @pytest.fixture
     def host_env(self, monkeypatch):
         """无 Tk 环境的宿主：用假控件顶替 `tk.Frame`。"""
-        import app.panels.host as host_module
+        import app.ui.panels.host as host_module
 
         monkeypatch.setattr(host_module.tk, "Frame", lambda *a, **kw: FakeWidget())
 
@@ -670,9 +670,9 @@ class TestDispatchLayerHasNoHardcodedPanels:
         一旦别处也维护一份，就回到 v2「同一信息多处登记、必漂移」的老路。
         """
         allowed = {
-            "app/panels/registry.py",
-            "app/panels/legacy.py",
-            "app/panels/__init__.py",  # 只做转出，不新增清单
+            "app/ui/panels/registry.py",
+            "app/ui/panels/legacy.py",
+            "app/ui/panels/__init__.py",  # 只做转出，不新增清单
         }
         pattern = re.compile(r"['\"]app\.panels\.[a-z_]+_panel['\"]")
         offenders = []
@@ -686,7 +686,7 @@ class TestDispatchLayerHasNoHardcodedPanels:
         assert offenders == [], f"这些文件又维护了一份面板模块清单：{offenders}"
 
     def test_native_panel_list_is_referenced_only_by_registry_and_exports(self):
-        allowed = {"app/panels/registry.py", "app/panels/__init__.py"}
+        allowed = {"app/ui/panels/registry.py", "app/ui/panels/__init__.py"}
         offenders = []
         for path in REPO_ROOT.glob("app/**/*.py"):
             rel = path.relative_to(REPO_ROOT).as_posix()
@@ -749,7 +749,7 @@ class TestLoadFailuresAreRecorded:
 
     def test_broken_module_is_recorded(self, monkeypatch):
         registry.reset_registry()
-        monkeypatch.setattr(registry, "NATIVE_PANEL_MODULES", ("app.panels.definitely_missing",))
+        monkeypatch.setattr(registry, "NATIVE_PANEL_MODULES", ("app.ui.panels.definitely_missing",))
         try:
             specs = registry.load_panels()
             assert specs, "迁移面板仍应正常登记"

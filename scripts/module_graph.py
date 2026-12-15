@@ -7,7 +7,7 @@
 1. **发现循环依赖** —— 循环导入在 Python 里的表现是"有时能跑、有时 ImportError"，
    取决于谁先被导入。这是典型的"运行崩坏"来源，且**不会在测试里稳定复现**，
    所以必须靠静态分析找。
-2. **发现分层破坏** —— 例如 `app/parsing.py`（纯工具）反向 import `app/panels/*`（UI）。
+2. **发现分层破坏** —— 例如 `app/parsing.py`（纯工具）反向 import `app/ui/panels/*`（UI）。
 3. **发现孤儿模块** —— 没有任何生产代码引用（本仓最高频失效模式「注册即遗忘」的入口）。
 4. **给出"谁被最多人依赖"的热点** —— 这些模块的改动风险最高，值得加测试。
 
@@ -49,7 +49,7 @@ DYNAMIC_HINT = "（由 registry/legacy 按字符串加载，静态图看不到�
 
 
 def _module_name(path: Path) -> str:
-    """文件路径 → 模块名（`app/panels/host.py` → `app.panels.host`）。"""
+    """文件路径 → 模块名（`app/ui/panels/host.py` → `app.ui.panels.host`）。"""
     rel = path.relative_to(REPO_ROOT).with_suffix("")
     parts = list(rel.parts)
     if parts[-1] == "__init__":
@@ -287,7 +287,7 @@ def find_cycles(edges: dict[str, dict[str, str]]) -> list[list[str]]:
 
 
 def _short(name: str) -> str:
-    """`app.panels.host` → `panels.host`（去掉 app. 前缀，报告更紧凑）。"""
+    """`app.ui.panels.host` → `panels.host`（去掉 app. 前缀，报告更紧凑）。"""
     return name[4:] if name.startswith("app.") else name
 
 
@@ -374,7 +374,7 @@ def render_markdown(graph: dict, cycles: list[list[str]]) -> str:
     orphans = [
         m
         for m in modules
-        if not reverse.get(m) and not m.endswith("__init__") and m != "novel_app" and not m.startswith("app.panels.")
+        if not reverse.get(m) and not m.endswith("__init__") and m != "novel_app" and not m.startswith("app.ui.panels.")
     ]
     if orphans:
         lines += [
@@ -404,7 +404,7 @@ def render_markdown(graph: dict, cycles: list[list[str]]) -> str:
         "受影响的模块：",
         "",
     ]
-    lines += [f"- `{_short(m)}`" for m in modules if m.startswith("app.panels.")]
+    lines += [f"- `{_short(m)}`" for m in modules if m.startswith("app.ui.panels.")]
     lines.append("")
     return "\n".join(lines)
 

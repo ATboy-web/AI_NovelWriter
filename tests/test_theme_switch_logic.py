@@ -221,7 +221,7 @@ class TestSwitchTheme:
     def test_normal_switch_recolors_and_persists(self, monkeypatch):
         UIStyle.set_palette("cyberpunk")
         monkeypatch.setattr(UIStyle, "apply_theme", classmethod(lambda cls, root, theme=None: None))
-        monkeypatch.setattr("app.panels.ui_kit.apply_widget_theme", lambda root: None)
+        monkeypatch.setattr("app.ui.panels.ui_kit.apply_widget_theme", lambda root: None)
         root = FakeWidget({"bg": OLD["bg_dark"]})
         config = FakeConfig()
         tid = theme_switch.switch_theme(root, "wasteland", config)
@@ -246,6 +246,6 @@ class TestSwitchTheme:
     def test_invalid_id_falls_back_without_config(self, monkeypatch):
         UIStyle.set_palette("cyberpunk")
         monkeypatch.setattr(UIStyle, "apply_theme", classmethod(lambda cls, root, theme=None: None))
-        monkeypatch.setattr("app.panels.ui_kit.apply_widget_theme", lambda root: None)
+        monkeypatch.setattr("app.ui.panels.ui_kit.apply_widget_theme", lambda root: None)
         tid = theme_switch.switch_theme(FakeWidget(), "light-legacy", None)
         assert tid == theme_system.DEFAULT_THEME

@@ -392,7 +392,7 @@ class TestControl:
 class TestPanelWiring:
     def test_panel_without_host(self):
         """未绑定宿主时面板方法不能崩。"""
-        from app.panels.rework_panel import ReworkPanel
+        from app.ui.panels.rework_panel import ReworkPanel
 
         panel = ReworkPanel()
         # 未绑定宿主 ⇒ 没有 AI 客户端（面板**不再**自己构造），且不能抛。
@@ -402,7 +402,7 @@ class TestPanelWiring:
 
     def test_idle_buttons_disabled(self):
 
-        from app.panels.rework_panel import ReworkPanel
+        from app.ui.panels.rework_panel import ReworkPanel
 
         root = _tk_harness.create_root()
         try:
@@ -415,7 +415,7 @@ class TestPanelWiring:
             root.destroy()
 
     def test_panel_has_bulk_attrs(self):
-        from app.panels.rework_panel import ReworkPanel
+        from app.ui.panels.rework_panel import ReworkPanel
 
         panel = ReworkPanel()
         for name in ("_on_bulk_start", "_on_bulk_toggle_pause", "_on_bulk_cancel", "_on_bulk_progress"):

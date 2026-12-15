@@ -62,7 +62,7 @@ def _write(root: Path, relative: str, source: str) -> Path:
 
 class TestDetectsViolations:
     def test_domain_importing_panels_is_caught(self, tmp_path):
-        _write(tmp_path, "app/domain/rules.py", "from app.panels.base import PanelBase\n")
+        _write(tmp_path, "app/domain/rules.py", "from app.ui.panels.base import PanelBase\n")
 
         assert cl.scan(tmp_path), "领域层 import 面板没有被抓到"
 
@@ -71,7 +71,20 @@ class TestDetectsViolations:
         _write(tmp_path, "app/domain/rules.py", "from ..panels import base  # noqa: F401\n")
 
         found = cl.scan(tmp_path)
-        assert found and found[0]["module"].startswith("app.panels"), found
+        assert found and found[0]["module"] == "app.panels", found
+
+    def test_domain_relative_import_of_the_new_panel_path_is_caught(self, tmp_path):
+        """搬迁后的新路径同样要抓到：`from ..ui.panels import base` 解析成 `app.ui.panels`。"""
+        _write(tmp_path, "app/domain/rules.py", "from ..ui.panels import base  # noqa: F401\n")
+
+        found = cl.scan(tmp_path)
+        assert found and found[0]["module"] == "app.ui.panels", found
+
+    def test_legacy_panel_path_is_still_policed(self, tmp_path):
+        """兼容层 `app/panels` 仍受同一条规则约束 —— 防止有人把实现搬回旧目录。"""
+        _write(tmp_path, "app/panels/rework.py", "from app.ai_client import AIClient\n")
+
+        assert cl.scan(tmp_path), "旧面板路径下的越界依赖没有被抓到"
 
     def test_application_importing_tkinter_is_caught(self, tmp_path):
         _write(tmp_path, "app/application/stage.py", "import tkinter as tk\n")
@@ -80,26 +93,26 @@ class TestDetectsViolations:
 
     def test_panel_calling_ai_client_is_caught(self, tmp_path):
         """面板直接调 AI 是最该拦的一类（本轮基线的第一优先清理项）。"""
-        _write(tmp_path, "app/panels/rework.py", "from app.ai_client import AIClient\n")
+        _write(tmp_path, "app/ui/panels/rework.py", "from app.ai_client import AIClient\n")
 
         assert cl.scan(tmp_path)
 
     def test_clean_tree_has_no_violations(self, tmp_path):
         _write(tmp_path, "app/domain/rules.py", "from app.ports.path_probe import Probe\n")
-        _write(tmp_path, "app/panels/ui.py", "import tkinter as tk\n")
+        _write(tmp_path, "app/ui/panels/ui.py", "import tkinter as tk\n")
 
         assert cl.scan(tmp_path) == []
 
     def test_prefix_similarity_is_not_a_match(self, tmp_path):
-        """`app.panels_v2` 不是 `app.panels` —— 前缀匹配必须按模块边界。"""
-        _write(tmp_path, "app/domain/rules.py", "from app.panels_v2 import thing\n")
+        """`app.ui.panels_v2` 不是 `app.ui.panels` —— 前缀匹配必须按模块边界。"""
+        _write(tmp_path, "app/domain/rules.py", "from app.ui.panels_v2 import thing\n")
 
         assert cl.scan(tmp_path) == []
 
 
 class TestBaselineSemantics:
     def test_baseline_entry_suppresses(self, tmp_path):
-        _write(tmp_path, "app/panels/x.py", "from app.storage import read_json\n")
+        _write(tmp_path, "app/ui/panels/x.py", "from app.storage import read_json\n")
         violations = cl.scan(tmp_path)
         baseline = {(v["path"], v["module"]) for v in violations}
 
@@ -108,7 +121,7 @@ class TestBaselineSemantics:
         assert len(known) == 1 and new == []
 
     def test_entry_outside_baseline_fails(self, tmp_path):
-        _write(tmp_path, "app/panels/x.py", "from app.storage import read_json\n")
+        _write(tmp_path, "app/ui/panels/x.py", "from app.storage import read_json\n")
 
         _known, new = cl.split_new(cl.scan(tmp_path), set())
 
@@ -116,9 +129,9 @@ class TestBaselineSemantics:
 
     def test_baseline_file_parsing(self, tmp_path):
         path = tmp_path / "baseline.txt"
-        path.write_text("# 注释\napp/panels/x.py::app.storage\n\n", encoding="utf-8")
+        path.write_text("# 注释\napp/ui/panels/x.py::app.storage\n\n", encoding="utf-8")
 
-        assert cl.load_baseline(path) == {("app/panels/x.py", "app.storage")}
+        assert cl.load_baseline(path) == {("app/ui/panels/x.py", "app.storage")}
 
     def test_main_passes_on_real_repository(self):
         """真实仓库的存量都在基线内 ⇒ CLI 退出码 0（preflight 直接调它）。"""
@@ -126,7 +139,7 @@ class TestBaselineSemantics:
 
     def test_main_fails_when_new_violation_appears(self, monkeypatch):
         """反证：出现基线之外的一条 ⇒ 退出码 1，否则 preflight 那一步等于摆设。"""
-        fake = [{"rule": "探针", "path": "app/panels/x.py", "line": 1, "module": "app.panels.base"}]
+        fake = [{"rule": "探针", "path": "app/ui/panels/x.py", "line": 1, "module": "app.ui.panels.base"}]
         monkeypatch.setattr(cl, "scan", lambda root=cl.REPO_ROOT: fake)
         monkeypatch.setattr(cl, "load_baseline", lambda path=cl.BASELINE: set())
 

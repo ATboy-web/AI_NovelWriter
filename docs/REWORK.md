@@ -5,7 +5,7 @@
 | 项 | 值 |
 |---|---|
 | 核心模块 | `app/rework.py` |
-| 面板 | `app/panels/rework_panel.py`（第 20 个面板，运维分组） |
+| 面板 | `app/ui/panels/rework_panel.py`（第 20 个面板，运维分组） |
 | 数据目录 | `<作品>/rework/` |
 | 状态数 | 7 |
 

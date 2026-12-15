@@ -35,7 +35,7 @@
 | 文件 | 职责 |
 |---|---|
 | `app/mcp_system.py` | 客户端 + 服务端 + 管理器 + 结构化结果 |
-| `app/panels/mcp_panel.py` | 「MCP 服务器」面板（第 18 个面板，运维分组） |
+| `app/ui/panels/mcp_panel.py` | 「MCP 服务器」面板（第 18 个面板，运维分组） |
 | `app/novel_agent.py` | 注册 `list_mcp_tools` / `call_mcp_tool` 两个工具 |
 | `tests/test_mcp_system.py` | 129 条测试，含双向接线守卫 |
 

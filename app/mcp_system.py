@@ -57,6 +57,8 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
+from app.extension_registry import ExtensionRegistry, JsonStateFile, sanitize_extension_name
+
 __all__ = [
     "TRANSPORTS",
     "TRANSPORT_LABELS",
@@ -162,18 +164,16 @@ def default_servers_file() -> Path:
 def sanitize_server_name(name: str) -> Optional[str]:
     """校验服务器名：非空、≤64、只含白名单字符、不以下划线/点开头。
 
+    结构性判据（长度 / 路径分隔符 / `..` / 前导点）与插件名共用
+    `extension_registry.sanitize_extension_name`，本函数只给 MCP 这一侧的字符集
+    （ASCII 字母数字 + `_-.` + 汉字）并额外禁止前导 `_`。
     返回清洗后的名字，非法返回 `None`。
     """
-    if not name:
-        return None
-    cleaned = name.strip()
-    if not cleaned or len(cleaned) > 64:
-        return None
-    if cleaned.startswith((".", "_")):
-        return None
-    if any(ch not in _SERVER_NAME_PATTERN_CHARS and not ("\u4e00" <= ch <= "\u9fff") for ch in cleaned):
-        return None
-    return cleaned
+    return sanitize_extension_name(
+        name,
+        char_ok=lambda cleaned: all(ch in _SERVER_NAME_PATTERN_CHARS or ("\u4e00" <= ch <= "\u9fff") for ch in cleaned),
+        forbid_leading="_",
+    )
 
 
 def parse_sse_payload(text: str) -> Optional[dict]:
@@ -773,6 +773,8 @@ class MCPManager:
         self.servers_file = Path(servers_file) if servers_file else default_servers_file()
         self._log = log or (lambda _m: None)
         self._specs: dict[str, MCPServerSpec] = {}
+        self._registry: ExtensionRegistry[MCPServerSpec] = ExtensionRegistry(self._specs)
+        self._store = JsonStateFile(self.servers_file, label="MCP")
         self._tool_cache: dict[str, list[MCPToolInfo]] = {}
         self._load()
 
@@ -780,13 +782,9 @@ class MCPManager:
 
     def _load(self) -> None:
         """读配置文件。文件不存在 / 损坏都不抛 —— MCP 不可用不该拖垮启动。"""
-        self._specs = {}
-        if not self.servers_file.exists():
-            return
-        try:
-            raw = json.loads(self.servers_file.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as e:
-            self._log(f"[MCP] 配置文件无法读取，已忽略：{e}")
+        self._registry.clear()
+        raw = self._store.read(default=None)
+        if raw is None:
             return
         entries = raw.get("servers") if isinstance(raw, dict) else raw
         if not isinstance(entries, list):
@@ -796,42 +794,38 @@ class MCPManager:
             spec = MCPServerSpec.from_dict(item)
             if spec is None:
                 continue
-            self._specs[spec.name] = spec
+            self._registry.register(spec)
 
     def save(self) -> MCPResult:
-        """把当前配置写回磁盘（原子写：先写临时文件再替换）。"""
-        payload = {"servers": [spec.as_dict() for spec in self._specs.values()]}
+        """把当前配置写回磁盘（原子写：唯一临时文件 + `os.replace`）。"""
+        payload = {"servers": [spec.as_dict() for spec in self._registry.all()]}
         try:
-            self.servers_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.servers_file.with_suffix(self.servers_file.suffix + ".tmp")
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-            os.replace(tmp, self.servers_file)
+            self._store.write(payload)
         except OSError as e:
             return MCPResult.failed(f"保存失败：{e}", reason="io_error")
-        return MCPResult.success(f"已保存 {len(self._specs)} 个服务器配置")
+        return MCPResult.success(f"已保存 {len(self._registry)} 个服务器配置")
 
     def reload(self) -> MCPResult:
         self._load()
         self._tool_cache.clear()
-        return MCPResult.success(f"已重新加载 {len(self._specs)} 个服务器配置")
+        return MCPResult.success(f"已重新加载 {len(self._registry)} 个服务器配置")
 
     # ---------- 查询 / 启停 ----------
 
     def all_servers(self) -> list[MCPServerSpec]:
-        return list(self._specs.values())
+        return self._registry.all()
 
     def get(self, name: str) -> Optional[MCPServerSpec]:
-        return self._specs.get(name)
+        return self._registry.get(name)
 
     def enabled_servers(self) -> list[MCPServerSpec]:
-        return [spec for spec in self._specs.values() if spec.enabled]
+        return self._registry.enabled()
 
     def add_server(self, spec: MCPServerSpec) -> MCPResult:
         """新增 / 覆盖一个服务器配置。"""
         if spec is None or not spec.name:
             return MCPResult.failed("服务器名非法", reason="bad_argument")
-        existed = spec.name in self._specs
-        self._specs[spec.name] = spec
+        existed = self._registry.register(spec)
         self._tool_cache.pop(spec.name, None)
         res = self.save()
         if not res.ok:
@@ -843,9 +837,8 @@ class MCPManager:
         )
 
     def remove_server(self, name: str) -> MCPResult:
-        if name not in self._specs:
+        if self._registry.unregister(name) is None:
             return MCPResult.failed(f"没有名为 {name} 的服务器", reason="not_found")
-        self._specs.pop(name, None)
         self._tool_cache.pop(name, None)
         res = self.save()
         if not res.ok:
@@ -853,14 +846,14 @@ class MCPManager:
         return MCPResult.success(f"已删除服务器 {name}", name=name)
 
     def set_enabled(self, name: str, enabled: bool) -> MCPResult:
-        spec = self._specs.get(name)
+        spec = self._registry.get(name)
         if spec is None:
             return MCPResult.failed(f"没有名为 {name} 的服务器", reason="not_found")
         if enabled:
             usable, why = spec.is_usable()
             if not usable:
                 return MCPResult.failed(f"无法启用：{why}", reason="not_usable", name=name)
-        spec.enabled = bool(enabled)
+        self._registry.set_enabled(name, bool(enabled))
         res = self.save()
         if not res.ok:
             return res
@@ -871,7 +864,7 @@ class MCPManager:
     # ---------- 连接 / 调用 ----------
 
     def client_for(self, name: str) -> Optional[MCPClient]:
-        spec = self._specs.get(name)
+        spec = self._registry.get(name)
         if spec is None:
             return None
         return MCPClient(spec, log=self._log)

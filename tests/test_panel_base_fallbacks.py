@@ -19,8 +19,8 @@ from typing import Any
 
 import pytest
 
-from app.panels import ui_kit
-from app.panels.base import BasePanel
+from app.ui.panels import ui_kit
+from app.ui.panels.base import BasePanel
 
 
 class FakeText:

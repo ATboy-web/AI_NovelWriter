@@ -7,14 +7,13 @@ import json
 import re
 import threading
 import tkinter as tk
-from datetime import datetime
 from tkinter import ttk
 
 from loguru import logger
 
 from app import UIStyle, dialogs
+from app.application.create_branch import create_branch, write_branch_meta
 from app.async_runner import safe_after
-from app.lineage import branch_lineage_record
 from app.storage import atomic_write_text
 
 
@@ -573,60 +572,21 @@ class TimelineMixin:
         ).pack(pady=10)
 
     def _create_branch_novel(self, decision_point: dict, n_chapters: int):
-        """创建分支世界线独立创作项目"""
+        """创建分支世界线独立创作项目（建目录/写元数据/复制起点素材在应用层用例里）"""
         br = decision_point
-        origin_ch = br["chapter"]
+        # 建目录、校验"分支必须基于历史检查点"、写 `title` + `lineage` 元数据、
+        # 复制角色与世界观，全部在 `app.application.create_branch` 里（可脱离 Tk 单测）。
+        # 检查点非法（章号越界 / ≤ 0 / 父代还没章节）在建任何目录之前就抛 `ValueError`。
+        try:
+            plan = create_branch(self.current_novel_dir, br, n_chapters)
+        except ValueError as e:
+            dialogs.showerror("无法创建分支", str(e))
+            return
 
-        # 创建分支目录
-        branch_id = len(list((self.current_novel_dir / "timelines").glob("branch_*")))
-        branch_dir = self.current_novel_dir / "timelines" / f"branch_{branch_id:03d}"
-        branch_dir.mkdir(parents=True, exist_ok=True)
-        (branch_dir / "chapters").mkdir(exist_ok=True)
-        (branch_dir / "summaries").mkdir(exist_ok=True)
-
-        # 元数据
-        # ⚠️ 必须带 `title` 与 `lineage`（2026-09-16）：
-        # - `title`：`_load_novel` 与各面板都按它显示；此前这里只写 `name`，
-        #   于是分支被打开后标题是空的；
-        # - `lineage`：有了它，分支才能进代际树（`app/lineage.py` 的发现逻辑按它归类），
-        #   并且**同一代**（不是下一代）+ `child_scope=readonly_parent`（分支也不能改父代）。
-        branch_title = f"分支: {br['alternative'][:30]}"
-        branch_meta = {
-            "title": branch_title,
-            "name": branch_title,
-            "origin_chapter": origin_ch,
-            "original_decision": br["decision"],
-            "original_choice": br["chosen"],
-            "branch_choice": br["alternative"],
-            "chapter_count": n_chapters,
-            "created_at": datetime.now().isoformat(),
-            "status": "pending",
-            "lineage": branch_lineage_record(
-                self.current_novel_dir, f"{branch_id:03d}", origin_ch, branch_title
-            ).as_dict(),
-        }
-        (branch_dir / "meta.json").write_text(json.dumps(branch_meta, indent=2, ensure_ascii=False), encoding="utf-8")
-
-        # 复制原章节内容作为起点上下文
-        origin_file = self.current_novel_dir / "chapters" / f"chapter_{origin_ch:04d}.txt"
-        context_text = origin_file.read_text(encoding="utf-8")[:2000] if origin_file.exists() else ""
-
-        # 复制角色系统到分支
-        src_chars_dir = self.current_novel_dir / "characters"
-        b_chars_dir = branch_dir / "characters"
-        if src_chars_dir.exists():
-            import shutil
-
-            shutil.copytree(src_chars_dir, b_chars_dir, dirs_exist_ok=True)
-
-        # 复制世界观
-        src_memory = self.current_novel_dir / "memory"
-        b_memory = branch_dir / "memory"
-        b_memory.mkdir(exist_ok=True)
-        for fname in ["settings.json", "global_summary.txt"]:
-            sf = src_memory / fname
-            if sf.exists():
-                shutil.copy2(sf, b_memory / fname)
+        branch_dir = plan.branch_dir
+        branch_meta = plan.meta
+        origin_ch = plan.origin_chapter
+        context_text = plan.context_text
 
         # 生成分支大纲
         def run():
@@ -791,9 +751,7 @@ class TimelineMixin:
                         break
 
                 branch_meta["status"] = "completed"
-                (branch_dir / "meta.json").write_text(
-                    json.dumps(branch_meta, indent=2, ensure_ascii=False), encoding="utf-8"
-                )
+                write_branch_meta(branch_dir, branch_meta)
 
                 self._log(f"[分支创作] 分支世界线完成: {branch_dir.name}")
                 safe_after(

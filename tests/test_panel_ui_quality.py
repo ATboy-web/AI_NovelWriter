@@ -91,7 +91,7 @@ def tk_root():
 
 class TestUiKitComponents:
     def test_card_has_border_and_body(self, tk_root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         built = ui_kit.card(tk_root, "标题", "副标题")
         assert built["frame"].winfo_class() == "Frame"
@@ -103,14 +103,14 @@ class TestUiKitComponents:
         assert "副标题" in texts
 
     def test_toolbar_splits_left_and_right(self, tk_root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         bar = ui_kit.toolbar(tk_root)
         assert bar["left"] is not bar["right"]
         assert bar["bar"].winfo_class() == "Frame"
 
     def test_status_bar_reports_kinds_without_raising(self, tk_root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         status = ui_kit.StatusBar(tk_root)
         for kind in ("info", "ok", "warn", "error"):
@@ -119,7 +119,7 @@ class TestUiKitComponents:
         assert status.frame.winfo_class() == "Frame"
 
     def test_empty_state_explains_next_step(self, tk_root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         frame = ui_kit.empty_state(
             tk_root, "暂无内容", "点下面的按钮开始", action_text="开始", action_command=lambda: None
@@ -131,7 +131,7 @@ class TestUiKitComponents:
     def test_pretty_tree_is_styled_and_sorted(self, tk_root):
         from tkinter import ttk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         ui_kit.apply_widget_theme(tk_root)
         built = ui_kit.pretty_tree(tk_root, ("名称", "数量"), (120, 60))
@@ -147,14 +147,14 @@ class TestUiKitComponents:
         assert order[0] in ("1", "3"), f"点击表头应按数值排序，实际 {order}"
 
     def test_scrollable_hides_scrollbar_when_content_fits(self, tk_root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         built = ui_kit.scrollable(tk_root)
         assert built["inner"].winfo_class() == "Frame"
         assert built["canvas"].winfo_class() == "Canvas"
 
     def test_kpi_row_renders_label_and_value(self, tk_root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         row = ui_kit.kpi_row(tk_root, [("事件", "12"), ("角色", "3")])
         cells = row.winfo_children()
@@ -164,13 +164,13 @@ class TestUiKitComponents:
 
     def test_kit_uses_only_the_spacing_scale(self):
         """组件库自己必须守刻度，否则"统一间距"就成了空话。"""
-        source = (REPO_ROOT / "app" / "panels" / "ui_kit.py").read_text(encoding="utf-8")
+        source = (REPO_ROOT / "app" / "ui" / "panels" / "ui_kit.py").read_text(encoding="utf-8")
         found = {int(number) for number in re.findall(r"pad[xy]=(\d+)", source)}
         assert found <= ALLOWED_PADDING, f"ui_kit 里出现了非刻度间距：{sorted(found - ALLOWED_PADDING)}"
 
     def test_kit_colors_come_from_tokens(self):
         """组件库不得写字面颜色（否则改主题改不动）。"""
-        source = (REPO_ROOT / "app" / "panels" / "ui_kit.py").read_text(encoding="utf-8")
+        source = (REPO_ROOT / "app" / "ui" / "panels" / "ui_kit.py").read_text(encoding="utf-8")
         # 允许极少数"基色之外的固定值"（例如 hover 加深），但必须集中在 _KIND_STYLE / 显式常量里
         literals = re.findall(r'"#[0-9a-fA-F]{6}"', source)
         assert len(literals) <= 3, f"ui_kit 里的字面颜色过多：{literals}"
@@ -183,7 +183,7 @@ class TestPolishLegacy:
     def test_buttons_get_cursor_hover_and_hit_target(self, tk_root):
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         button = tk.Button(holder, text="运行", bg=UIStyle.COLORS["bg_medium"])
@@ -199,7 +199,7 @@ class TestPolishLegacy:
         import tkinter as tk
         from tkinter import ttk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         entry = ttk.Entry(holder)
@@ -213,7 +213,7 @@ class TestPolishLegacy:
     def test_text_and_labelframe_are_styled(self, tk_root):
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         text = tk.Text(holder, height=2)
@@ -226,7 +226,7 @@ class TestPolishLegacy:
         """只改外观：位置参数（pack/pady 的位置信息）不得被改动。"""
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         child = tk.Frame(holder)
@@ -261,7 +261,7 @@ class _StubApp:
 
 
 def _build_host(root):
-    from app.panels import PanelHost, registry
+    from app.ui.panels import PanelHost, registry
 
     root.update()
     app = _StubApp(root)
@@ -371,7 +371,7 @@ class TestDashboardRowUpdatesTk:
     —— KPI 卡片永远停在占位符"—"。现在由 `kpi_row` 直接交出数值 Label 列表。"""
 
     def test_kpi_row_exposes_value_labels(self, tk_root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         row = ui_kit.kpi_row(tk_root, [("事件", "—"), ("章节", "—")])
         labels = getattr(row, "value_labels", None)
@@ -396,7 +396,7 @@ class TestPolishLegacyDarkWidgets:
     def test_listbox_is_darkened(self, tk_root):
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         listbox = tk.Listbox(holder)  # v2 面板的典型写法：不设任何颜色
@@ -409,7 +409,7 @@ class TestPolishLegacyDarkWidgets:
         import tkinter as tk
         from tkinter import ttk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         combo = ttk.Combobox(holder, values=("a", "b"))
@@ -422,7 +422,7 @@ class TestPolishLegacyDarkWidgets:
         import tkinter as tk
         from tkinter import ttk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         entry = ttk.Entry(holder)
@@ -438,7 +438,7 @@ class TestPolishLegacyDarkWidgets:
         （`SystemButtonFace`），在暗色主题里是一条条米色横带/区块。"""
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)  # 自身也是默认色
         strip = tk.Frame(holder)  # 按钮行式的米色横带
@@ -452,7 +452,7 @@ class TestPolishLegacyDarkWidgets:
         """换肤只动"没配色"的控件：显式配色的强调标签/容器不得被覆盖。"""
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root, bg="#123456")
         label = tk.Label(holder, text="成功", bg="#0f6e56", fg="#ffffff")
@@ -469,7 +469,7 @@ class TestPolishLegacyDarkWidgets:
         import tkinter as tk
         from tkinter import ttk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         frame = ttk.Frame(holder)
@@ -486,7 +486,7 @@ class TestPolishLegacyDarkWidgets:
         """ScrolledText 自带的滚动条是经典 tk 控件，默认米色。"""
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         bar = tk.Scrollbar(holder)
@@ -499,7 +499,7 @@ class TestPolishLegacyDarkWidgets:
         默认色，宿主会在 `on_show` 后重跑润色。润色必须可重复、且对新建控件生效。"""
         import tkinter as tk
 
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         holder = tk.Frame(tk_root)
         first = tk.Listbox(holder)

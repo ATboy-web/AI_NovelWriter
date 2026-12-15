@@ -5,10 +5,9 @@ import tkinter as tk
 from tkinter import scrolledtext, ttk
 
 from app import dialogs
+from app.async_runner import safe_after
 from app.novel_toolkit import WebSearchAdaptEngine
 from app.ui_style import UIStyle
-
-from ..async_runner import safe_after
 
 
 class WebSearchPanelMixin:

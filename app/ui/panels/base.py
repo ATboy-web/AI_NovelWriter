@@ -173,7 +173,7 @@ class BasePanel:
         `action` 必须返回本仓管理器统一的结果对象（带 `.ok` 与 `.message`）。
         子类未实现 `_set_effect` 时静默跳过状态栏更新（不因此中断操作）。
         """
-        from app import dialogs  # 注意：dialogs 在 app 包下，不是 app.panels
+        from app import dialogs  # 注意：dialogs 在 app 包下，不是 app.ui.panels
 
         if not dialogs.confirm(prompt, title=title, parent=self._host_widget()):
             return False

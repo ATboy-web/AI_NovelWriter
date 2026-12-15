@@ -15,7 +15,7 @@
 |---|---|
 | **写** | `PluginManager`（发现 / 校验 / 安装 / 启停 / 卸载） |
 | **读** | 4 个真实消费点：`writing_skills`（写作技能包）/ `novel_toolkit`（素材库）/ 导出器 / AI 提供商占位 |
-| **看** | `app/panels/plugin_panel.py`（插件中心面板，第 17 个面板） |
+| **看** | `app/ui/panels/plugin_panel.py`（插件中心面板，第 17 个面板） |
 | **钉** | `tests/test_plugin_system.py`（含"守卫必须双向"：功能被删要变红） |
 
 ## 与旧实现的差异（改良点）
@@ -53,10 +53,12 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 from urllib.parse import urlparse
 
 from loguru import logger
+
+from app.extension_registry import ExtensionRegistry, JsonStateFile, sanitize_extension_name
 
 __all__ = [
     "PLUGIN_TYPES",
@@ -121,10 +123,6 @@ _PLUGIN_NAME_PATTERN = re.compile(
     r".\-"
     r"]+$"
 )
-
-#: 额外的**结构**校验（比字符白名单更准确的风险判据）：
-#: 名字不得包含路径分隔符、不得是 `.` / `..`、不得以 `.` 开头。
-_PLUGIN_NAME_FORBIDDEN = ("/", "\\", "\x00")
 
 #: 单个插件入口文件的大小上限（防止把巨型文件塞进插件目录拖垮解析）。
 _MAX_ENTRY_BYTES = 2 * 1024 * 1024
@@ -297,21 +295,11 @@ def sanitize_plugin_name(name: str) -> Optional[str]:
     ❗ 判据的演进：起初用窄白名单（`\\w` + 中文 + `.` + `-`），
     结果「示例插件·去油文风」这种**完全正常**的中文名被判非法。
     现在改为"白名单放宽到所有非危险字符 + 结构校验兜底" ——
-    安全性靠 `_PLUGIN_NAME_FORBIDDEN` / `..` / 前导点来保证，
-    而不是靠"能放行的字符尽量少"。
+    结构性判据（长度 / 路径分隔符 / `..` / 前导点）由
+    `extension_registry.sanitize_extension_name` 与 MCP 服务器名**共用一套**，
+    本函数只提供插件这一侧的字符集。
     """
-    if not name:
-        return None
-    name = name.strip()
-    if not name or len(name) > 64:
-        return None
-    if any(ch in name for ch in _PLUGIN_NAME_FORBIDDEN):
-        return None
-    if not _PLUGIN_NAME_PATTERN.match(name):
-        return None
-    if name.startswith(".") or ".." in name:
-        return None
-    return name
+    return sanitize_extension_name(name, char_ok=lambda cleaned: _PLUGIN_NAME_PATTERN.match(cleaned) is not None)
 
 
 def safe_extract(zip_ref: zipfile.ZipFile, dest: Path) -> None:
@@ -475,35 +463,38 @@ class PluginManager:
     """插件管理器：发现 / 安装 / 启停 / 卸载 / 汇总能力。
 
     状态持久化到 `plugins.json`（`{"enabled": ["插件名", ...]}`）。
+    条目集合与启停过滤走 `extension_registry.ExtensionRegistry`（与 MCP 共用同一套），
+    状态文件走 `JsonStateFile`（容错读 + 原子写）。
     """
 
     def __init__(self, plugins_dir: Path | None = None, state_file: Path | None = None):
         self.plugins_dir = Path(plugins_dir) if plugins_dir else default_plugins_dir()
         self.state_file = Path(state_file) if state_file else default_state_file()
         self.plugins_dir.mkdir(parents=True, exist_ok=True)
+        # `self.plugins` 与注册表共享同一个 dict（面板与测试都直接读它）
         self.plugins: dict[str, Plugin] = {}
+        self._registry: ExtensionRegistry[Plugin] = ExtensionRegistry(self.plugins)
+        self._state = JsonStateFile(self.state_file, label="插件")
         self._enabled_names: set[str] = self._load_state()
         self.reload()
 
     # ---- 状态文件
 
     def _load_state(self) -> set[str]:
-        if not self.state_file.exists():
+        """读 `plugins.json` 的 `enabled` 名单（缺失 / 损坏 / 形状诡异 ⇒ 全部未启用）。"""
+        data = self._state.read(default={})
+        if not isinstance(data, Mapping):
+            logger.warning(f"[插件] 状态文件格式不对，按全部未启用处理：{self.state_file}")
             return set()
-        try:
-            with open(self.state_file, "r", encoding="utf-8") as f:
-                data = json.load(f) or {}
-            return set(data.get("enabled", []) or [])
-        except (json.JSONDecodeError, OSError) as exc:
-            logger.warning(f"[插件] 读取状态文件失败，按全部未启用处理：{exc}")
+        raw_names = data.get("enabled") or []
+        if not isinstance(raw_names, (list, tuple, set)):
+            logger.warning(f"[插件] 状态文件的 enabled 不是名单，按全部未启用处理：{self.state_file}")
             return set()
+        return {str(name) for name in raw_names}
 
     def _save_state(self) -> PluginResult:
         try:
-            self.state_file.parent.mkdir(parents=True, exist_ok=True)
-            payload = {"enabled": sorted(self._enabled_names)}
-            with open(self.state_file, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False, indent=2)
+            self._state.write({"enabled": sorted(self._enabled_names)})
             return PluginResult(True, "已保存插件启用状态")
         except OSError as exc:
             return PluginResult(False, f"保存插件状态失败：{exc}")
@@ -514,40 +505,39 @@ class PluginManager:
         这样用户能在面板上看到"这个插件坏了、坏在哪"，
         而不是它默默消失（旧实现 `if plugin.module:` 直接丢弃，属于静默失败）。
         """
-        self.plugins.clear()
+        self._registry.clear()
         if not self.plugins_dir.is_dir():
             return []
         for child in sorted(self.plugins_dir.iterdir()):
             if not child.is_dir():
                 continue
-            plugin = Plugin(child, enabled=child.name in self._enabled_names)
-            self.plugins[plugin.name] = plugin
-        return list(self.plugins.values())
+            self._registry.register(Plugin(child, enabled=child.name in self._enabled_names))
+        return self._registry.all()
 
     # ---- 查询
 
     def get(self, name: str) -> Optional[Plugin]:
-        return self.plugins.get(name)
+        return self._registry.get(name)
 
     def all_plugins(self) -> list[Plugin]:
-        return list(self.plugins.values())
+        return self._registry.all()
 
     def enabled_plugins(self) -> list[Plugin]:
         """已启用**且加载成功**的插件。"""
-        return [p for p in self.plugins.values() if p.enabled and p.module is not None]
+        return [p for p in self._registry.enabled() if p.module is not None]
 
     def list_plugins(self) -> list[dict[str, Any]]:
-        return [p.info() for p in self.plugins.values()]
+        return [p.info() for p in self._registry.all()]
 
     # ---- 启停
 
     def enable(self, name: str) -> PluginResult:
-        plugin = self.plugins.get(name)
+        plugin = self._registry.get(name)
         if plugin is None:
             return PluginResult(False, f"插件不存在：{name}", name)
         if plugin.module is None:
             return PluginResult(False, f"插件加载失败，无法启用：{plugin.load_error}", name)
-        plugin.enabled = True
+        self._registry.set_enabled(name, True)
         self._enabled_names.add(name)
         self._save_state()
         warning = ""
@@ -556,10 +546,10 @@ class PluginManager:
         return PluginResult(True, f"已启用「{name}」", name, security_warning=warning)
 
     def disable(self, name: str) -> PluginResult:
-        plugin = self.plugins.get(name)
+        plugin = self._registry.get(name)
         if plugin is None:
             return PluginResult(False, f"插件不存在：{name}", name)
-        plugin.enabled = False
+        self._registry.set_enabled(name, False)
         self._enabled_names.discard(name)
         self._save_state()
         return PluginResult(True, f"已停用「{name}」", name)
@@ -731,7 +721,7 @@ class PluginManager:
                 False,
                 f"插件名「{raw_name}」非法：仅允许字母、数字、中文、下划线、连字符、点",
             )
-        if plugin_name in self.plugins:
+        if plugin_name in self._registry:
             return PluginResult(False, f"插件「{plugin_name}」已存在，请先卸载", plugin_name)
 
         dest_dir = self.plugins_dir / plugin_name
@@ -756,7 +746,7 @@ class PluginManager:
             shutil.rmtree(dest_dir, ignore_errors=True)
             return PluginResult(False, f"插件加载失败，已回滚安装：{plugin.load_error}", plugin_name)
 
-        self.plugins[plugin.name] = plugin
+        self._registry.register(plugin)
         warning = "插件代码将以应用同等权限运行，可读写本地文件、发起网络请求。请确认来源可信后再启用。"
         if plugin.audit.risk_level == "high":
             warning += f" 静态体检：{plugin.audit.summary()}"
@@ -794,7 +784,7 @@ class PluginManager:
     # ---- 卸载
 
     def uninstall(self, name: str) -> PluginResult:
-        plugin = self.plugins.get(name)
+        plugin = self._registry.get(name)
         if plugin is None:
             return PluginResult(False, f"插件不存在：{name}", name)
         # 只允许删插件根目录下的子目录 —— 防止配置被改成 `..` 后误删上层目录
@@ -808,7 +798,7 @@ class PluginManager:
             shutil.rmtree(target)
         except OSError as exc:
             return PluginResult(False, f"删除插件目录失败：{exc}", name)
-        self.plugins.pop(name, None)
+        self._registry.unregister(name)
         self._enabled_names.discard(name)
         self._save_state()
         return PluginResult(True, f"已卸载「{name}」", name)

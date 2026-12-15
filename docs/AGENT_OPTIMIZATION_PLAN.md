@@ -41,7 +41,7 @@
 - `backend/`（ai-service / novel-service）—— 已冻结，只接缺陷与安全补丁
 - `mobile-app/novel-app`（Compose）—— 与本次 Agent 改造无交集
 - `frontend-react` —— 仅 2 处 fetch 调用后端，非 Agent 链路
-- `app/panels/` 的 15 个面板 UI —— 除 G2/可观测需要的 1 个新面板外不动
+- `app/ui/panels/` 的 15 个面板 UI —— 除 G2/可观测需要的 1 个新面板外不动
 
 ### 1.3 约束条件
 
@@ -712,7 +712,7 @@ kg_budget = max(0, min(kg_budget, int(max_chars * 0.15), max_chars - used))
 
 #### 方案 P-16：新增「智能体协作」观测面板
 
-**修改要点**：新建 `app/panels/agent_panel.py`，注册到 `结构分析` 分组。
+**修改要点**：新建 `app/ui/panels/agent_panel.py`，注册到 `结构分析` 分组。
 
 **展示内容**（数据全部现成）：
 | 区块 | 数据源 | 渲染方式 |
@@ -1037,7 +1037,7 @@ pytest tests/test_version_consistency.py tests/test_dialogs.py \
 | `parse_json_response`（唯一 JSON 解析实现） | `app/parsing.py:449` | P-03/P-04 复用，不新增解析 |
 | `atomic_write_json` | `app/storage.py` | P-20 原子写 |
 | `.bak` 轮转 + `validate=True` 范式 | `app/memory_manager.py` | P-20 同构复用 |
-| `ui_kit`（pretty_tree/card/badge） | `app/panels/ui_kit.py` | P-16 面板，零新视觉代码 |
+| `ui_kit`（pretty_tree/card/badge） | `app/ui/panels/ui_kit.py` | P-16 面板，零新视觉代码 |
 | `dialogs.set_silent` | `app/dialogs.py` | 所有界面测试 |
 | `_ui_metrics` + 质量门禁 | `tests/_ui_metrics.py` | P-16 验证 |
 | `token_estimator` | `app/token_estimator.py` | P-07 分片预算、P-15 预算计算 |

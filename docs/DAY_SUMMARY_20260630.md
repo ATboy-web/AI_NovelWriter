@@ -31,7 +31,7 @@
 3. 编写8个深度测试文件，真正调用业务逻辑方法
 
 **排除的UI模块**：
-- `app/panels/*`（12个tkinter面板）
+- `app/ui/panels/*`（12个tkinter面板）
 - `app/fullscreen_writer.py`
 - `app/ui_manager.py`
 - `app/ui_style.py`

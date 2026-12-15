@@ -18,7 +18,11 @@
 |---|---|
 | `app/domain`、`app/ports` | 面板、适配器、Provider、应用层、`tkinter` |
 | `app/application` | 面板、`tkinter` |
-| `app/panels` | AI 客户端 / Provider / 存储与领域实现（应走应用层或注入） |
+| `app/ui/panels` | AI 客户端 / Provider / 存储与领域实现（应走应用层或注入） |
+
+2026-12-16 面板包搬迁到 `app/ui/panels` 后，规则里**新旧两个路径都留着**：
+新路径是实际代码所在，旧路径 `app/panels` 只剩一层转发（`__init__.py`），
+两条都查才既挡住"从新位置越界"、也挡住"往兼容层里塞实现"。
 
 ## 基线（只减不增）
 
@@ -60,16 +64,24 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "领域/端口层不得依赖 UI、适配器与 Provider",
         ("app/domain", "app/ports"),
-        ("app.panels", "app.adapters", "app.providers", "app.application", "app.novel_agent", "tkinter"),
+        (
+            "app.ui.panels",
+            "app.panels",
+            "app.adapters",
+            "app.providers",
+            "app.application",
+            "app.novel_agent",
+            "tkinter",
+        ),
     ),
     Rule(
         "应用层不得依赖面板",
         ("app/application",),
-        ("app.panels", "tkinter"),
+        ("app.ui.panels", "app.panels", "tkinter"),
     ),
     Rule(
         "面板不得直连 AI / 存储 / 领域实现",
-        ("app/panels",),
+        ("app/panels", "app/ui/panels"),
         (
             "app.ai_client",
             "app.providers",
@@ -143,7 +155,7 @@ def scan(root: Path = REPO_ROOT) -> list[dict]:
 
 
 def load_baseline(path: Path = BASELINE) -> set[tuple[str, str]]:
-    """基线格式：`app/panels/x.py::app.ai_client`，`#` 开头为注释。"""
+    """基线格式：`app/ui/panels/x.py::app.ai_client`，`#` 开头为注释。"""
     if not path.exists():
         return set()
     entries: set[tuple[str, str]] = set()

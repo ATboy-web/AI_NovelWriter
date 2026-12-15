@@ -23,10 +23,10 @@ from typing import Any
 import pytest
 
 from app.events import TOPIC_CHAPTER_SAVED
-from app.panels import host as host_module
-from app.panels import registry
-from app.panels.base import BasePanel
-from app.panels.host import PanelHost
+from app.ui.panels import host as host_module
+from app.ui.panels import registry
+from app.ui.panels.base import BasePanel
+from app.ui.panels.host import PanelHost
 
 
 class FakeWidget:

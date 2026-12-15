@@ -842,7 +842,7 @@ class MemoryManager:
         if characters_involved:
             self._record_character_activity(characters_involved, chapter_num)
 
-        # v3 P4：时间线面板据此增量追加（见 app/panels/timeline_panel.py）
+        # v3 P4：时间线面板据此增量追加（见 app/ui/panels/timeline_panel.py）
         self._emit(
             TOPIC_TIMELINE_CHANGED,
             {

@@ -228,7 +228,7 @@ class TestSwitchTk:
         root.destroy()
 
     def _build_tree(self, root):
-        from app.panels import ui_kit
+        from app.ui.panels import ui_kit
 
         C = UIStyle.COLORS
         widgets = {}
@@ -327,7 +327,7 @@ class TestWiringGuards:
         assert DEFAULT_CONFIG["theme"] in ts.THEME_IDS
 
     def test_hover_uses_live_refs(self):
-        source = (REPO / "app" / "panels" / "ui_kit.py").read_text(encoding="utf-8")
+        source = (REPO / "app" / "ui" / "panels" / "ui_kit.py").read_text(encoding="utf-8")
         assert "_ui_hover" in source
         assert "_kind_style(kind)" in source, "按钮配色必须是活引用而非常量快照"
 

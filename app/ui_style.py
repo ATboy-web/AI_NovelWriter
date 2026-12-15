@@ -652,7 +652,7 @@ class UIStyle:
     # 理由（三条都经实测确认，缺一不可）：
     # 1. **全仓零引用**：`app/`、`tests/`、`scripts/`、`installer/`、`backend/`
     #    五处共 0 命中（定义本身除外），也无 getattr/command= 之类的动态调用；
-    # 2. **是第二套视觉来源**：项目已确立 `app/panels/ui_kit.py` 为唯一视觉来源
+    # 2. **是第二套视觉来源**：项目已确立 `app/ui/panels/ui_kit.py` 为唯一视觉来源
     #    （card/toolbar/empty_state/…），保留这四只会在两处各写一遍配色，
     #    正是"同一事实写两处必然漂移"的高发区；
     # 3. **绕过字体令牌门禁**：它们用 `font=(cls.FONTS["family"], cls.FONTS["size_base"])`

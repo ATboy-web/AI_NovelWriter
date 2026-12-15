@@ -16,7 +16,7 @@
 
 ## 判据来源（不要凭记忆改）
 
-- 面板总数/分组数取自 `app/panels/registry.py`（唯一权威），
+- 面板总数/分组数取自 `app/ui/panels/registry.py`（唯一权威），
   本脚本用 `--expect-panels` / `--expect-categories` 显式传入，
   **默认值从源码现算**，避免"文档写了 20、实际变成 19"这种漂移。
 - `panel_registry` 事件由 `toolkit_ui._record_panel_registry` 写入，
@@ -73,8 +73,8 @@ def expected_from_source() -> tuple[int, int]:
     直接 import 源码是唯一不会漂的来源。
     """
     sys.path.insert(0, str(REPO_ROOT))
-    from app.panels.registry import PANEL_REGISTRY, load_panels
-    from app.panels.registry import categories as _categories
+    from app.ui.panels.registry import PANEL_REGISTRY, load_panels
+    from app.ui.panels.registry import categories as _categories
 
     load_panels()
     return len(PANEL_REGISTRY), len(_categories())

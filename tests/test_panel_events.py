@@ -337,7 +337,7 @@ class TestWiringSites:
         offenders = []
         for path in Path(__file__).parent.parent.glob("app/**/*.py"):
             rel = path.relative_to(Path(__file__).parent.parent).as_posix()
-            if rel in ("app/shell_ui.py", "app/panels/host.py"):
+            if rel in ("app/shell_ui.py", "app/ui/panels/host.py"):
                 continue
             body = _scan.code_only(rel)
             if "self.event_bus.publish" in body or "self.event_bus.publish_threadsafe" in body:

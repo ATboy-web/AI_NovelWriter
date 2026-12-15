@@ -42,7 +42,7 @@
 
 | 初次结论 | 实际情况 | 修正原因 |
 |---|---|---|
-| `app/panels/` 下 12 个面板**零引用**，疑似死代码 | **全部可达** | 我的正则未覆盖 `from .X import` 的包内相对导入；实际由 `app/panels/__init__.py` 汇总 → `novel_app.py:46-51` 引入 MRO → `toolkit_ui.py:27-49` 分支分发 → `shell_ui.py:590-599` 12 个单选钮触发 |
+| `app/ui/panels/` 下 12 个面板**零引用**，疑似死代码 | **全部可达** | 我的正则未覆盖 `from .X import` 的包内相对导入；实际由 `app/ui/panels/__init__.py` 汇总 → `novel_app.py:46-51` 引入 MRO → `toolkit_ui.py:27-49` 分支分发 → `shell_ui.py:590-599` 12 个单选钮触发 |
 | `nginx/`、`models/`、`shared/` 三目录为**空** | `nginx/` 有 2 个 .conf，`models/` 有子目录 | 我的扩展名白名单未含 `.conf`；`shared/` 确实是空的 |
 
 > 这也是本报告的一条方法论主张：**"零引用"不等于"死功能"**，必须回溯到 UI 入口才能下结论。
@@ -107,7 +107,7 @@
 | # | 项 | 问题（含证据） | 影响 | 建议 | 替代方案 |
 |---|---|---|---|---|---|
 | **O1** | **角色管理入口** | `_show_char_detail`（`character_ui.py:702`，76 行完整对话框）**零调用**；其 4 个子操作 `_rename_character`/`_delete_character`/`_rest_character`/`_edit_character_story` **仅被该对话框引用**。主界面只提供「新建/AI生成/传记」3 个按钮（`shell_ui.py:371-379`） | **用户无法重命名、删除角色，也无法使用"休息恢复"与"故事线编辑"** —— 已实现的功能等于不存在 | 在角色卡片或列表框右键/双击菜单中挂上 `_show_char_detail`（1 处 `command=` 或 `bind` 即可救活 150+ 行） | 若判定对话框过重，则把 4 个操作直接做成卡片上的小按钮 |
-| **O2** | **公共线程执行器 `_run_async`** | `shell_ui.py:23` 定义，**零调用**；同时全仓手工 `threading.Thread(` **42 处**（generation_ui 14 / toolkit_ui 5 / 各 panel 15 …） | 文档宣称的「P1 抽取公共线程执行器」**从未落地**；42 处重复的线程创建 = 42 处异常处理逻辑各自为政 | 要么真落地（分批替换，先替换 `app/panels/*` 15 处），要么**删除该函数**消除"已优化"的假象 | 若不做替换，则应把 `_run_async` 删除并在文档更正 |
+| **O2** | **公共线程执行器 `_run_async`** | `shell_ui.py:23` 定义，**零调用**；同时全仓手工 `threading.Thread(` **42 处**（generation_ui 14 / toolkit_ui 5 / 各 panel 15 …） | 文档宣称的「P1 抽取公共线程执行器」**从未落地**；42 处重复的线程创建 = 42 处异常处理逻辑各自为政 | 要么真落地（分批替换，先替换 `app/ui/panels/*` 15 处），要么**删除该函数**消除"已优化"的假象 | 若不做替换，则应把 `_run_async` 删除并在文档更正 |
 | **O3** | **原子写三份实现** | `_atomic_write`（有调用）、`_atomic_json_write`（**零调用**）、`_save_checkpoint` 内联第三套相同逻辑（`persistence_ui.py:79-83`） | 三份重复，改一处漏两处；`_atomic_json_write` 纯冗余 | 统一为 `_atomic_write` 一个实现，`_save_checkpoint` 改为复用 | 无需替代方案，属合并 |
 | **O4** | **`tests/` 重复测试文件** | 同模块多份：`novel_agent` **7 份**（mock/coverage/deep/outline/final/full/generate）、`reading_manager` **5 份**、`ai_client` **4 份**、`note_manager` 3、`diagnostic_logger` 3、`memory_manager` 3 | 覆盖率冲刺的遗留物，维护与重构成本高（42 文件 10,155 行） | 合并为每模块 1–2 个内聚文件（如 `test_novel_agent.py` + `test_novel_agent_edge.py`） | 保留 `conftest.py` 共享夹具 |
 | **O5** | **`chromadb` 依赖错配** | `pyproject.toml:19` 将其列为**发行包强制依赖**；但全仓仅 `backend/novel-service/app/vector_store/vector_manager.py:31-32` 一处使用，且是 `try/except` 可选导入。桌面端 `app/` 内 **0 处** chroma 引用 | 每个桌面用户/CI 都安装了桌面端**永不使用**的重型依赖（未在本机安装，未实测体积；其传递依赖较重） | 从 `[project].dependencies` 移出，改为 backend 专属依赖（如 `[project.optional-dependencies].backend` 或 backend 独立 requirements） | backend Dockerfile 单独安装 |
@@ -246,7 +246,7 @@ D10 6 个空占位目录
 
 | 项 | 为何看起来可疑 | 核实结论 |
 |---|---|---|
-| `app/panels/` 12 个面板 | 模块引用计数为 0 | ✅ 经 `__init__.py` → MRO → `toolkit_ui` 分发 → 12 个单选钮，全部可达 |
+| `app/ui/panels/` 12 个面板 | 模块引用计数为 0 | ✅ 经 `__init__.py` → MRO → `toolkit_ui` 分发 → 12 个单选钮，全部可达 |
 | `dialogue_engine` / `story_flow_engine` / `style_engine` / `adapt_engine` / `web_search_engine` | `__init__` 中初始化为 `None`，疑似未实现 | ✅ 均在各 panel 内惰性构造（`dialogue_panel.py:37` 等） |
 | `WritingSkillsPanelMixin` | 不在 `_refresh_toolkit` 的 12 个分支内 | ✅ 它是独立**标签页**（`shell_ui.py:620-622`），不走工具分发 |
 | `_atomic_write` | 与 `_atomic_json_write` 高度相似 | ✅ **在用**，是持久化的真实实现；冗余的是后者 |

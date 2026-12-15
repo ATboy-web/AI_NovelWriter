@@ -14,7 +14,7 @@ a = Analysis(
         # ⚠️ 这里只需列「**动态导入**的目标」：PyInstaller 会静态跟踪 `import x`，
         # 但 `importlib.import_module("app.xxx")` 用的是字符串，分析器看不见。
         # 本仓的动态导入点只有三处（`app/__init__._safe_import`、
-        # `app/panels/legacy.py`、`app/panels/registry.py`），对应下面三组条目。
+        # `app/ui/panels/legacy.py`、`app/ui/panels/registry.py`），对应下面三组条目。
         'app',
         'app.config',
         'app.ai_client',
@@ -49,29 +49,29 @@ a = Analysis(
         # v3 P4 面板框架（registry 按字符串导入原生面板模块）
         'app.events',
         'app.events.bus',
-        'app.panels',
-        'app.panels.base',
-        'app.panels.registry',
-        'app.panels.legacy',
-        'app.panels.host',
+        'app.ui.panels',
+        'app.ui.panels.base',
+        'app.ui.panels.registry',
+        'app.ui.panels.legacy',
+        'app.ui.panels.host',
         # v3 P4b 原生面板（registry.NATIVE_PANEL_MODULES 按字符串导入）
-        'app.panels.timeline_panel',
-        'app.panels.biography_panel',
-        'app.panels.lineage_panel',
+        'app.ui.panels.timeline_panel',
+        'app.ui.panels.biography_panel',
+        'app.ui.panels.lineage_panel',
         # 插图工坊面板（同上是按字符串导入，必须显式列出，否则打包后少一块）
-        'app.panels.illustration_panel',
+        'app.ui.panels.illustration_panel',
         # 插件中心面板（同上；插件系统本身由 app.writing_skills 静态 import）
-        'app.panels.plugin_panel',
+        'app.ui.panels.plugin_panel',
         'app.plugin_system',
         # MCP 服务器面板（同上；mcp_system 由 app.novel_agent 延迟 import，
         # 延迟 import 不产生静态依赖 ⇒ 必须显式列出，否则打包后少一块）
-        'app.panels.mcp_panel',
+        'app.ui.panels.mcp_panel',
         'app.mcp_system',
         # 技能库面板（同上；skill_library 只被面板与 novel_agent 延迟 import）
-        'app.panels.skill_library_panel',
+        'app.ui.panels.skill_library_panel',
         'app.skill_library',
         # 回炉重造：面板 + 核心状态机（面板模块级 import，静态可见，但显式列出更稳）
-        'app.panels.rework_panel',
+        'app.ui.panels.rework_panel',
         'app.rework',
         # 整书重写引擎：面板按钮与 CLI 脚本共用这一份实现
         'app.bulk_rewrite',
@@ -89,18 +89,18 @@ a = Analysis(
         'app.timeline_store',
         'app.lineage',
         # v2 面板模块（legacy.py 按字符串导入）
-        'app.panels.elements_panel',
-        'app.panels.bridges_panel',
-        'app.panels.descriptions_panel',
-        'app.panels.dialogue_panel',
-        'app.panels.story_flow_panel',
-        'app.panels.style_panel',
-        'app.panels.adapt_panel',
-        'app.panels.websearch_panel',
-        'app.panels.memory_viz_panel',
-        'app.panels.summary_mgmt_panel',
-        'app.panels.batch_ops_panel',
-        'app.panels.chapter_analysis_panel',
+        'app.ui.panels.elements_panel',
+        'app.ui.panels.bridges_panel',
+        'app.ui.panels.descriptions_panel',
+        'app.ui.panels.dialogue_panel',
+        'app.ui.panels.story_flow_panel',
+        'app.ui.panels.style_panel',
+        'app.ui.panels.adapt_panel',
+        'app.ui.panels.websearch_panel',
+        'app.ui.panels.memory_viz_panel',
+        'app.ui.panels.summary_mgmt_panel',
+        'app.ui.panels.batch_ops_panel',
+        'app.ui.panels.chapter_analysis_panel',
         'app.storage',
         'app.novel_toolkit',
         'app.character_system',

@@ -8,8 +8,8 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 134 |
-| 依赖边数 | 385 |
+| 内部模块数 | 138 |
+| 依赖边数 | 390 |
 | 其中函数内延迟导入 | 70 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -28,17 +28,17 @@
 
 ### 🟡 环 1 · latent（3 个模块）
 
-- `panels.base`
-- `panels.legacy`
-- `panels.registry`
+- `ui.panels.base`
+- `ui.panels.legacy`
+- `ui.panels.registry`
 
 | 边 | 种类 |
 |---|---|
-| `panels.base` → `panels.registry` | 🟡 延迟（函数内） |
-| `panels.legacy` → `panels.base` | 🔴 模块级 |
-| `panels.legacy` → `panels.registry` | 🔴 模块级 |
-| `panels.registry` → `panels.base` | 🟡 延迟（函数内） |
-| `panels.registry` → `panels.legacy` | 🟡 延迟（函数内） |
+| `ui.panels.base` → `ui.panels.registry` | 🟡 延迟（函数内） |
+| `ui.panels.legacy` → `ui.panels.base` | 🔴 模块级 |
+| `ui.panels.legacy` → `ui.panels.registry` | 🔴 模块级 |
+| `ui.panels.registry` → `ui.panels.base` | 🟡 延迟（函数内） |
+| `ui.panels.registry` → `ui.panels.legacy` | 🟡 延迟（函数内） |
 
 ### 🟡 环 2 · latent（2 个模块）
 
@@ -55,14 +55,14 @@
 | 模块 | 被引用次数 |
 |---|---|
 | `app` | 36 |
-| `storage` | 33 |
+| `storage` | 35 |
 | `dialogs` | 30 |
 | `async_runner` | 27 |
 | `ui_style` | 20 |
-| `panels` | 14 |
+| `ui.panels` | 14 |
 | `events` | 12 |
-| `panels.base` | 11 |
-| `panels.ui_kit` | 11 |
+| `ui.panels.base` | 11 |
+| `ui.panels.ui_kit` | 11 |
 | `parsing` | 10 |
 | `diagnostic_logger` | 8 |
 | `config` | 7 |
@@ -71,9 +71,9 @@
 | `novel_toolkit` | 6 |
 | `token_estimator` | 6 |
 | `writing_presets` | 6 |
+| `domain.lineage` | 5 |
 | `providers.base` | 5 |
 | `text_stats` | 5 |
-| `theme_system` | 5 |
 
 > 这些模块被最多人依赖 ⇒ 改它们的破坏面最大，应当优先保证测试覆盖。
 
@@ -94,9 +94,11 @@
 - `live_data`
 - `note_manager`
 - `novel_agent`
+- `panels`
 - `providers.registry`
 - `reading_manager`
 - `scene_detector`
+- `ui`
 
 ## 5. 完整依赖表
 
@@ -114,6 +116,7 @@
 | `application.build_context` | 🔴`domain.plot`, ⚪`skill_library`, 🔴`token_estimator`, ⚪`writing_presets`, ⚪`writing_skills` |
 | `application.character_progression` | ⚪`diagnostic_logger`, 🔴`parsing` |
 | `application.collaboration` | 🔴`application.phase_timer`, ⚪`diagnostic_logger` |
+| `application.create_branch` | 🔴`domain.lineage`, 🔴`storage` |
 | `application.generate_characters` | 🔴`memory_manager`, 🔴`parsing`, 🔴`storage` |
 | `application.generation_tree` | 🔴`domain.lineage`, 🔴`ports` |
 | `application.layout_store` | 🔴`storage` |
@@ -151,6 +154,7 @@
 | `editor_ui` | 🔴`app`, 🔴`dialogs` |
 | `events` | — |
 | `events.bus` | 🔴`async_runner` |
+| `extension_registry` | 🔴`storage` |
 | `format_converter` | — |
 | `fullscreen_writer` | 🔴`ai_client`, 🔴`async_runner`, 🔴`config`, 🔴`storage`, 🔴`ui_style` |
 | `generation_ui` | 🔴`app`, 🔴`async_runner`, ⚪`consistency`, 🔴`diagnostic_logger`, 🔴`dialogs`, 🔴`parsing`, ⚪`review_store`, 🔴`storage` |
@@ -160,7 +164,7 @@
 | `lifecycle_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`events`, 🔴`genres`, 🔴`storage`, ⚪`theme_switch`, ⚪`theme_system` |
 | `lineage` | 🔴`adapters`, 🔴`application`, 🔴`domain.lineage`, 🔴`storage` |
 | `live_data` | — |
-| `mcp_system` | — |
+| `mcp_system` | 🔴`extension_registry` |
 | `memory_manager` | 🔴`events`, 🔴`storage` |
 | `navigation` | — |
 | `note_manager` | 🔴`config` |
@@ -170,36 +174,10 @@
 | `novel_toolkit` | 🔴`storage` |
 | `outline_ui` | 🔴`app`, 🔴`dialogs`, 🔴`token_estimator` |
 | `panels` | — |
-| `panels.adapt_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
-| `panels.base` | ⚪`app`, ⚪`dialogs`, ⚪`events`, ⚪`panels`, ⚪`panels.registry`, ⚪`panels.ui_kit` |
-| `panels.batch_ops_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`ui_style` |
-| `panels.biography_panel` | 🔴`async_runner`, 🔴`biography`, 🔴`events`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`timeline_store`, 🔴`ui_style` |
-| `panels.bridges_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
-| `panels.chapter_analysis_panel` | 🔴`app`, 🔴`dialogs`, 🔴`ui_style` |
-| `panels.descriptions_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
-| `panels.dialogue_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
-| `panels.elements_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
-| `panels.host` | ⚪`app`, ⚪`events`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.layout`, 🔴`panels.registry`, ⚪`panels.ui_kit` |
-| `panels.illustration_panel` | 🔴`async_runner`, 🔴`events`, ⚪`image_generator`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`ui_style` |
-| `panels.layout` | 🔴`application.layout_store` |
-| `panels.legacy` | 🔴`panels.base`, 🔴`panels.registry` |
-| `panels.lineage_panel` | 🔴`app`, 🔴`application.lineage_meta`, 🔴`lineage`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`ui_style` |
-| `panels.mcp_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`mcp_system`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`ui_style` |
-| `panels.memory_viz_panel` | 🔴`ui_style` |
-| `panels.plugin_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`plugin_system`, 🔴`ui_style` |
-| `panels.registry` | ⚪`panels`, ⚪`panels.base`, ⚪`panels.legacy` |
-| `panels.rework_panel` | 🔴`async_runner`, 🔴`bulk_rewrite`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`rework`, 🔴`ui_style` |
-| `panels.skill_library_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`skill_library`, 🔴`style_dna`, 🔴`ui_style`, 🔴`writing_presets` |
-| `panels.story_flow_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
-| `panels.style_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
-| `panels.summary_mgmt_panel` | 🔴`ui_style` |
-| `panels.timeline_panel` | 🔴`application.timeline_events`, 🔴`async_runner`, 🔴`events`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`timeline_store`, 🔴`ui_style` |
-| `panels.ui_kit` | 🔴`theme_system`, 🔴`ui_style` |
-| `panels.websearch_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
 | `parsing` | — |
 | `performance_monitor` | — |
 | `persistence_ui` | 🔴`novel_store`, 🔴`storage` |
-| `plugin_system` | — |
+| `plugin_system` | 🔴`extension_registry` |
 | `ports` | — |
 | `providers` | — |
 | `providers.anthropic` | 🔴`providers.base` |
@@ -222,12 +200,40 @@
 | `storage` | — |
 | `style_dna` | 🔴`domain.style`, 🔴`storage`, ⚪`text_stats` |
 | `text_stats` | — |
-| `theme_switch` | 🔴`app`, ⚪`panels`, ⚪`panels.ui_kit`, 🔴`theme_system`, 🔴`ui_style` |
+| `theme_switch` | 🔴`app`, 🔴`theme_system`, ⚪`ui.panels`, ⚪`ui.panels.ui_kit`, 🔴`ui_style` |
 | `theme_system` | — |
 | `timeline_store` | 🔴`domain.timeline`, ⚪`events`, ⚪`lineage`, ⚪`memory_manager`, 🔴`storage` |
-| `timeline_ui` | 🔴`app`, 🔴`async_runner`, ⚪`character_system`, 🔴`dialogs`, 🔴`lineage`, ⚪`memory_manager`, 🔴`storage` |
+| `timeline_ui` | 🔴`app`, 🔴`application.create_branch`, 🔴`async_runner`, ⚪`character_system`, 🔴`dialogs`, ⚪`memory_manager`, 🔴`storage` |
 | `token_estimator` | — |
-| `toolkit_ui` | 🔴`app`, 🔴`async_runner`, ⚪`diagnostic_logger`, 🔴`dialogs`, 🔴`format_converter`, 🔴`panels`, 🔴`panels.layout`, 🔴`panels.registry` |
+| `toolkit_ui` | 🔴`app`, 🔴`async_runner`, ⚪`diagnostic_logger`, 🔴`dialogs`, 🔴`format_converter`, 🔴`ui.panels`, 🔴`ui.panels.layout`, 🔴`ui.panels.registry` |
+| `ui` | — |
+| `ui.panels` | — |
+| `ui.panels.adapt_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
+| `ui.panels.base` | ⚪`app`, ⚪`dialogs`, ⚪`events`, ⚪`ui.panels`, ⚪`ui.panels.registry`, ⚪`ui.panels.ui_kit` |
+| `ui.panels.batch_ops_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`ui_style` |
+| `ui.panels.biography_panel` | 🔴`async_runner`, 🔴`biography`, 🔴`events`, 🔴`timeline_store`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.bridges_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
+| `ui.panels.chapter_analysis_panel` | 🔴`app`, 🔴`dialogs`, 🔴`ui_style` |
+| `ui.panels.descriptions_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
+| `ui.panels.dialogue_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
+| `ui.panels.elements_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
+| `ui.panels.host` | ⚪`app`, ⚪`events`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.layout`, 🔴`ui.panels.registry`, ⚪`ui.panels.ui_kit` |
+| `ui.panels.illustration_panel` | 🔴`async_runner`, 🔴`events`, ⚪`image_generator`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.layout` | 🔴`application.layout_store` |
+| `ui.panels.legacy` | 🔴`ui.panels.base`, 🔴`ui.panels.registry` |
+| `ui.panels.lineage_panel` | 🔴`app`, 🔴`application.lineage_meta`, 🔴`lineage`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.mcp_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`mcp_system`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.memory_viz_panel` | 🔴`ui_style` |
+| `ui.panels.plugin_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`plugin_system`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.registry` | ⚪`ui.panels`, ⚪`ui.panels.base`, ⚪`ui.panels.legacy` |
+| `ui.panels.rework_panel` | 🔴`async_runner`, 🔴`bulk_rewrite`, 🔴`dialogs`, 🔴`rework`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.skill_library_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`skill_library`, 🔴`style_dna`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style`, 🔴`writing_presets` |
+| `ui.panels.story_flow_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
+| `ui.panels.style_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
+| `ui.panels.summary_mgmt_panel` | 🔴`ui_style` |
+| `ui.panels.timeline_panel` | 🔴`application.timeline_events`, 🔴`async_runner`, 🔴`events`, 🔴`timeline_store`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.ui_kit` | 🔴`theme_system`, 🔴`ui_style` |
+| `ui.panels.websearch_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
 | `ui_scroll` | — |
 | `ui_style` | 🔴`app`, ⚪`design_tokens`, 🔴`theme_system` |
 | `usage_tracker` | 🔴`events`, ⚪`providers.pricing`, 🔴`storage` |
@@ -235,7 +241,7 @@
 | `writing_presets` | ⚪`semantic_candidates`, ⚪`skill_library`, 🔴`storage`, ⚪`style_dna`, 🔴`text_stats` |
 | `writing_skills` | ⚪`plugin_system`, 🔴`storage` |
 | `writing_skills_panel` | 🔴`app`, 🔴`dialogs`, ⚪`ui_style`, ⚪`writing_skills` |
-| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`panels`, 🔴`persistence_ui`, 🔴`reader_ui`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
+| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`persistence_ui`, 🔴`reader_ui`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`ui.panels`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
 
 ## 6. 动态加载说明
 
@@ -243,29 +249,29 @@
 
 受影响的模块：
 
-- `panels.adapt_panel`
-- `panels.base`
-- `panels.batch_ops_panel`
-- `panels.biography_panel`
-- `panels.bridges_panel`
-- `panels.chapter_analysis_panel`
-- `panels.descriptions_panel`
-- `panels.dialogue_panel`
-- `panels.elements_panel`
-- `panels.host`
-- `panels.illustration_panel`
-- `panels.layout`
-- `panels.legacy`
-- `panels.lineage_panel`
-- `panels.mcp_panel`
-- `panels.memory_viz_panel`
-- `panels.plugin_panel`
-- `panels.registry`
-- `panels.rework_panel`
-- `panels.skill_library_panel`
-- `panels.story_flow_panel`
-- `panels.style_panel`
-- `panels.summary_mgmt_panel`
-- `panels.timeline_panel`
-- `panels.ui_kit`
-- `panels.websearch_panel`
+- `ui.panels.adapt_panel`
+- `ui.panels.base`
+- `ui.panels.batch_ops_panel`
+- `ui.panels.biography_panel`
+- `ui.panels.bridges_panel`
+- `ui.panels.chapter_analysis_panel`
+- `ui.panels.descriptions_panel`
+- `ui.panels.dialogue_panel`
+- `ui.panels.elements_panel`
+- `ui.panels.host`
+- `ui.panels.illustration_panel`
+- `ui.panels.layout`
+- `ui.panels.legacy`
+- `ui.panels.lineage_panel`
+- `ui.panels.mcp_panel`
+- `ui.panels.memory_viz_panel`
+- `ui.panels.plugin_panel`
+- `ui.panels.registry`
+- `ui.panels.rework_panel`
+- `ui.panels.skill_library_panel`
+- `ui.panels.story_flow_panel`
+- `ui.panels.style_panel`
+- `ui.panels.summary_mgmt_panel`
+- `ui.panels.timeline_panel`
+- `ui.panels.ui_kit`
+- `ui.panels.websearch_panel`

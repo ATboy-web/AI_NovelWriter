@@ -99,7 +99,7 @@ print("=" * 70)
 print("B. 布局持久化往返")
 print("=" * 70)
 try:
-    from app.panels import layout as lmod
+    from app.ui.panels import layout as lmod
 
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "panel_layout.json"

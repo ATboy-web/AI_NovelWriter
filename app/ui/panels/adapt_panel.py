@@ -5,9 +5,8 @@ import tkinter as tk
 from tkinter import scrolledtext, ttk
 
 from app import UIStyle, dialogs
+from app.async_runner import safe_after
 from app.novel_toolkit import AdaptEngine
-
-from ..async_runner import safe_after
 
 
 class AdaptPanelMixin:

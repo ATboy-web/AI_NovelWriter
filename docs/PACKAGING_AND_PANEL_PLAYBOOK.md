@@ -107,7 +107,7 @@ python scripts/preflight.py --exe AI_NovelWriter.exe      # 与格式/依赖图�
 
 #### 判据来源不要写死
 
-面板总数/分组数由脚本**从 `app/panels/registry.py` 现算**（`expected_from_source`）。
+面板总数/分组数由脚本**从 `app/ui/panels/registry.py` 现算**（`expected_from_source`）。
 文档里写死的数字会和代码漂移（本项目已经因此错过一次：记忆里 19/5、实际 20/5）。
 
 ### 🔴 判定"那次运行的是哪个构建"
@@ -148,10 +148,10 @@ python scripts/preflight.py --exe AI_NovelWriter.exe      # 与格式/依赖图�
 
 **三处改动**：
 
-1. 新建 `app/panels/xxx_panel.py`，继承 `BasePanel`，声明
+1. 新建 `app/ui/panels/xxx_panel.py`，继承 `BasePanel`，声明
    `key` / `title` / `category`（取值见 `registry.CATEGORY_ORDER`）/ `order` /
    `description` / `topics_of_interest`，并实现 `build(parent) -> Widget`。
-2. `app/panels/registry.py` 的 **`NATIVE_PANEL_MODULES` 加一行**。
+2. `app/ui/panels/registry.py` 的 **`NATIVE_PANEL_MODULES` 加一行**。
 3. `installer/novel_app.spec` 的 **`hiddenimports` 加一行**
    —— 原生面板是按**字符串**动态导入的，不列就会在打包后少一块。
 

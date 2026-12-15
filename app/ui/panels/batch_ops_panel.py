@@ -6,9 +6,8 @@ from pathlib import Path
 from tkinter import filedialog
 
 from app import dialogs
+from app.async_runner import safe_after
 from app.ui_style import UIStyle
-
-from ..async_runner import safe_after
 
 
 class BatchOpsPanelMixin:

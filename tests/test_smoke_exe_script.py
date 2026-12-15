@@ -38,8 +38,8 @@ class TestExpectedFromSource:
 
     def test_matches_registry_directly(self):
         """与直接查询注册表必须一致 —— 防止本函数自己算错。"""
-        from app.panels.registry import PANEL_REGISTRY, load_panels
-        from app.panels.registry import categories as _categories
+        from app.ui.panels.registry import PANEL_REGISTRY, load_panels
+        from app.ui.panels.registry import categories as _categories
 
         load_panels()
         panels, categories = smoke_exe.expected_from_source()
@@ -123,7 +123,7 @@ class TestCheckPanels:
 
     def test_load_failures_detected(self):
         """`load_failures` 非空 = 有面板模块导不进来（界面少了几块）。"""
-        checks = smoke_exe.check_panels(self._event(failures=["app.panels.outline_panel"]), 20, 5)
+        checks = smoke_exe.check_panels(self._event(failures=["app.ui.panels.outline_panel"]), 20, 5)
         failed = [c for c in checks if not c.ok]
         assert failed and "导入失败" in failed[0].name
         assert "outline_panel" in failed[0].detail

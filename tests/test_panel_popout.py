@@ -35,8 +35,8 @@ import pytest
 REPO_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from app.panels import registry  # noqa: E402
-from app.panels.base import BasePanel  # noqa: E402
+from app.ui.panels import registry  # noqa: E402
+from app.ui.panels.base import BasePanel  # noqa: E402
 
 PROBE_A = "_test_popout_a"
 PROBE_B = "_test_popout_b"
@@ -126,7 +126,7 @@ def host(tk_root):
     """真实 Tk 容器上的宿主，探针面板 A 已选中。"""
     import tkinter as tk
 
-    from app.panels.host import PanelHost
+    from app.ui.panels.host import PanelHost
 
     _make_probe(PROBE_A, "探针甲")
     _make_probe(PROBE_B, "探针乙")
@@ -270,7 +270,7 @@ class TestMultipleWindowsAndNovelSwitch:
         import tkinter as tk
 
         from app.events import TOPIC_NOVEL_OPENED, EventBus
-        from app.panels.host import PanelHost
+        from app.ui.panels.host import PanelHost
 
         _make_probe(PROBE_A, "探针甲")
         _make_probe(PROBE_B, "探针乙")
@@ -319,7 +319,7 @@ class TestDegradedPaths:
 
     def test_non_tk_container_returns_false(self):
         """测试替身容器（非 Tk）下不能抛异常 —— 独立窗口无从建立。"""
-        from app.panels.host import PanelHost
+        from app.ui.panels.host import PanelHost
 
         class _FakeWidget:
             def winfo_children(self):

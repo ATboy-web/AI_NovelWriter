@@ -25,9 +25,9 @@
 | 文件 | 职责 |
 |---|---|
 | `app/skill_library.py` | 解析（纯函数）+ `SkillLibrary` 管理器 + 匹配 + 提示词装配 |
-| `app/panels/skill_library_panel.py` | 第 19 个面板「技能库」（运维分组） |
-| `app/panels/registry.py` | `NATIVE_PANEL_MODULES` 加一行（面板按字符串动态导入） |
-| `installer/novel_app.spec` | `hiddenimports` 加 `app.panels.skill_library_panel` / `app.skill_library` |
+| `app/ui/panels/skill_library_panel.py` | 第 19 个面板「技能库」（运维分组） |
+| `app/ui/panels/registry.py` | `NATIVE_PANEL_MODULES` 加一行（面板按字符串动态导入） |
+| `installer/novel_app.spec` | `hiddenimports` 加 `app.ui.panels.skill_library_panel` / `app.skill_library` |
 | `app/novel_agent.py` | 唯一注入点：`【技能库规则】` 段 |
 | `tests/test_skill_library.py` | 解析 / 安全 / 状态 / 匹配 / 注入 / 接线守卫（72 条） |
 | `tests/test_skill_library_panel.py` | 渲染纯函数 + 真实 Tk 构建（10 条） |

@@ -61,7 +61,7 @@ mg = _load_module_graph()
 #: 这里**把集合写死**：新增环必须显式登记，否则测试变红 ——
 #: 目的是让"结构变化"永远需要一次人工确认，而不是被静默接受。
 KNOWN_LATENT_CYCLES: set[frozenset[str]] = {
-    frozenset({"app.panels.base", "app.panels.legacy", "app.panels.registry"}),
+    frozenset({"app.ui.panels.base", "app.ui.panels.legacy", "app.ui.panels.registry"}),
     # 2026-11-25 已消除：config ↔ secure_config。成因是 secure_config 只需 4 个
     # 纯常量却在模块级 import 整个 config；常量迁到 config_defaults 后依赖变单向。
     # （守卫的双向检查会强制删掉这一行——"消失的环也要从登记表删掉"。）

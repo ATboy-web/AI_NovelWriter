@@ -32,19 +32,24 @@
 |---|---|
 | `app/domain`、`app/ports` | 面板、适配器、Provider、应用层、`tkinter` |
 | `app/application` | 面板、`tkinter` |
-| `app/panels` | `ai_client` / `providers` / `storage` / `novel_store` / `memory_manager` / `character_system` 等实现层 |
+| `app/ui/panels` | `ai_client` / `providers` / `storage` / `novel_store` / `memory_manager` / `character_system` 等实现层 |
 
 - 面板只做**输入与展示**：需要读写领域数据时，调用 `app/application/` 下的用例
   （如 `timeline_events.append_extracted_events`、`lineage_meta.write_lineage_record`、
   `layout_store.save_layout`），或由宿主注入的对象（`self.memory` / `self.events`）；
 - `scripts/layering_baseline.txt` 记录历史存量并**只减不增**；2026-12-15 已清空为 **0 条**，
   此后任何新的跨层依赖都会直接让 `preflight` 与 CI 变红（无豁免可用）；
+- 2026-12-16 面板包整体搬到 `app/ui/panels/`（27 个模块）：旧路径 `app/panels/__init__.py`
+  只留一层**同对象**转发（`sys.modules` 别名，不是再导出 —— 再导出会得到第二份模块对象，
+  `isinstance` 判假、`registry.register()` 还会因"同一个 key 两个类"抛错）；
+  分层规则的包列表**新旧两条路径都保留**，所以"把实现搬回旧目录"同样会被拦住
+  （`tests/test_panel_package_move.py` 钉住这两条）；
 - 传记的读写函数集中在 `app/biography.py`（`load_biography_json` / `save_biography` /
   `append_story_arcs` 等），面板不再直接 import `app.storage`。
 
 **稳定边界**（被依赖次数最多，**不**做"抽接口再注入"的大改；新增功能只走它们的公开函数，
 不要再下沉依赖其内部实现）：`app.storage`（原子写/读备份/文件名清洗）、`app.dialogs`、
-`app.async_runner`、`app.ui_style`、`app.panels.registry`（面板注册表）、`app.events`（事件总线）。
+`app.async_runner`、`app.ui_style`、`app.ui.panels.registry`（面板注册表）、`app.events`（事件总线）。
 
 ## 与之相关
 

@@ -62,19 +62,19 @@ DEFAULT_CATEGORY = "运维"
 #: 🚧 新增面板只需在这里加一行 —— 这是 v3「新增面板只需 1 处改动」的兑现点。
 NATIVE_PANEL_MODULES: tuple[str, ...] = (
     # P4b：世界线与世代三面板（顺序即同分组内的登记顺序，最终排序仍看 order）
-    "app.panels.timeline_panel",
-    "app.panels.biography_panel",
-    "app.panels.lineage_panel",
+    "app.ui.panels.timeline_panel",
+    "app.ui.panels.biography_panel",
+    "app.ui.panels.lineage_panel",
     # 插图工坊：让文生图从"配置了但没有入口"变成可达（审计项 D10）
-    "app.panels.illustration_panel",
+    "app.ui.panels.illustration_panel",
     # 插件中心：让插件系统从"实现了但零引用"变成可达（重新启用，见 plugin_system 模块文档）
-    "app.panels.plugin_panel",
+    "app.ui.panels.plugin_panel",
     # MCP 服务器：让 MCP 客户端/服务端从"只有内部形状"变成用户可配置、可验证
-    "app.panels.mcp_panel",
+    "app.ui.panels.mcp_panel",
     # 技能库：把外部 SKILL.md 技能包解析成可检索、可注入的提示词规则
-    "app.panels.skill_library_panel",
+    "app.ui.panels.skill_library_panel",
     # 回炉重造：给存量低质量章节一个"打回重写"的位置（此前章节模块只有读写/导航/导出）
-    "app.panels.rework_panel",
+    "app.ui.panels.rework_panel",
 )
 
 

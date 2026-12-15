@@ -16,6 +16,7 @@ from __future__ import annotations
 from .build_context import BuildContext
 from .character_progression import UpdateCharacterProgression
 from .collaboration import CollaborationDeps, GenerateWithCollaboration
+from .create_branch import BranchPlan, create_branch
 from .generate_characters import GenerateCharacters
 from .generation_tree import BuildGenerationTree
 from .layout_store import save_layout
@@ -29,6 +30,7 @@ from .writing_stages import AnalyzePlot, EvaluateReview, GenerateDraft, ReviseDr
 __all__ = [
     "AnalyzePlot",
     "BranchRow",
+    "BranchPlan",
     "BuildContext",
     "CollaborationDeps",
     "GenerateCharacters",
@@ -44,6 +46,7 @@ __all__ = [
     "StageDeps",
     "UpdateCharacterProgression",
     "append_extracted_events",
+    "create_branch",
     "known_characters",
     "parent_candidates",
     "save_layout",

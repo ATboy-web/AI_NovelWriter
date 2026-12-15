@@ -31,7 +31,7 @@
 本项是**改造升级**（Toplevel → 面板、双存储打通、补地点/故事内时间），不是新建。
 
 **③ 「合并模块」要克制——已有分层是清晰的，过度合并会破坏它。**
-勘察确认 `toolkit_ui.py`（路由）→ `app/panels/*`（UI）→ `novel_toolkit.py`（引擎）是三层正确分层，
+勘察确认 `toolkit_ui.py`（路由）→ `app/ui/panels/*`（UI）→ `novel_toolkit.py`（引擎）是三层正确分层，
 `grep "def _build_.*_tool"` 无重复定义。**这三层不应合并。** 真正的重复在别处（§1 有实证清单）。
 
 ---
@@ -136,9 +136,9 @@
 ### 2.2 目标框架
 
 ```
-app/panels/base.py          BasePanel 抽象基类 + @register_panel 装饰器
-app/panels/registry.py      PANEL_REGISTRY: dict[str, type[BasePanel]]
-app/panels/legacy.py        LegacyPanelAdapter —— 把既有 _build_<key>_tool 包装成 BasePanel
+app/ui/panels/base.py          BasePanel 抽象基类 + @register_panel 装饰器
+app/ui/panels/registry.py      PANEL_REGISTRY: dict[str, type[BasePanel]]
+app/ui/panels/legacy.py        LegacyPanelAdapter —— 把既有 _build_<key>_tool 包装成 BasePanel
 app/events/bus.py           EventBus（主题订阅/发布，主线程派发）
 ```
 
@@ -171,10 +171,10 @@ class BasePanel:
 
 | 文件 | 作用 |
 |---|---|
-| `app/panels/base.py` | `BasePanel`：`key/title/category/order/description/topics_of_interest` + 生命周期钩子 + `attach_events`；`__init_subclass__` 自动登记 |
-| `app/panels/registry.py` | `NATIVE_PANEL_MODULES`（**唯一**原生清单）+ `PanelSpec` + `grouped()` 分组渲染 |
-| `app/panels/legacy.py` | `LEGACY_PANEL_SPECS`（12 项）+ `LegacyPanelAdapter`，老面板**一行未改** |
-| `app/panels/host.py` | `PanelHost`：容器 / 分组选择器 / 懒建 / `on_show`-`on_hide` 调度 / 暂停 `novel.opened` 刷新 |
+| `app/ui/panels/base.py` | `BasePanel`：`key/title/category/order/description/topics_of_interest` + 生命周期钩子 + `attach_events`；`__init_subclass__` 自动登记 |
+| `app/ui/panels/registry.py` | `NATIVE_PANEL_MODULES`（**唯一**原生清单）+ `PanelSpec` + `grouped()` 分组渲染 |
+| `app/ui/panels/legacy.py` | `LEGACY_PANEL_SPECS`（12 项）+ `LegacyPanelAdapter`，老面板**一行未改** |
+| `app/ui/panels/host.py` | `PanelHost`：容器 / 分组选择器 / 懒建 / `on_show`-`on_hide` 调度 / 暂停 `novel.opened` 刷新 |
 
 `toolkit_ui.py` 的 12 路 `elif` 与 `shell_ui.py:577-586` 的 12 个 Radiobutton **已全部删除**，
 改为 `_init_panel_host()` + `registry.grouped()` 渲染 —— 至此「新增面板只需 1 处改动」
@@ -339,9 +339,9 @@ meta 记 `is_sequel / original_novel / original_title`（`:758-771`）；另有 
 |---|---|
 | `app/timeline_store.py` | 时间线统一存储：`memory/timeline/` 为唯一事件源，重建 `timelines/*.json` 的 `events`；四视图数据 + 抽取提示词/解析（纯函数） |
 | `app/lineage.py` | 世代传承数据层：代际链、继承计划、年龄推进/死亡转状态、伏笔抽取；**护栏 `guard_child_path`** |
-| `app/panels/timeline_panel.py` | 四视图（章节轴 / 世界线分支 / 人物轨迹 / 跨代编年史）+ 同步 + 从正文抽取 |
-| `app/panels/biography_panel.py` | 角色树（搜索/筛选）+ 可编辑传记 + 素材侧栏 + RAG 生成 + 结构化 JSON |
-| `app/panels/lineage_panel.py` | 代际树 + 继承范围勾选 + 「补齐继承」+ 只读范围标注 |
+| `app/ui/panels/timeline_panel.py` | 四视图（章节轴 / 世界线分支 / 人物轨迹 / 跨代编年史）+ 同步 + 从正文抽取 |
+| `app/ui/panels/biography_panel.py` | 角色树（搜索/筛选）+ 可编辑传记 + 素材侧栏 + RAG 生成 + 结构化 JSON |
+| `app/ui/panels/lineage_panel.py` | 代际树 + 继承范围勾选 + 「补齐继承」+ 只读范围标注 |
 
 **登记方式**：只在 `registry.NATIVE_PANEL_MODULES` 加了 3 行 —— 分发层零改动，
 这正是 P4a 兑现的「新增面板只需 1 处改动」，由 `test_new_panels_are_reachable_without_dispatch_changes` 守着。
@@ -651,7 +651,7 @@ total_tokens, estimated, latency_ms, cost, cost_currency}`
 | **P1** 去重 | A1 A2 A3 A7(最小集) A8 | 删除双解析、统一 outline/meta 写盘、令牌单一源 | 1391 全绿 + ruff + 角色 sha256 **不变** | 中 |
 | **P2** 多 API 底座 | §3.2 注册表 + 7 家迁移 + §3.3 配置分层 | `app/providers/` + 配置迁移器 + 设置页重构 | 每个 adapter 有单测；打包成功；**修掉 P1–P5、P9–P11** | 中高 |
 | **P3** 用量与余额 | §3.4 + §3.5 + `async_runner`(A6) | usage.jsonl + 估算器 + 价格表 + 用量面板 + 余额适配 + 接入 performance_monitor | 真实跑一次生成 → `usage.jsonl` 有该章记录；实测/估算标记正确 | 中 |
-| **P4a** 面板框架与事件总线 | §2.2 + §2.3 + 12 老面板迁移 | `app/panels/` + `app/events/` | ✅ **已完成**：新增面板只剩 1 处改动（`NATIVE_PANEL_MODULES`）；全量 1971 测试通过 + ruff 全绿 + Tk 端到端冒烟通过 | 中高 |
+| **P4a** 面板框架与事件总线 | §2.2 + §2.3 + 12 老面板迁移 | `app/ui/panels/` + `app/events/` | ✅ **已完成**：新增面板只剩 1 处改动（`NATIVE_PANEL_MODULES`）；全量 1971 测试通过 + ruff 全绿 + Tk 端到端冒烟通过 | 中高 |
 | **P4b** 三个新面板 | §2.4 ①②③ | `timeline_store.py`+`timeline_panel.py` / `biography_panel.py` / `lineage_panel.py` | ✅ **已完成**：四视图 + 结构化传记 + 代际继承；跨代只读护栏有「父代逐字节不变」断言 | 中高 |
 | **P5** 样式与对话框收敛 | A4 A5 A7(余下) + 面板 detach | 字体令牌化、`create_styled_*` 接线、dialogs.py、独立窗口 | 无字面 `font=` 断言；UI 冒烟通过 | 低 |
 

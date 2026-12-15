@@ -60,7 +60,7 @@ RATCHET_MARGIN = 4.0
 # 这两个源文件是**故意留低**的：它们是 Tkinter 粘合层，但没被
 # `[tool.coverage.run] omit` 排除（体积小、逻辑薄）。单独看它们会误判成"退步"。
 # 这里不做特殊处理，只在下滑分析里作为参考信息打印。
-_LOW_COVERAGE_HINTS = {"app/usage_ui.py", "app/panels/*"}
+_LOW_COVERAGE_HINTS = {"app/usage_ui.py", "app/ui/panels/*"}
 
 
 def read_threshold() -> float | None:

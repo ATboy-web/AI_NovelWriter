@@ -32,7 +32,8 @@ from typing import Any, Mapping
 from loguru import logger
 
 from app import lineage as lin
-from app.storage import read_json_with_backup
+from app.application.lineage_meta import parent_candidates as novel_candidates
+from app.application.lineage_meta import write_lineage_record
 from app.ui_style import UIStyle
 
 from . import ui_kit
@@ -54,46 +55,9 @@ DIMENSION_LABELS: dict[str, str] = {
 # ====================================================================== 纯函数（可单测）
 
 
-def novel_candidates(novels_dir: Any, exclude_dir: Any = None) -> list[dict]:
-    """列出可作为"父代"的小说（有 `meta.json` 的目录）。
-
-    `exclude_dir` 用来排掉**自己**（不能把自己设为自己的父代 —— 那会造出环），
-    以及**自己的后代**（把子代设成父代同样会成环）。
-
-    ⚠️ 方向很容易写反：`is_within(root, target)` 的含义是「target 在 root 之内」。
-    要"排除后代"必须写 `is_within(exclude, entry)`（entry 在 exclude 之内），
-    而**不是** `is_within(entry, exclude)`（那排除的是祖先 —— 而祖先恰恰是
-    最合法的父代候选）。
-    """
-    root = Path(novels_dir) if novels_dir else None
-    if root is None or not root.exists():
-        return []
-    exclude = Path(exclude_dir).resolve() if exclude_dir else None
-    out: list[dict] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir():
-            continue
-        meta_path = entry / "meta.json"
-        if not meta_path.exists():
-            continue
-        if exclude is not None:
-            if entry.resolve() == exclude:
-                continue
-            if lin.is_within(exclude, entry):  # entry 是 exclude 的后代 → 不能当父代
-                continue
-        meta, status = read_json_with_backup(meta_path, default=None)
-        if status == "corrupt" or not isinstance(meta, Mapping):
-            continue
-        record = lin.LineageRecord.from_meta(meta)
-        out.append(
-            {
-                "dir": str(entry),
-                "title": str(meta.get("title") or entry.name),
-                "generation": record.generation if record else 1,
-                "has_lineage": record is not None,
-            }
-        )
-    return out
+#: 「谁能当父代」（扫 novels 目录的 `meta.json` + 排除自己与后代）在应用层用例里：
+#: `app.application.lineage_meta.parent_candidates`。面板这里只保留旧名再导出，
+#: 测试与调用点不用改名；面板自身不再读存储文件。
 
 
 def lineage_rows(tree: list[dict]) -> list[tuple[str, tuple]]:
@@ -422,24 +386,8 @@ class LineagePanel(BasePanel):
         self.reload()
 
     def _write_lineage(self, novel_dir: Path, record: lin.LineageRecord) -> None:
-        """写 `meta.json`。优先走 `NovelStore.update_meta`（原子写 + 统一入口）。"""
-        store_factory = None
-        try:
-            from app.novel_store import NovelStore
-
-            store_factory = NovelStore
-        except ImportError:  # pragma: no cover - novel_store 一定存在
-            store_factory = None
-        if store_factory is not None:
-            store = store_factory(novel_dir, events=getattr(self, "events", None))
-            store.update_meta({lin.LINEAGE_KEY: record.as_dict()})
-            return
-        from app.storage import atomic_write_json
-
-        meta, _status = read_json_with_backup(novel_dir / "meta.json", default={})
-        meta = dict(meta) if isinstance(meta, Mapping) else {}
-        meta[lin.LINEAGE_KEY] = record.as_dict()
-        atomic_write_json(novel_dir / "meta.json", meta)
+        """写 `meta.json`：统一走应用层用例（内部 `NovelStore.update_meta`，原子写）。"""
+        write_lineage_record(novel_dir, record, events=getattr(self, "events", None))
 
     def _guard_parent(self, child_dir: Path, parent_dir: str) -> None:
         """护栏自检：确认"子代目录"与"父代目录"不是同一处、也不是父子包含。

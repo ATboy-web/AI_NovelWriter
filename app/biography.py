@@ -16,9 +16,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from app.storage import read_json_with_backup, safe_filename
+from app.storage import atomic_write_json, atomic_write_text, read_json_with_backup, safe_filename
 
 BIOGRAPHIES_DIR = "biographies"
 #: 手工故事线目录（与 `character_ui._edit_character_story` 一致）
@@ -294,3 +295,71 @@ def load_biography_json(novel_dir: Any, name: str) -> dict | None:
     if status == "corrupt" or not isinstance(data, dict):
         return None
     return data
+
+
+# ====================================================================== 落盘（读写同一处）
+
+
+def biography_paths(novel_dir: Any, name: str) -> tuple[Path, Path]:
+    """传记的两个落盘路径 `(txt, 结构化 json)`；文件名规则只在这里一处。"""
+    base = Path(novel_dir) / BIOGRAPHIES_DIR
+    safe = safe_filename(name)
+    return base / f"{safe}_传记.txt", base / f"{safe}.json"
+
+
+def save_biography(novel_dir: Any, name: str, text: str, payload: Mapping[str, Any]) -> tuple[Path, Path]:
+    """落盘传记：`<名>_传记.txt`（导出用）与 `<名>.json`（结构化源，权威）。
+
+    写成顺序与旧面板一致（先 txt 后 json）；任一写失败按原异常抛给调用方，
+    由面板显示"保存失败：<原因>"——这里不吞异常，否则用户会以为已保存。
+    """
+    txt_path, json_path = biography_paths(novel_dir, name)
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(txt_path, text)
+    atomic_write_json(json_path, dict(payload))
+    return txt_path, json_path
+
+
+def save_biography_text(novel_dir: Any, name: str, text: str) -> Path:
+    """只写 txt（"导出"= 让文件与编辑区一致），返回写入路径。
+
+    失败按 `OSError` 抛给调用方（面板据此提示"导出失败"），与 `save_biography` 同一口径。
+    """
+    txt_path, _json_path = biography_paths(novel_dir, name)
+    txt_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(txt_path, text)
+    return txt_path
+
+
+def append_story_arcs(
+    novel_dir: Any,
+    name: str,
+    new_arcs: Iterable[Mapping[str, Any]],
+) -> tuple[int, int]:
+    """把故事线段**追加**到手工故事线（按标题去重，不覆盖作者已有内容）。
+
+    Returns:
+        `(新增段数, 合并后总段数)` —— 面板据此如实报告"追加了几段、共几段"。
+    """
+    current = read_story_arcs(novel_dir, name)
+    existing = [a for a in (current.get("story_arcs") or []) if isinstance(a, Mapping)]
+    known = {str(a.get("title", "")) for a in existing}
+    merged = existing + [dict(a) for a in new_arcs if str(a.get("title", "")) not in known]
+    path = Path(novel_dir) / STORIES_DIR / f"{safe_filename(name)}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(path, {**current, "name": name, "story_arcs": merged})
+    return len(merged) - len(existing), len(merged)
+
+
+def load_character_profiles(novel_dir: Any) -> dict[str, dict]:
+    """读角色档案（宿主未提供 `MemoryManager` 时的回退）。
+
+    `memory/characters.json` 的值统一归一成 dict（非 dict 的脏值当空档案）；
+    缺失或损坏返回空表 —— 面板只用它列角色树，读不到不该抛错。
+    """
+    if not novel_dir:
+        return {}
+    data, status = read_json_with_backup(Path(novel_dir) / "memory" / "characters.json", default=None)
+    if status == "corrupt" or not isinstance(data, dict):
+        return {}
+    return {str(k): (v if isinstance(v, dict) else {}) for k, v in data.items()}

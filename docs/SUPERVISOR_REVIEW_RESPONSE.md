@@ -1,4 +1,4 @@
-# 对上位评审意见的逐条回应（2026-12-05）
+# 对上位评审意见的逐条回应（2026-12-05 初版，2026-12-15 更新）
 
 > 针对《上司的意见.txt》的 8 条判断、5 项最小验证、5 条约定、1 项结构风险，
 > 逐条给出**当前事实 + 证据 + 本轮动作 + 遗留**。
@@ -7,8 +7,11 @@
 ## 一句话结论
 
 意见里**最要紧的两条**（CI 长期失败、打包后功能静默缺失）已经修掉并有自动化守住；
-**测试体系**比意见估计的强（覆盖率 CI 口径 100%，240+ 测试文件）；真正还欠的是
-**架构收敛的"守门"**——本轮补了分层守卫，并已清掉其中最要紧的一处（面板直调 AI），面板侧仍有 7 处历史直连进入基线。
+**测试体系**比意见估计的强（覆盖率 CI 口径 100%，240+ 测试文件）；**架构收敛的"守门"**
+已补上分层守卫，并且 **2026-12-15 把面板侧历史直连 7 处全部清零**（基线文件 0 条）——
+此后任何新的跨层依赖都会让 `preflight` 与 CI 直接变红。仍待做的收敛项是
+「分支创建端到端用例」「插件/MCP 注册表统一」「`app/panels → app/ui/panels` 搬迁」
+（顺序与理由见第六节，均已记录、未偷做）。
 
 ---
 
@@ -41,21 +44,31 @@
 
 ### 1. 分层守卫（把"单向依赖"从文档变成检查）
 
-`scripts/check_layering.py` + `scripts/layering_baseline.txt` + `tests/test_layering_guard.py`（14 条）+ `preflight` 一步。
+`scripts/check_layering.py` + `scripts/layering_baseline.txt` + `tests/test_layering_guard.py`（15 条）+ `preflight` 一步。
 
 | 规则 | 现状 |
 |---|---|
 | `domain` / `ports` 不得依赖 面板·适配器·Provider·应用层·tkinter | **0 违规** |
 | `application` 不得依赖 面板·tkinter | **0 违规** |
-| `panels` 不得直连 AI / 存储 / 领域实现 | **7 处存量**（已入基线，只减不增；本轮从 8 降到 7） |
+| `panels` 不得直连 AI / 存储 / 领域实现 | **0 违规**（2026-12-05 存量 8 处 → 12-15 全部清零） |
 
-为什么要基线而不是一次清零：意见也主张"渐进式迁移"。
-**本轮已清掉第一优先项**：`panels/rework_panel.py` 原本会自己
-`AIClient(AppConfig())` 兜底，现在只接受宿主注入（`shell_ui` 本就持有
-`self.ai_client`，那条兜底在真实应用里走不到，留着只会让"改 AI 客户端构造方式"
-漏掉面板这一处）。剩下的 7 处是 `storage` 读配置/落盘小工具与 `memory_manager`/
-`novel_store` 的直读，危险性低但同样违背"面板只做输入与展示"。
-基线**不含行号**，代码移动不会误报；清掉一条就删一行。
+为什么要基线而不是一次清零：意见也主张"渐进式迁移"。2026-12-05 先建基线再按
+"错了会怎样"逐条清，2026-12-15 **全部清空**：
+
+| 日期 | 原违规 | 现在去哪了 |
+|---|---|---|
+| 12-05 | `rework_panel.py::app.ai_client` | 面板只接受宿主注入的 AI 客户端，不再自己 `AIClient(AppConfig())` |
+| 12-15 | `timeline_panel.py::app.memory_manager` / `app.storage` | `app/application/timeline_events.py`：`append_extracted_events` / `known_characters` |
+| 12-15 | `lineage_panel.py::app.novel_store` / `app.storage` | `app/application/lineage_meta.py`：`write_lineage_record` / `parent_candidates`（统一走 `NovelStore.update_meta`，删掉走不到的读-改-写兜底） |
+| 12-15 | `layout.py::app.storage` | `app/application/layout_store.py::save_layout`（建目录 + 原子写 + 失败收敛成 `False`） |
+| 12-15 | `biography_panel.py::app.storage` | `app/biography.py`：`biography_paths` / `save_biography` / `save_biography_text` / `append_story_arcs` / `load_character_profiles`（与既有 `load_biography_json` 同一处） |
+
+基线**不含行号**，代码移动不会误报；现在 `scripts/layering_baseline.txt` 只剩历史注释
+（当前存量 **0 条**，`tests/test_layering_guard.py` 用一条用例钉住"基线必须保持为空"）——
+任何**新的**跨层依赖都会直接让 `check_layering.py` / `preflight` / CI 变红。
+6 个被依赖最多的模块（`storage` / `dialogs` / `async_runner` / `ui_style` /
+`panels.registry` / `events`）已在 `docs/ARCHITECTURE_BOUNDARY.md` 标成**稳定边界**
+（新增功能只走公开函数，不在此轮做接口注入式重构）。
 
 ### 2. 打包冒烟进 CI（`build-exe` 作业）
 
@@ -89,7 +102,7 @@ app/{application,domain,ports,adapters,panels,events,providers}  + 67 个顶层�
 
 | 偏差 | 现状 | 理由 |
 |---|---|---|
-| 无 `app/ui/panels` | 面板在 `app/panels` | 20 个面板 + 30 多个测试引用 `app.panels.*`；挪目录的收益是"命名更准"，成本是一次全仓改名（且要维护兼容层）。**意见本身也说"旧模块暂时通过兼容入口调用"** ⇒ 先加守卫，等面板直连清零再考虑搬迁 |
+| 无 `app/ui/panels` | 面板在 `app/panels` | 20 个面板 + 30 多个测试引用 `app.panels.*`；挪目录的收益是"命名更准"，成本是一次全仓改名（且要维护兼容层）。**意见本身也说"旧模块暂时通过兼容入口调用"** ⇒ 先加守卫、已把面板直连清零（12-15），搬迁仍留到最后且先做兼容层 |
 | 无 `app/compatibility` | 兼容靠"模块内再导出"（如 `panels/biography_panel` 转出 `app.biography` 的符号） | 现在只有零星几处，做一个空目录反而像"预留垃圾场"；等真正需要双路径时再建 |
 | `providers/` 独立于 `adapters/` | 13 家模型适配在 `app/providers/` | `providers` 是**协议适配**（把统一 `ChatRequest` 翻译成各家请求体），与"存储/文件适配器"职责不同；拆开更清楚，也已用注册表收敛（新增一家只改注册表一处） |
 | `backend/` 保持可选服务 | 未与桌面端共享业务实现 | 与意见一致：`backend/` 只做 HTTP 包装，不复刻领域规则 |
@@ -123,13 +136,19 @@ app/{application,domain,ports,adapters,panels,events,providers}  + 67 个顶层�
 ## 六、建议的收敛顺序（按"错了会怎样"排）
 
 1. **继续守住已绿的 CI**：`build-exe` 第一次跑通后观察 2-3 次，确认不是偶发；
-2. ~~清基线第 1 项~~ ✅ 已清（`rework_panel` 不再自造 AI 客户端）；
-   下一步清 `timeline_panel → memory_manager` 与 `lineage_panel → novel_store`，
-   它们让面板直接读领域数据；
-3. **世界线领域模型**：`domain/lineage.py` 已独立，但"分支创建必须基于历史检查点"
+2. ~~清分层基线~~ ✅ **2026-12-15 全部清空（8 → 0）**：
+   - 12-05 清 `rework_panel → ai_client`；
+   - 12-15 清 `timeline_panel → memory_manager / storage`（→ `application/timeline_events`）、
+     `lineage_panel → novel_store / storage`（→ `application/lineage_meta`）、
+     `layout → storage`（→ `application/layout_store`）、
+     `biography_panel → storage`（→ `app/biography` 读写函数）；
+   - 基线文件当前 0 条，守卫反转成"只要出现任何跨层依赖就失败"；
+3. **世界线领域模型**（待做）：`domain/lineage.py` 已独立，但"分支创建必须基于历史检查点"
    目前靠 `guard_child_path` 一处强制，建议补一条"分支创建"的端到端用例；
-4. **插件与 MCP 的扩展接口**统一（现在是两套注册表）；
-5. 目录搬迁（`app/panels → app/ui/panels`）**最后做**，且必须先有兼容层。
+4. **插件与 MCP 的扩展接口**（待做）统一（现在是两套注册表）；
+5. 目录搬迁（`app/panels → app/ui/panels`）**最后做**，且必须先有兼容层
+   （前置条件"面板直连清零"已于 12-15 满足，但改名影响 20 面板 + 30 多个测试引用，
+   仍留到最后并先做兼容层）。
 
 ---
 

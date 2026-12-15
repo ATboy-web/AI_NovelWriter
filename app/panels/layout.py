@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from app.application.layout_store import save_layout
+
 __all__ = [
     "MODE_SINGLE",
     "MODE_SPLIT",
@@ -159,17 +161,6 @@ def load(path: Path | None = None) -> PanelLayout:
 
 
 def save(layout: PanelLayout, path: Path | None = None) -> bool:
-    """原子写入布局，返回是否成功。
-
-    ⚠️ 刻意**不抛异常**：保存布局失败（磁盘满、权限）不应该让用户的写作流程中断 ——
-    大不了下次启动回到默认布局。
-    """
+    """原子写入布局，返回是否成功（失败不抛异常，落盘细节在应用层用例里）。"""
     target = path or default_path()
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        from app.storage import atomic_write_json
-
-        atomic_write_json(target, layout.to_dict())
-        return True
-    except Exception:  # noqa: BLE001 - 布局是"锦上添花"，任何失败都不该影响主流程
-        return False
+    return save_layout(target, layout.to_dict())

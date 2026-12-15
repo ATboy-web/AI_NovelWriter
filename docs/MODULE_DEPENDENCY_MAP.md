@@ -8,9 +8,9 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 131 |
-| 依赖边数 | 382 |
-| 其中函数内延迟导入 | 74 |
+| 内部模块数 | 134 |
+| 依赖边数 | 385 |
+| 其中函数内延迟导入 | 70 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -55,7 +55,7 @@
 | 模块 | 被引用次数 |
 |---|---|
 | `app` | 36 |
-| `storage` | 34 |
+| `storage` | 33 |
 | `dialogs` | 30 |
 | `async_runner` | 27 |
 | `ui_style` | 20 |
@@ -116,10 +116,13 @@
 | `application.collaboration` | 🔴`application.phase_timer`, ⚪`diagnostic_logger` |
 | `application.generate_characters` | 🔴`memory_manager`, 🔴`parsing`, 🔴`storage` |
 | `application.generation_tree` | 🔴`domain.lineage`, 🔴`ports` |
+| `application.layout_store` | 🔴`storage` |
+| `application.lineage_meta` | 🔴`domain.lineage`, 🔴`novel_store`, 🔴`storage` |
 | `application.list_branches` | 🔴`domain`, 🔴`ports` |
 | `application.long_chapter` | 🔴`domain.prose` |
 | `application.phase_timer` | — |
 | `application.save_chapter` | 🔴`storage` |
+| `application.timeline_events` | 🔴`memory_manager`, 🔴`storage` |
 | `application.writing_stages` | 🔴`domain.plot`, 🔴`parsing`, ⚪`review_store`, ⚪`writing_presets` |
 | `async_runner` | ⚪`app`, ⚪`dialogs` |
 | `biography` | 🔴`storage` |
@@ -170,7 +173,7 @@
 | `panels.adapt_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
 | `panels.base` | ⚪`app`, ⚪`dialogs`, ⚪`events`, ⚪`panels`, ⚪`panels.registry`, ⚪`panels.ui_kit` |
 | `panels.batch_ops_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`ui_style` |
-| `panels.biography_panel` | 🔴`async_runner`, 🔴`biography`, 🔴`events`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`storage`, 🔴`timeline_store`, 🔴`ui_style` |
+| `panels.biography_panel` | 🔴`async_runner`, 🔴`biography`, 🔴`events`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`timeline_store`, 🔴`ui_style` |
 | `panels.bridges_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `panels.chapter_analysis_panel` | 🔴`app`, 🔴`dialogs`, 🔴`ui_style` |
 | `panels.descriptions_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
@@ -178,9 +181,9 @@
 | `panels.elements_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `panels.host` | ⚪`app`, ⚪`events`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.layout`, 🔴`panels.registry`, ⚪`panels.ui_kit` |
 | `panels.illustration_panel` | 🔴`async_runner`, 🔴`events`, ⚪`image_generator`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`ui_style` |
-| `panels.layout` | ⚪`storage` |
+| `panels.layout` | 🔴`application.layout_store` |
 | `panels.legacy` | 🔴`panels.base`, 🔴`panels.registry` |
-| `panels.lineage_panel` | 🔴`app`, 🔴`lineage`, ⚪`novel_store`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`storage`, 🔴`ui_style` |
+| `panels.lineage_panel` | 🔴`app`, 🔴`application.lineage_meta`, 🔴`lineage`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`ui_style` |
 | `panels.mcp_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`mcp_system`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`ui_style` |
 | `panels.memory_viz_panel` | 🔴`ui_style` |
 | `panels.plugin_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`plugin_system`, 🔴`ui_style` |
@@ -190,7 +193,7 @@
 | `panels.story_flow_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
 | `panels.style_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
 | `panels.summary_mgmt_panel` | 🔴`ui_style` |
-| `panels.timeline_panel` | 🔴`async_runner`, 🔴`events`, ⚪`memory_manager`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, ⚪`storage`, 🔴`timeline_store`, 🔴`ui_style` |
+| `panels.timeline_panel` | 🔴`application.timeline_events`, 🔴`async_runner`, 🔴`events`, 🔴`panels`, 🔴`panels.base`, 🔴`panels.ui_kit`, 🔴`timeline_store`, 🔴`ui_style` |
 | `panels.ui_kit` | 🔴`theme_system`, 🔴`ui_style` |
 | `panels.websearch_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
 | `parsing` | — |

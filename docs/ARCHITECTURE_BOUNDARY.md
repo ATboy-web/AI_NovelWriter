@@ -24,7 +24,31 @@
 4. **共享层收敛于 `backend/shared/`**：两端服务共用的 middleware、后续公共配置等统一放此，
    服务侧仅保留薄转发层。
 
+## 单向依赖与分层守卫（2026-12-05 建立，2026-12-15 存量清零）
+
+`app/` 内按层单向依赖，由 `scripts/check_layering.py`（AST 扫描，`preflight` 与 CI 每次都跑）拦截：
+
+| 层 | 不得依赖 |
+|---|---|
+| `app/domain`、`app/ports` | 面板、适配器、Provider、应用层、`tkinter` |
+| `app/application` | 面板、`tkinter` |
+| `app/panels` | `ai_client` / `providers` / `storage` / `novel_store` / `memory_manager` / `character_system` 等实现层 |
+
+- 面板只做**输入与展示**：需要读写领域数据时，调用 `app/application/` 下的用例
+  （如 `timeline_events.append_extracted_events`、`lineage_meta.write_lineage_record`、
+  `layout_store.save_layout`），或由宿主注入的对象（`self.memory` / `self.events`）；
+- `scripts/layering_baseline.txt` 记录历史存量并**只减不增**；2026-12-15 已清空为 **0 条**，
+  此后任何新的跨层依赖都会直接让 `preflight` 与 CI 变红（无豁免可用）；
+- 传记的读写函数集中在 `app/biography.py`（`load_biography_json` / `save_biography` /
+  `append_story_arcs` 等），面板不再直接 import `app.storage`。
+
+**稳定边界**（被依赖次数最多，**不**做"抽接口再注入"的大改；新增功能只走它们的公开函数，
+不要再下沉依赖其内部实现）：`app.storage`（原子写/读备份/文件名清洗）、`app.dialogs`、
+`app.async_runner`、`app.ui_style`、`app.panels.registry`（面板注册表）、`app.events`（事件总线）。
+
 ## 与之相关
 
 - 优化清单 P2-2（前后端双实现）、P2-3（后端公共层抽取）。
 - 若未来决定将后端作为主交付形态，本条约定需重新评审。
+- 分层守卫与基线：`scripts/check_layering.py`、`scripts/layering_baseline.txt`、
+  `tests/test_layering_guard.py`；对上司评审意见的逐条回应见 `docs/SUPERVISOR_REVIEW_RESPONSE.md`。

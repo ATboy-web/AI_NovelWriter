@@ -34,7 +34,6 @@ from loguru import logger
 
 from app.async_runner import safe_after
 from app.events import TOPIC_CHARACTER_CHANGED, TOPIC_TIMELINE_CHANGED
-from app.storage import atomic_write_json, atomic_write_text, read_json_with_backup, safe_filename
 from app.timeline_store import TimelineStore
 from app.ui_style import UIStyle
 
@@ -59,16 +58,21 @@ __all__ = [
 # 实现已搬到 `app/biography.py`（纯函数、无 Tk、可被 character_ui 共用）。
 # 这里**再导出**一份，保持既有导入路径不变（测试与面板内部都用这些名字）。
 from app.biography import (  # noqa: E402 - 需在常量区之后集中声明，便于对照
-    BIOGRAPHIES_DIR,
+    BIOGRAPHIES_DIR,  # noqa: F401 - 旧导入路径的再导出（`TestBiographySingleSource` 钉住同一对象）
     MAX_BIO_TOKENS,
     PROFILE_BIOGRAPHY_LIMIT,
-    STORIES_DIR,
+    STORIES_DIR,  # noqa: F401 - 同上
+    append_story_arcs,
+    biography_paths,
     build_biography_prompt,
     character_rows,
     filter_characters,
     load_biography_json,
+    load_character_profiles,
     material_summary,
     read_story_arcs,
+    save_biography,
+    save_biography_text,
     split_sections,
     story_arcs_from_sections,
     structured_biography,
@@ -248,10 +252,7 @@ class BiographyPanel(BasePanel):
         novel_dir = self._novel_dir()
         if not novel_dir:
             return {}
-        data, status = read_json_with_backup(novel_dir / "memory" / "characters.json", default=None)
-        if status == "corrupt" or not isinstance(data, dict):
-            return {}
-        return {str(k): (v if isinstance(v, dict) else {}) for k, v in data.items()}
+        return load_character_profiles(novel_dir)
 
     def _reload_characters(self) -> None:
         """重新载入角色并刷新筛选下拉（保留当前选中项）。"""
@@ -368,9 +369,7 @@ class BiographyPanel(BasePanel):
         novel_dir = self._novel_dir()
         if not novel_dir:
             return None, None
-        base = novel_dir / BIOGRAPHIES_DIR
-        safe = safe_filename(name)
-        return base / f"{safe}_传记.txt", base / f"{safe}.json"
+        return biography_paths(novel_dir, name)
 
     def _read_biography_text(self, name: str) -> str:
         """优先读**结构化源** json（它是权威），没有才回退 txt。"""
@@ -423,18 +422,13 @@ class BiographyPanel(BasePanel):
         novel_dir = self._novel_dir()
         if not novel_dir:
             return (False, False)
-        txt_path, json_path = self._biography_paths(name)
-        if txt_path is None or json_path is None:
-            return (False, False)
         sections = split_sections(text)
         payload = structured_biography(
             name,
             sections,
             sources={"chapters": list(sources.get("chapters") or []), "timeline_events": [], "anchors": []},
         )
-        json_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(txt_path, text)
-        atomic_write_json(json_path, payload)
+        txt_path, _json_path = save_biography(novel_dir, name, text, payload)
 
         snippet = text[:PROFILE_BIOGRAPHY_LIMIT] + ("..." if len(text) > PROFILE_BIOGRAPHY_LIMIT else "")
         memory = getattr(self, "memory", None)
@@ -456,12 +450,12 @@ class BiographyPanel(BasePanel):
         if not name:
             self._set_material("请先选择角色。")
             return
-        txt_path, _json_path = self._biography_paths(name)
-        if txt_path is None:
+        novel_dir = self._novel_dir()
+        if not novel_dir:
             self._set_material("尚未打开小说，无法导出。")
             return
         try:
-            atomic_write_text(txt_path, self._text.get("1.0", tk.END).strip())
+            txt_path = save_biography_text(novel_dir, name, self._text.get("1.0", tk.END).strip())
         except OSError as e:
             self._set_material(f"导出失败：{e}")
             return
@@ -479,17 +473,13 @@ class BiographyPanel(BasePanel):
         if not new_arcs:
             self._set_material("没有可转换的分段。")
             return
-        current = read_story_arcs(novel_dir, name)
-        existing = [a for a in (current.get("story_arcs") or []) if isinstance(a, Mapping)]
-        merged = existing + [a for a in new_arcs if a["title"] not in {str(e.get("title", "")) for e in existing}]
-        path = novel_dir / STORIES_DIR / f"{safe_filename(name)}.json"
         try:
-            atomic_write_json(path, {**current, "name": name, "story_arcs": merged})
+            added, total = append_story_arcs(novel_dir, name, new_arcs)
         except OSError as e:
             self._set_material(f"转换失败：{e}")
             return
-        self._set_material(f"已追加 {len(merged) - len(existing)} 段到手工故事线（共 {len(merged)} 段）。")
-        self._log(f"传记分段转故事线：{name} +{len(merged) - len(existing)}")
+        self._set_material(f"已追加 {added} 段到手工故事线（共 {total} 段）。")
+        self._log(f"传记分段转故事线：{name} +{added}")
 
     def _on_generate(self) -> None:
         """后台线程生成传记：材料取自 RAG + 时间线，回主线程落盘。"""

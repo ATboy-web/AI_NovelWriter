@@ -26,11 +26,17 @@ import check_layering as cl  # noqa: E402
 
 class TestRealRepository:
     def test_no_new_violations(self):
-        """存量 8 处已入基线；出现新的就该红。"""
+        """2026-12-15 起基线已清空（0 条）：出现任何跨层依赖都该红。"""
         violations = cl.scan()
         known, new = cl.split_new(violations, cl.load_baseline())
 
         assert not new, "出现新的跨层依赖：\n" + "\n".join(f"  {v['path']}:{v['line']} → {v['module']}" for v in new)
+
+    def test_baseline_is_empty(self):
+        """历史存量已清零；基线必须保持 0 条（阻止"悄悄记账"式回退）。"""
+        assert cl.load_baseline() == set(), (
+            "分层基线不应再有豁免；若确需新增，先评审并同步本测试（目前只减不增 ⇒ 已减到 0）"
+        )
 
     def test_baseline_has_no_stale_entries(self):
         """基线里过期的条目要及时删 —— 否则基线会变成"永远不清"的垃圾桶。"""

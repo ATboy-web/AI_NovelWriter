@@ -32,6 +32,7 @@ from typing import Any
 
 from loguru import logger
 
+from app.application.timeline_events import append_extracted_events, known_characters
 from app.async_runner import safe_after
 from app.events import TOPIC_CHAPTER_SAVED, TOPIC_TIMELINE_CHANGED
 from app.timeline_store import TimelineStore, extraction_prompt, parse_extraction_result
@@ -601,36 +602,24 @@ class TimelinePanel(BasePanel):
             callback()
 
     def _record_extracted(self, events: list[dict], chapter: int) -> None:
-        """写进事件源。**复用宿主已有的 `MemoryManager`**，不另建一份。"""
+        """写进事件源：宿主有 `MemoryManager` 就复用，构造与字段归一在应用层用例里。"""
         if not events:
             self._finish_extract(0, chapter, "模型未返回可用事件")
             return
         try:
-            memory = getattr(self, "memory", None)
-            if memory is None:
-                from app.memory_manager import MemoryManager
-
-                memory = MemoryManager(getattr(self, "current_novel_dir"))
-                memory.set_event_sink(getattr(self, "events", None))
-            for event in events:
-                memory.add_event(
-                    int(event["chapter"]),
-                    str(event["event"]),
-                    event_type=str(event.get("type", "story") or "story"),
-                    characters_involved=list(event.get("characters") or []),
-                    location=str(event.get("location", "") or ""),
-                    story_time=str(event.get("story_time", "") or ""),
-                    arc=str(event.get("arc", "") or ""),
-                    source=str(event.get("source", "auto") or "auto"),
-                    confidence=str(event.get("confidence", "low") or "low"),
-                )
+            written = append_extracted_events(
+                events,
+                memory=getattr(self, "memory", None),
+                novel_dir=getattr(self, "current_novel_dir", None),
+                sink=getattr(self, "events", None),
+            )
         except Exception as e:  # noqa: BLE001
             logger.error(f"[timeline_panel] 写入抽取结果失败: {type(e).__name__}: {e}")
             self._finish_extract(0, chapter, f"写入失败：{type(e).__name__}: {e}")
             return
         # 本面板刚通过 MemoryManager 写了事件源：显式失效，不依赖指纹察觉"等长重写"
         self._store().invalidate()
-        self._finish_extract(len(events), chapter, "")
+        self._finish_extract(written, chapter, "")
 
     def _finish_extract(self, count: int, chapter: int, error: str) -> None:
         self._extract_btn.configure(state=tk.NORMAL)
@@ -643,19 +632,7 @@ class TimelinePanel(BasePanel):
 
     def _known_characters(self) -> list[str]:
         """已知角色名，作为抽取提示词的白名单，避免模型自造名字污染角色库。"""
-        novel_dir = getattr(self, "current_novel_dir", None)
-        if not novel_dir:
-            return []
-        try:
-            from app.storage import read_json_with_backup
-
-            data, status = read_json_with_backup(novel_dir / "memory" / "characters.json", default=None)
-            if status == "corrupt" or not isinstance(data, dict):
-                return []
-            return [str(name) for name in data]
-        except Exception as e:  # noqa: BLE001
-            logger.debug(f"[timeline_panel] 读取角色白名单失败（忽略）: {e}")
-            return []
+        return known_characters(getattr(self, "current_novel_dir", None))
 
 
 # ====================================================================== 辅助

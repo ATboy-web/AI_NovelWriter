@@ -18,9 +18,12 @@ from .character_progression import UpdateCharacterProgression
 from .collaboration import CollaborationDeps, GenerateWithCollaboration
 from .generate_characters import GenerateCharacters
 from .generation_tree import BuildGenerationTree
+from .layout_store import save_layout
+from .lineage_meta import parent_candidates, write_lineage_record
 from .list_branches import BranchRow, ListBranches
 from .long_chapter import GenerateLongChapter
 from .save_chapter import SaveChapter, SaveChapterResult
+from .timeline_events import append_extracted_events, known_characters
 from .writing_stages import AnalyzePlot, EvaluateReview, GenerateDraft, ReviseDraft, StageDeps
 
 __all__ = [
@@ -40,4 +43,9 @@ __all__ = [
     "SaveChapterResult",
     "StageDeps",
     "UpdateCharacterProgression",
+    "append_extracted_events",
+    "known_characters",
+    "parent_candidates",
+    "save_layout",
+    "write_lineage_record",
 ]

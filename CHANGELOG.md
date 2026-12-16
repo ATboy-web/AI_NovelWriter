@@ -238,6 +238,13 @@
   （`Tes`+`tK`），会被 CI 的 `-k "not Tk"` 静默剔除 —— 改名 `TestQueryTermWeights`；
 - `tests/test_chapter_timing.py` / `tests/test_regression_1119.py` 的最小工具表替身补
   `get()`（工具治理器要求注册中心实现 `.get(name)` 与 `.call(name, **kw)`）；
+- 新增 `tests/test_generation_baseline.py`（评审 §6.4 / §6.5 的「基线回归」）：固定样例
+  （角色 / 设定 / 时间线 `changes` / 伏笔账本 / 前章摘要）+ 脚本化 AI 跑通五阶段，
+  钉住默认自由模式的产物（正文 / 评分 88 / 综合分 `None`）、调用计划
+  （`plot → write → review` 各 1 次）与提示词总字符数（3011，隔离全局技能库文本后
+  的 token 消耗代理指标；不随用户技能库/同进程其它测试变化），
+  并验证 W1 伏笔、W3 体检记录、W4 状态段确实接进主链；另附 10 篇中文 + 2 篇英文
+  合格稿基线语料（默认阈值下体检零结论）与一条反例确认体检未失效；
 - `docs/MODULE_DEPENDENCY_MAP.md` 由 `scripts/module_graph.py` 重算；
 - 面板文档同步为 **21 面板 / 5 分组**（`app/ui/__init__.py`、`app/panels/__init__.py`、
   `docs/PACKAGING_AND_PANEL_PLAYBOOK.md`、`docs/SKILL_LIBRARY.md` 等），新增

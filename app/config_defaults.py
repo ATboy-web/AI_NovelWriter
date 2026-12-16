@@ -58,6 +58,19 @@ DEFAULT_CONFIG = {
     "img_width": 1024,
     "img_height": 1024,
     "auto_detect_scene": True,
+    # ---- 质量门与文风体检（2026-12，W3/W6/W9）----
+    # 文风体检（确定性检测，不调模型）：开关 / 是否让 critical 级阻断生成 /
+    # 按题材覆盖阈值（{"都市": {"dialog_ratio_min": 0.5}, ...}，空 = 用语言默认值）
+    "prose_lint_enabled": True,
+    "prose_lint_block": False,
+    "prose_lint_genre_thresholds": {},
+    # 审校模式：`free` = 只看模型分（默认，保持创作自由）；
+    # `industrial` = 模型分与综合分（fitness）都要过，并由 `review_max_rounds` 封顶
+    "review_mode": "free",
+    "review_fitness_threshold": 0.72,
+    "review_max_rounds": 3,
+    # 智能体工具调用轮次上限（防失控循环；超过后终止本轮并记诊断）
+    "max_tool_rounds": 30,
 }
 
 #: 需要加密落盘的字段（单一来源：SecureConfig 与 config 共用，避免两处定义漂移）

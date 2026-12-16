@@ -84,14 +84,14 @@ class TestCompatLayerIsAliasNotCopy:
         assert OldHost is NewHost
 
     def test_registry_survives_both_import_paths(self):
-        """两条路径同时被用时，20 个面板仍只登记一次（不会因"重复类"抛错）。"""
+        """两条路径同时被用时，21 个面板仍只登记一次（不会因"重复类"抛错）。"""
         from app.ui.panels import registry
 
         registry.reset_registry()
         try:
             specs = registry.load_panels()
             keys = [s.key for s in specs]
-            assert len(keys) == len(set(keys)) == 20, f"面板登记数异常：{keys}"
+            assert len(keys) == len(set(keys)) == 21, f"面板登记数异常：{keys}"
             assert registry.LOAD_FAILURES == []
         finally:
             registry.reset_registry()

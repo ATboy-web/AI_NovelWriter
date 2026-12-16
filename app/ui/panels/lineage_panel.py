@@ -90,6 +90,10 @@ def lineage_rows(tree: list[dict]) -> list[tuple[str, tuple]]:
             label = f"　↳ 分支 {branch.get('branch_id') or ''}：{title}"
             origin = int(branch.get("origin_chapter", 0) or 0)
             detail = f"第{origin}章分叉" if origin else "分叉点未知"
+            # 分叉类型 / 原因（W7）：旧分支为空串 ⇒ 文案保持原样不加分隔符
+            fork_text = lin.describe_fork(branch.get("fork_kind") or "", branch.get("fork_trigger") or "")
+            if fork_text:
+                detail = f"{fork_text} · {detail}"
             if not branch.get("openable", True):
                 detail += "（无法打开）"
             out.append(

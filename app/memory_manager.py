@@ -4,13 +4,15 @@
 
 import atexit
 import json
+import math
+import re
 import shutil
 import threading
 import time
 import weakref
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 try:
     from loguru import logger
@@ -60,6 +62,113 @@ def _flush_all_on_exit():
             logger.debug(f"[memory_manager] 捕获异常: {_silent_e}")
 
 
+# ===== 索引「读盘合并写回」（W5）=====
+#
+# 为什么写回前要读盘：倒排索引/评分表是**派生但昂贵**的数据（重建要全量扫 chunks），
+# 两个入口同时持有 `MemoryManager`（桌面窗口 + 后台脚本、或两个面板各建一个实例）时，
+# 各自的 `_inverted_index` 只在启动时读了一次磁盘。A 写盘后 B 再写，B 内存里的旧
+# 字典会把 A 新增的关键词整片抹掉。写前把磁盘版本读回来与本地合并，能把"整片丢"
+# 降级成"只可能漏掉同一瞬间的极小窗口"。
+#
+# 合并规则（`merge_index_maps`）：
+#   dict            → 递归合并（仅磁盘有的键保留）
+#   list[dict] 带 id → 按 id 合并（本地字段覆盖同 id 的磁盘条目，新 id 追加）
+#   list            → 保序并集（磁盘顺序在前，本地新增追加）
+#   数字             → 取较大值（引用次数/重要性都是单调不减的计数器）
+#   其它标量         → 本地优先（本地代表"我刚写下的值"）
+
+_INDEX_LOCKS_GUARD = threading.Lock()
+_INDEX_LOCKS: Dict[str, threading.Lock] = {}
+
+
+def _index_lock_for(path: Path) -> threading.Lock:
+    """同一索引文件在**进程内**串行化读-合并-写（跨进程不在此设计目标内）。"""
+    try:
+        key = str(Path(path).resolve())
+    except OSError:
+        key = str(path)
+    with _INDEX_LOCKS_GUARD:
+        lock = _INDEX_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _INDEX_LOCKS[key] = lock
+        return lock
+
+
+def read_index_json(path: Path) -> Optional[Dict[str, Any]]:
+    """读磁盘上的索引/评分字典；不存在、损坏、不是字典都返回 `None`。"""
+    try:
+        if not Path(path).is_file():
+            return None
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _merge_lists(local: List[Any], remote: List[Any]) -> List[Any]:
+    """列表合并：带 `id` 的字典列表按 id 合并，其余按保序并集。"""
+    if all(isinstance(item, Mapping) and "id" in item for item in local + remote) and (local or remote):
+        merged: List[Any] = [dict(item) for item in remote]
+        index = {str(item.get("id")): pos for pos, item in enumerate(merged)}
+        for item in local:
+            key = str(item.get("id"))
+            if key in index:
+                merged[index[key]] = merge_index_maps(item, merged[index[key]])
+            else:
+                index[key] = len(merged)
+                merged.append(dict(item))
+        return merged
+    merged_plain: List[Any] = list(remote)
+    for item in local:
+        if item not in merged_plain:
+            merged_plain.append(item)
+    return merged_plain
+
+
+def merge_index_maps(local: Any, remote: Any) -> Any:
+    """把本地内存里的索引与磁盘版本合并（规则见上方注释）。"""
+    if isinstance(local, Mapping) and isinstance(remote, Mapping):
+        merged_dict: Dict[str, Any] = {str(key): value for key, value in remote.items()}
+        for key, value in local.items():
+            text_key = str(key)
+            if text_key in merged_dict:
+                merged_dict[text_key] = merge_index_maps(value, merged_dict[text_key])
+            else:
+                merged_dict[text_key] = value
+        return merged_dict
+    if isinstance(local, list) and isinstance(remote, list):
+        return _merge_lists(local, remote)
+    if isinstance(local, (int, float)) and isinstance(remote, (int, float)):
+        if isinstance(local, bool) or isinstance(remote, bool):
+            return local
+        return max(local, remote)
+    return local
+
+
+# 章节类文档 id：`chapter_00012` / `chapter_12` / `ch_7`（前缀 + 可选 0 填充数字）
+_CHAPTER_ID_RE = re.compile(r"^(?:chapter|ch)[_-]?0*(\d+)$", re.IGNORECASE)
+
+
+def _as_number(value: Any, default: float = 0.0) -> float:
+    """把任意 JSON 值转成有限浮点数；bool / 非数字 / NaN / ∞ 一律退回 `default`。
+
+    W5：相关性计算以前对脏字段是「直接算」——`importance` 存成字符串时
+    `"5" / 10` 抛 TypeError，整次 `retrieve_relevant` 跟着崩。脏数据不该让检索失败。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return float(default)
+    number = float(value)
+    if not math.isfinite(number):
+        return float(default)
+    return number
+
+
+def _clamp_unit(value: float) -> float:
+    """把得分钳到 [0, 1]（各因子与总分都约定在这个区间内）。"""
+    return max(0.0, min(1.0, value))
+
+
 class MemoryManager:
     """长上下文记忆管理器 - 分层架构，支持5000章小说
 
@@ -79,6 +188,19 @@ class MemoryManager:
     """
 
     VOLUME_SIZE = 100  # 每卷100章
+
+    # W5：检索相关性的五因子权重（和为 1，总分因此天然落在 0~1）
+    RELEVANCE_WEIGHTS = {
+        "keyword": 0.40,
+        "chapter": 0.15,
+        "importance": 0.20,
+        "freshness": 0.15,
+        "ref": 0.10,
+    }
+    # 章节距离的半衰期：相隔 30 章的文档，章节因子从 1.0 衰减到 0.5
+    CHAPTER_DECAY_HALF_LIFE = 30.0
+    # 引用计数的半饱和点：refs/(refs+5)，0→0、5→0.5，之后边际递减但永不封顶
+    REF_HALF_POINT = 5.0
 
     # P1-1: 中文常见停用词提为类常量，避免每次调用重建
     _STOPWORDS = frozenset(
@@ -275,7 +397,22 @@ class MemoryManager:
                 # 被异常路径整个绕过去了，且日志里只有一行 debug。
                 logger.warning(f"[memory_manager] 无法检查倒排索引大小，拒绝覆盖（{exc}）")
                 return
-        atomic_write_json(self.inverted_index_file, self._inverted_index, indent=None)
+        # W5：写前读回磁盘版本合并（见 `merge_index_maps` 注释），进程内按文件加锁。
+        # ❗ 但**读坏过就不合并**：`_inverted_index_load_failed` 置位时内存里是重建的索引，
+        # 再和磁盘上的坏/旧数据合并等于把刚洗掉的污染又捞回来，也永远修不好索引。
+        with _index_lock_for(self.inverted_index_file):
+            on_disk = read_index_json(self.inverted_index_file)
+            merged: Any = self._inverted_index
+            if not self._inverted_index_load_failed and isinstance(on_disk, dict):
+                try:
+                    merged = merge_index_maps(self._inverted_index, on_disk)
+                except Exception as exc:  # noqa: BLE001 - 合并失败退回本地版本（至少不丢本次写入）
+                    logger.debug(f"[memory_manager] 倒排索引合盘失败，按本地版本写回: {exc}")
+                    merged = self._inverted_index
+            atomic_write_json(self.inverted_index_file, merged, indent=None)
+            if isinstance(merged, dict):
+                # 让内存视图包含磁盘上别的实例写入的关键词，后续检索立刻能命中
+                self._inverted_index = merged
 
     def _load_character_activity(self) -> Dict:
         if self.character_activity_file.exists():
@@ -492,14 +629,17 @@ class MemoryManager:
             if self._index_write_count % self._index_save_interval == 0:
                 self._save_inverted_index()
 
-    def retrieve_relevant(self, query: str, top_k: int = 5) -> List[Dict]:
+    def retrieve_relevant(self, query: str, top_k: int = 5, current_chapter: Optional[int] = None) -> List[Dict]:
         """RAG检索：使用倒排索引快速查找
 
-        使用倒排索引避免遍历所有chunks，支持百万级检索
+        使用倒排索引避免遍历所有chunks，支持百万级检索。
+        `current_chapter` 是"当前写到第几章"的锚点（W5）：给了就按它算章节距离，
+        不给就从评分表推断（见 `_resolve_anchor_chapter`）；两者都拿不到时该因子取中性值。
         """
         query_keywords = set(self._extract_keywords(query))
         if not query_keywords:
             return []
+        anchor = self._resolve_anchor_chapter(current_chapter)
 
         # 使用倒排索引快速找到候选文档（加锁读取共享索引）
         with self._lock:
@@ -510,7 +650,7 @@ class MemoryManager:
 
         # 如果没有索引，降级为遍历章节摘要
         if not candidate_ids:
-            return self._fallback_search(query_keywords, top_k)
+            return self._fallback_search(query_keywords, top_k, current_chapter=anchor)
 
         # P1-2: 限制候选规模，避免超长命中集导致大量文件读盘
         if len(candidate_ids) > 300:
@@ -535,7 +675,7 @@ class MemoryManager:
                     "created_at": meta.get("created_at", ""),
                     "importance": meta.get("importance", 5),
                 }
-                score = self._calculate_relevance(chunk, query_keywords)
+                score = self._calculate_relevance(chunk, query_keywords, anchor)
                 if score > 0:
                     scored.append({**chunk, "relevance": score})
 
@@ -548,9 +688,10 @@ class MemoryManager:
 
         return top
 
-    def _fallback_search(self, query_keywords: set, top_k: int) -> List[Dict]:
+    def _fallback_search(self, query_keywords: set, top_k: int, current_chapter: Optional[int] = None) -> List[Dict]:
         """降级搜索：遍历最近的章节摘要（P1-3: 仅扫摘要、限制数量）"""
         scored = []
+        anchor = self._resolve_anchor_chapter(current_chapter)
         chapters = sorted(self.chapters_dir.glob("chapter_*.txt"), reverse=True)
         for ch_file in chapters[:100]:  # 只搜索最近100章摘要（摘要文件，非全文）
             try:
@@ -563,7 +704,7 @@ class MemoryManager:
                     "created_at": meta.get("created_at", ""),
                     "importance": meta.get("importance", 5),
                 }
-                score = self._calculate_relevance(chunk, query_keywords)
+                score = self._calculate_relevance(chunk, query_keywords, anchor)
                 if score > 0:
                     scored.append({**chunk, "relevance": score})
             except Exception as e:
@@ -600,48 +741,107 @@ class MemoryManager:
                 return data.get("summary", "")
         return ""
 
-    def _calculate_relevance(self, chunk: Dict, query_keywords: set) -> float:
-        """计算记忆块与查询的相关性分数"""
+    @staticmethod
+    def _chapter_number_of(doc_id: str) -> int:
+        """从 `chapter_00012` / `ch_12` 这类文档 id 里取出章号；取不到返回 0。"""
+        if not doc_id:
+            return 0
+        match = _CHAPTER_ID_RE.match(doc_id)
+        return int(match.group(1)) if match else 0
+
+    def _latest_chapter_number(self) -> int:
+        """当前已写到第几章：取评分表里出现过的最大章号（没有记录返回 0）。
+
+        `save_chapter` 每保存一章都会给 `chapter_<num>` 记一次引用，所以评分表
+        天然带了一份"写到哪儿了"的进度；只读内存字典，不扫盘。
+        """
+        latest = 0
+        for doc_id in self._scores:
+            chapter = self._chapter_number_of(str(doc_id))
+            if chapter > latest:
+                latest = chapter
+        return latest
+
+    def _resolve_anchor_chapter(self, current_chapter: Optional[int]) -> int:
+        """确定"当前写作章"锚点：调用方给了合法章号就用它，否则从评分表推断（0=未知）。"""
+        if isinstance(current_chapter, int) and not isinstance(current_chapter, bool) and current_chapter > 0:
+            return current_chapter
+        return self._latest_chapter_number()
+
+    @staticmethod
+    def _keyword_overlap_score(overlap: set, query_keywords: set) -> float:
+        """按词长加权的查询覆盖率（0~1）。
+
+        `_extract_keywords` 产出 2~4 字 n-gram：命中「封印之剑」比命中「雨夜」
+        更有说服力，所以按 `min(len, 4)` 加权再求覆盖率；旧实现等权计数，
+        一个 4 字短语和它的 2 字切片得分相同，长词被稀释。
+        """
+        if not query_keywords:
+            return 0.0
+        total_weight = sum(min(max(len(str(kw)), 1), 4) for kw in query_keywords)
+        hit_weight = sum(min(max(len(str(kw)), 1), 4) for kw in overlap)
+        return hit_weight / total_weight
+
+    def _chapter_proximity_score(self, doc_id: Any, anchor: int) -> float:
+        """章节距离得分：与锚点章的章距越近越高（0.5 = 章号/锚点未知的中性值）。
+
+        章距取绝对值：重新生成早期章节时锚点会小于后面已写好的章，
+        对称距离才能让"离这一章最近的摘要"排前面，而不是把未来章节全算成 1.0。
+        """
+        chapter = self._chapter_number_of(doc_id if isinstance(doc_id, str) else "")
+        if chapter <= 0 or anchor <= 0:
+            return 0.5
+        gap = abs(anchor - chapter)
+        return _clamp_unit(2 ** (-gap / self.CHAPTER_DECAY_HALF_LIFE))
+
+    def _calculate_relevance(self, chunk: Dict, query_keywords: set, current_chapter: int = 0) -> float:
+        """计算记忆块与查询的相关性分数（0~1）。
+
+        W5：五个因子按 `RELEVANCE_WEIGHTS` 线性组合（权重和 = 1）：
+        keyword（按词长加权的查询覆盖）/ chapter（章节距离衰减）/ importance /
+        freshness（7 天半衰期）/ ref（`refs/(refs+5)` 双曲饱和）。
+        每个因子都对脏字段做了防御，任何一项缺失或类型不对只影响它自己。
+        `current_chapter` 为 0 表示锚点未知，章节因子取中性值 0.5。
+        """
         content = chunk.get("content", "")
-        content_keywords = set(self._extract_keywords(content))
+        content_keywords = set(self._extract_keywords(content if isinstance(content, str) else ""))
 
-        # 关键词匹配得分
         overlap = query_keywords & content_keywords
-        keyword_score = len(overlap) / max(len(query_keywords), 1)
+        keyword_score = self._keyword_overlap_score(overlap, query_keywords)
 
-        # 新鲜度得分（指数衰减，7天半衰期）
-        created = chunk.get("created_at", "")
-        freshness = self._calc_freshness(created)
+        importance = _clamp_unit(_as_number(chunk.get("importance", 5), default=5.0) / 10.0)
+        freshness = _clamp_unit(self._calc_freshness(chunk.get("created_at", "")))
+        doc_id = chunk.get("id", "")
+        chapter_score = self._chapter_proximity_score(doc_id, current_chapter)
 
-        # 重要性得分
-        importance = chunk.get("importance", 5) / 10.0
+        meta = self._scores.get(doc_id if isinstance(doc_id, str) else "", {})
+        ref_count = max(_as_number(meta.get("references", 0), default=0.0) if isinstance(meta, Mapping) else 0.0, 0.0)
+        ref_score = ref_count / (ref_count + self.REF_HALF_POINT)
 
-        # 引用得分
-        ref_count = self._scores.get(chunk.get("id", ""), {}).get("references", 0)
-        ref_score = min(ref_count / 10.0, 1.0)
-
-        # 加权计算
-        weights = {"keyword": 0.40, "freshness": 0.20, "importance": 0.30, "ref": 0.10}
+        weights = self.RELEVANCE_WEIGHTS
         total = (
             keyword_score * weights["keyword"]
-            + freshness * weights["freshness"]
+            + chapter_score * weights["chapter"]
             + importance * weights["importance"]
+            + freshness * weights["freshness"]
             + ref_score * weights["ref"]
         )
-
-        return round(total, 4)
+        return round(_clamp_unit(total), 4)
 
     def _calc_freshness(self, created_at: str) -> float:
-        """计算新鲜度得分（指数衰减）"""
+        """计算新鲜度得分（指数衰减，7 天半衰期，结果钳到 0~1）。
+
+        时钟回拨或未来时间戳会让 `days_ago` 变负，旧实现 `2 ** (-days/7)` 因此大于 1，
+        把"还没发生的时间"算得比刚写的还新鲜；这里把负天数按 0 处理并钳到 1。
+        """
         if not created_at:
             return 0.5
         try:
             created = datetime.fromisoformat(created_at)
-            days_ago = (datetime.now() - created).days
-            # 7天半衰期
-            return 2 ** (-days_ago / 7)
+            days_ago = max((datetime.now() - created).days, 0)
         except (ValueError, TypeError):
             return 0.5
+        return _clamp_unit(2 ** (-days_ago / 7))
 
     # ===== 记忆块（Chunks）分页管理 =====
 
@@ -1161,7 +1361,20 @@ class MemoryManager:
         # ❗ 原子写：评分表是"哪些章节值得召回"的依据，
         # 裸 `open(..., "w")` 中途被杀会留下半截 JSON ⇒ 下次加载失败 ⇒
         # **整份检索评分静默清零**（表现为"记忆突然变笨了"）。
-        atomic_write_json(self.scores_file, self._scores, indent=2)
+        # W5：与倒排索引同样"读盘合并后写回"（检索即强化产生的引用计数是单调计数器，
+        # 合并时数字取较大值 ⇒ 不会把另一实例累计的引用次数抹小）。
+        with _index_lock_for(self.scores_file):
+            on_disk = read_index_json(self.scores_file)
+            merged: Any = self._scores
+            if isinstance(on_disk, dict):
+                try:
+                    merged = merge_index_maps(self._scores, on_disk)
+                except Exception as exc:  # noqa: BLE001 - 合并失败退回本地版本
+                    logger.debug(f"[memory_manager] 评分表合盘失败，按本地版本写回: {exc}")
+                    merged = self._scores
+            atomic_write_json(self.scores_file, merged, indent=2)
+            if isinstance(merged, dict) and merged is not self._scores:
+                self._scores = merged
 
     def _load_scores(self) -> dict:
         if self.scores_file.exists():

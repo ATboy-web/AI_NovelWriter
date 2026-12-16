@@ -315,6 +315,84 @@ class TestBranchCreation:
         assert plan.meta["title"].startswith("分支: ")
 
 
+# ============================================================ 分叉元数据（W7）
+
+
+class TestForkMetadata:
+    """`fork_kind` / `fork_trigger`：哪种分叉、为什么分叉 —— 写进 `meta.lineage`。"""
+
+    def test_default_fork_fields_are_empty(self, tmp_path):
+        parent = _parent(tmp_path, chapters=2, meta={"title": "父代作品"})
+
+        plan = create_branch(parent, _decision(1), 1)
+
+        lineage = plan.meta["lineage"]
+        assert lineage["fork_kind"] == ""
+        assert lineage["fork_trigger"] == ""
+        record = lin.read_lineage(plan.branch_dir)
+        assert record is not None and record.fork_kind == "" and record.fork_trigger == ""
+
+    def test_fork_kind_and_trigger_round_trip_through_meta(self, tmp_path):
+        parent = _parent(tmp_path, chapters=3, meta={"title": "父代作品"})
+
+        plan = create_branch(
+            parent, _decision(2, "回到那年雨夜"), 2, fork_kind="time_travel", fork_trigger="那场雨没停"
+        )
+
+        lineage = plan.meta["lineage"]
+        assert lineage["fork_kind"] == "time_travel"
+        assert lineage["fork_trigger"] == "那场雨没停"
+        record = lin.read_lineage(plan.branch_dir)
+        assert record is not None
+        assert record.kind == lin.KIND_BRANCH
+        assert record.fork_kind == "time_travel"
+        assert record.fork_trigger == "那场雨没停"
+
+        found = lin.discover_branches(parent)
+        assert found[0]["fork_kind"] == "time_travel"
+        assert found[0]["fork_trigger"] == "那场雨没停"
+        assert found[0]["origin_chapter"] == 2, "新字段不挤掉旧键"
+
+    def test_unknown_fork_kind_is_normalized_to_empty(self, tmp_path):
+        parent = _parent(tmp_path, chapters=1)
+
+        plan = create_branch(parent, _decision(1), 1, fork_kind="multiverse", fork_trigger="随便写的")
+
+        assert plan.meta["lineage"]["fork_kind"] == ""
+        assert plan.meta["lineage"]["fork_trigger"] == "随便写的"
+
+    def test_fork_kind_tolerates_case_and_whitespace(self, tmp_path):
+        parent = _parent(tmp_path, chapters=1)
+
+        plan = create_branch(parent, _decision(1), 1, fork_kind="  TIME_TRAVEL ")
+
+        assert plan.meta["lineage"]["fork_kind"] == "time_travel"
+
+    def test_old_branch_meta_without_fork_keys_reads_as_empty(self, tmp_path):
+        """旧分支（W7 之前建的）没有这两个键：读出来是空串，不抛错。"""
+        parent = _parent(tmp_path, chapters=1)
+        plan = create_branch(parent, _decision(1), 1)
+        meta = json.loads((plan.branch_dir / "meta.json").read_text(encoding="utf-8"))
+        meta["lineage"].pop("fork_kind")
+        meta["lineage"].pop("fork_trigger")
+        (plan.branch_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+        record = lin.read_lineage(plan.branch_dir)
+        assert record is not None
+        assert record.fork_kind == "" and record.fork_trigger == ""
+        found = lin.discover_branches(parent)
+        assert found[0]["fork_kind"] == "" and found[0]["fork_trigger"] == ""
+
+    def test_branch_lineage_record_accepts_fork_kwargs(self, tmp_path):
+        parent = _parent(tmp_path, chapters=1, meta={"title": "父代作品"})
+
+        record = lin.branch_lineage_record(parent, "002", 1, "分支: 如果", fork_kind="if_line", fork_trigger="假如")
+
+        assert record.fork_kind == "if_line"
+        assert record.fork_trigger == "假如"
+        assert record.branch_id == "002"
+
+
 # ============================================================ 端到端
 
 

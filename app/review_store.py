@@ -116,6 +116,8 @@ class ReviewRecord:
     error: str = ""
     rules_version: str = ""
     model: str = ""
+    #: 确定性文风体检结果（`LintReport.as_dict()`）；空字典 = 未体检/已关闭
+    lint: Dict[str, Any] = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
 
     @property
@@ -139,6 +141,7 @@ class ReviewRecord:
             "error": self.error,
             "rules_version": self.rules_version,
             "model": self.model,
+            "lint": dict(self.lint),
             "created_at": self.created_at,
         }
 
@@ -159,6 +162,7 @@ class ReviewRecord:
             error=str(data.get("error", "") or ""),
             rules_version=str(data.get("rules_version", "") or ""),
             model=str(data.get("model", "") or ""),
+            lint=dict(data.get("lint") or {}) if isinstance(data.get("lint"), dict) else {},
             created_at=str(data.get("created_at", "") or ""),
         )
 
@@ -194,7 +198,7 @@ def _as_list(value: Any) -> List[str]:
     return []
 
 
-def normalize_review(raw: Any, chapter: int, model: str = "") -> ReviewRecord:
+def normalize_review(raw: Any, chapter: int, model: str = "", lint: Optional[Dict[str, Any]] = None) -> ReviewRecord:
     """把 AI 返回的原始结果归一化成 `ReviewRecord`。
 
     🔴 核心约定：**拿不到合法 `overall_score` ⇒ `overall=None` + `error` 说明原因**。
@@ -204,12 +208,14 @@ def normalize_review(raw: Any, chapter: int, model: str = "") -> ReviewRecord:
     这也与项目里修过的同类错误一致：`upload_novel` 曾在失败时返回 `True`，
     界面提示"同步成功"，用户以为数据上云了。
     """
+    lint_payload = dict(lint) if isinstance(lint, dict) else {}
     if not isinstance(raw, dict):
         return ReviewRecord(
             chapter=chapter,
             error=f"评审返回结构异常（{type(raw).__name__}），需人工确认",
             rules_version=rules_version(),
             model=model,
+            lint=lint_payload,
         )
 
     overall = _as_score(raw.get("overall_score"))
@@ -230,6 +236,7 @@ def normalize_review(raw: Any, chapter: int, model: str = "") -> ReviewRecord:
         rules_version=rules_version(),
         # 强制转 str：调用方可能传 Mock / None，让 JSON 落盘炸在这里不值得
         model=str(model or ""),
+        lint=lint_payload,
     )
 
 

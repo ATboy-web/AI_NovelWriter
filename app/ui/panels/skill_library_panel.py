@@ -138,6 +138,26 @@ def skill_detail_lines(info: dict) -> list[tuple[str, str]]:
     if file_stats:
         rendered = [f"{_ROLE_LABELS.get(role, role)} {count}" for role, count in file_stats.items()]
         lines.append(("包含文件", " · ".join(rendered)))
+
+    index = info.get("index") or []
+    if index:
+        categories: list[str] = []
+        for entry in index:
+            category = str(entry.get("category", "") or "未分类")
+            if category not in categories:
+                categories.append(category)
+        paths = [str(entry.get("path", "")) for entry in index[:6]]
+        more = f" 等 {len(index)} 条" if len(index) > 6 else ""
+        lines.append(
+            (
+                "按需读取",
+                f"{'、'.join(categories)}：{'、'.join(paths)}{more}（先读索引里列出的文件，不必整包加载）",
+            )
+        )
+    warnings = info.get("warnings") or []
+    if warnings:
+        suffix = f" 等 {len(warnings)} 条" if len(warnings) > 3 else ""
+        lines.append(("解析告警", "；".join(str(w) for w in warnings[:3]) + suffix))
     return lines
 
 
@@ -157,6 +177,8 @@ def match_report(matches: list[MatchResult], names: dict[str, str], text_len: in
         reason = "、".join(item.reasons) if item.reasons else "无明确命中词"
         lines.append(f"{index}. {name}    相关度 {item.score:.0%}")
         lines.append(f"   命中：{reason}")
+        if item.suggested_files:
+            lines.append(f"   建议先读：{'、'.join(item.suggested_files)}")
     lines.append("")
     lines.append("相关度只用于排序建议，不会自动启用技能 —— 请自行确认后再「一键应用」。")
     return "\n".join(lines)

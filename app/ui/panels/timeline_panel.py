@@ -34,6 +34,8 @@ from loguru import logger
 
 from app.application.timeline_events import append_extracted_events, known_characters
 from app.async_runner import safe_after
+from app.domain.lineage import describe_fork
+from app.domain.timeline import SORT_MODE_LABELS, SORT_MODES, SORT_STORY, normalize_sort_mode
 from app.events import TOPIC_CHAPTER_SAVED, TOPIC_TIMELINE_CHANGED
 from app.timeline_store import TimelineStore, extraction_prompt, parse_extraction_result
 from app.ui_style import UIStyle
@@ -129,12 +131,15 @@ def branch_rows(tree: list[dict], branch_dirs: list[dict] | None = None) -> list
         origin = int(node.get("origin_chapter", 0) or 0)
         size = int(node.get("chapter_count", 0) or 0)
         status = str(node.get("status") or "") or "—"
+        origin_text = f"第{origin}章分叉" if origin else "分叉点未知"
+        # 分叉类型 / 原因（W7）：旧分支没有这两个字段 ⇒ 文案与改动前逐字一致
+        fork_text = describe_fork(node.get("fork_kind") or "", node.get("fork_trigger") or "")
         out.append(
             (
                 f"br{node.get('dir')}",
                 (
                     f"↳ 分支 {node.get('title') or ''}",
-                    f"第{origin}章分叉" if origin else "分叉点未知",
+                    f"{fork_text} · {origin_text}" if fork_text else origin_text,
                     status + ("" if node.get("openable", True) else "（无法打开）"),
                     f"{size} 章" if size else "—",
                 ),
@@ -216,6 +221,17 @@ class TimelinePanel(BasePanel):
         self._extract_btn.pack(side=tk.LEFT)
         self._sync_btn = ui_kit.button(bar["left"], "同步到世界线", self._on_sync, kind="secondary")
         self._sync_btn.pack(side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0))
+        # 排序：安放序（按章号，默认）/ 讲述序（按 narrative_order）—— 只影响视图排序，不改存储
+        self._sort_var = tk.StringVar(value=SORT_MODE_LABELS[SORT_STORY])
+        self._sort_box = ttk.Combobox(
+            bar["left"],
+            textvariable=self._sort_var,
+            state="readonly",
+            width=7,
+            values=[SORT_MODE_LABELS[mode] for mode in SORT_MODES],
+        )
+        self._sort_box.pack(side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0))
+        self._sort_box.bind("<<ComboboxSelected>>", lambda _e: self.reload())
         search = ui_kit.search_entry(
             bar["right"],
             self._search_var,
@@ -310,11 +326,17 @@ class TimelinePanel(BasePanel):
             self._timeline_store = store
         return store
 
+    def _sort_mode(self) -> str:
+        """当前排序方式：`story`（安放序）/ `narrative`（讲述序）；未构建时回默认。"""
+        var = self.__dict__.get("_sort_var")
+        return normalize_sort_mode(var.get() if var is not None else SORT_STORY)
+
     def reload(self) -> None:
         """重新填充四个视图与摘要行。数据为空时给出**可执行的提示**而不是一片空白。
 
         **一次取数、四视图渲染**：只向 store 要一份 `snapshot()`，
         不再"每个视图各问一次" —— 后者实测会把同一批分页文件重复读 4 遍。
+        排序方式（安放序 / 讲述序）透传给 `snapshot(by=...)`，只影响视图顺序。
         """
         if not getattr(self, "current_novel_dir", None):
             self._set_stats("尚未打开小说：请先新建或打开一部作品。")
@@ -327,7 +349,7 @@ class TimelinePanel(BasePanel):
             return
 
         try:
-            snapshot = self._store().snapshot()
+            snapshot = self._store().snapshot(by=self._sort_mode())
         except Exception as e:  # noqa: BLE001 - 面板刷新失败不该让整个 UI 崩
             logger.error(f"[timeline_panel] 刷新失败: {type(e).__name__}: {e}")
             self._set_stats(f"刷新失败：{type(e).__name__}: {e}")

@@ -57,7 +57,12 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from app.extension_registry import ExtensionRegistry, JsonStateFile, sanitize_extension_name
+from app.extension_registry import (
+    ExtensionRegistry,
+    JsonStateFile,
+    normalize_requires,
+    sanitize_extension_name,
+)
 
 __all__ = [
     "TRANSPORTS",
@@ -347,6 +352,17 @@ class MCPServerSpec:
     env: dict = field(default_factory=dict)
     enabled: bool = False
     description: str = ""
+    # W9 能力元数据（老配置缺这些键时按默认值补齐，读回不报错）
+    capability: str = ""
+    default_enabled: bool = False
+    requires: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # 未声明（或只写了空白）时退回 `mcp:<name>`；另外两个字段按语义归一。
+        declared = str(self.capability or "").strip()
+        self.capability = declared or f"mcp:{self.name}"
+        self.default_enabled = bool(self.default_enabled)
+        self.requires = normalize_requires(self.requires)
 
     def as_dict(self) -> dict:
         return {
@@ -359,6 +375,9 @@ class MCPServerSpec:
             "env": dict(self.env),
             "enabled": self.enabled,
             "description": self.description,
+            "capability": self.capability,
+            "default_enabled": self.default_enabled,
+            "requires": list(self.requires),
         }
 
     @classmethod
@@ -386,6 +405,9 @@ class MCPServerSpec:
             env=dict(env) if isinstance(env, dict) else {},
             enabled=bool(raw.get("enabled", False)),
             description=str(raw.get("description", "") or ""),
+            capability=str(raw.get("capability", "") or ""),
+            default_enabled=bool(raw.get("default_enabled", False)),
+            requires=normalize_requires(raw.get("requires")),
         )
 
     def is_usable(self) -> tuple[bool, str]:
@@ -821,6 +843,10 @@ class MCPManager:
     def enabled_servers(self) -> list[MCPServerSpec]:
         return self._registry.enabled()
 
+    def enabled_capabilities(self) -> list[str]:
+        """已启用服务器声明的能力名（去重保序）—— Agent 工具表按它过滤。"""
+        return self._registry.enabled_capabilities()
+
     def add_server(self, spec: MCPServerSpec) -> MCPResult:
         """新增 / 覆盖一个服务器配置。"""
         if spec is None or not spec.name:
@@ -955,6 +981,15 @@ def get_mcp_manager() -> Optional[MCPManager]:
         except Exception as e:  # noqa: BLE001 - 见 docstring
             logger.warning(f"[MCP] 管理器初始化失败：{e}")
             return None
+    return _manager
+
+
+def loaded_mcp_manager() -> Optional[MCPManager]:
+    """**已经创建**的管理器；不会触发懒建（没有就返回 `None`）。
+
+    与 `plugin_system.loaded_plugin_manager` 同口径：只读路径（Agent 工具表按
+    能力过滤）不能因为"看一眼能力清单"就去读用户目录里的 `mcp_servers.json`。
+    """
     return _manager
 
 

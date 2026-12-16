@@ -80,6 +80,12 @@ class CollaborationDeps:
     log_lock: Any = None
     quality_threshold: int = 75
     max_rounds: int = 3
+    #: 审校模式：`free`（默认）= 只看模型分；`industrial` = 模型分与综合分都要过
+    review_mode: str = "free"
+    #: 综合分（0–1）阈值；仅 `free` 之外的模式且非 `None` 时生效
+    fitness_threshold: float | None = None
+    #: 是否允许确定性文风体检的 critical 级结论阻断通过（默认关）
+    prose_lint_block: bool = False
 
 
 def emit_chapter_timing(chapter_num: int, timer: PhaseTimer, review: Any, content: str, threshold: int) -> None:
@@ -125,6 +131,10 @@ class GenerateWithCollaboration:
         #: 本轮真实评分（评审失败为 `None`）。Agent 读走后写入自身状态，
         #: 供 `finalize_chapter` 当学习信号 —— 此前这个分数算完就被丢掉了。
         self.last_quality: int | None = None
+        #: 工业模式下的综合分（`None` = 本次未计算）
+        self.last_fitness: float | None = None
+        #: 本轮是否以"待人工确认"收尾（评审失败或轮次用尽仍未达标）
+        self.needs_human_review: bool = False
 
     def execute(
         self, chapter_num: int, chapter_title: str, chapter_outline: str, word_count: int = 3000, prev_context: str = ""
@@ -186,6 +196,7 @@ class GenerateWithCollaboration:
         # Phase 4-5: Reviewer → Editor 迭代修订
         prev_feedback = ""
         review: Dict = {}  # P-04：显式初始化，供结尾记录评分（循环至少跑一轮）
+        approved = False
         for round_num in range(1, self.deps.max_rounds + 1):
             self.deps.log(f"[Reviewer] 审校第{chapter_num}章（第{round_num}轮）...")
             self.deps.record_conversation("Reviewer", "review", f"第{round_num}轮审校")
@@ -238,16 +249,40 @@ class GenerateWithCollaboration:
                 "Editor", "judge", f"评分{review.get('overall_score', 0)}，阈值{self.deps.quality_threshold}"
             )
 
+            # 确定性文风体检（评审记录里的 `lint`）：critical 级在开启阻断时不允许通过。
+            # 默认关闭阻断 ⇒ 体检只是写入审校输入与记录的参考信息，不影响判定。
+            lint_payload = review.get("lint") if isinstance(review.get("lint"), dict) else {}
+            critical_findings = lint_payload.get("blocking") if isinstance(lint_payload, dict) else None
+            if not isinstance(critical_findings, list):
+                critical_findings = []
+            blocked_by_lint = bool(critical_findings) and bool(self.deps.prose_lint_block)
+            fitness_value = self._fitness(review, content, word_count)
+            self.last_fitness = fitness_value
+
             score = review.get("overall_score")
             if score is None:
                 # 评审没给出可用分数 ≠ 合格。不自动通过，也不无脑修订 —— 交给人工。
                 self.deps.log("[Editor] ⚠️ 本章评审未完成，无法裁定质量，跳过自动判定（请人工确认）")
                 self.deps.record_conversation("Editor", "manual", "评审未完成，需人工确认")
+                self.needs_human_review = True
                 break
 
-            if score >= self.deps.quality_threshold:
+            if blocked_by_lint:
+                hints = [
+                    f"[文风体检] {item.get('message', '')}" for item in critical_findings if isinstance(item, dict)
+                ]
+                existing_issues = review.get("issues")
+                if not isinstance(existing_issues, list):
+                    existing_issues = []
+                    review["issues"] = existing_issues
+                existing_issues.extend(hints)
+                self.deps.log(f"[Editor] ⛔ 文风体检阻断通过（{len(critical_findings)} 条 critical）")
+                self.deps.record_conversation("Editor", "block", f"文风体检阻断：{len(critical_findings)} 条")
+
+            if self._passed_review(score, fitness_value, blocked_by_lint):
                 self.deps.log("[Editor] ✅ 通过！质量达标。")
                 self.deps.record_conversation("Editor", "approve", "质量达标，通过")
+                approved = True
                 break
 
             suggestions = review.get("suggestions", [])
@@ -276,6 +311,12 @@ class GenerateWithCollaboration:
             )
             timer.phase(PHASE_REVISE, _t)
 
+        if not approved:
+            # 轮次用尽仍未通过：不伪装成"已定稿"，明确标记待人工确认。
+            # 这里只记标记与日志，不额外写对话记录（对话流是面板展示用的既有契约）。
+            self.needs_human_review = True
+            self.deps.log(f"[Editor] ⚠️ 已用满 {self.deps.max_rounds} 轮修订仍未通过自动判定，标记为「待人工确认」")
+
         self.deps.log(f"[编排器] 第{chapter_num}章5Agent协作完成 ({len(content)}字)")
 
         # 📊 段级耗时归因落盘。放在这里而不是 `finally` 里：
@@ -291,3 +332,40 @@ class GenerateWithCollaboration:
         # 记在实例上让"有评分时用评分、没有时按未知处理"成为统一行为。
         self.last_quality = review.get("overall_score") if isinstance(review, dict) else None
         return content
+
+    def _passed_review(self, score: Any, fitness_value: float | None, blocked_by_lint: bool) -> bool:
+        """裁定本轮是否通过。
+
+        - `blocked_by_lint`：文风体检 critical 阻断 ⇒ 不通过（仅开启阻断时）；
+        - 模型分低于阈值 ⇒ 不通过（原有判据）；
+        - 工业模式（`review_mode` 非 `free` 且设了 `fitness_threshold`）⇒ 还要求
+          综合分达标；自由模式不看综合分，保持原来的判定行为。
+        """
+        if blocked_by_lint:
+            return False
+        if score is None or score < self.deps.quality_threshold:
+            return False
+        threshold = self.deps.fitness_threshold
+        if self.deps.review_mode != "free" and threshold is not None and fitness_value is not None:
+            return fitness_value >= float(threshold)
+        return True
+
+    def _fitness(self, review: Dict, content: str, word_count: int) -> float | None:
+        """工业模式下的综合分；自由模式 / 未设阈值直接返回 `None`（不计算）。"""
+        if self.deps.review_mode == "free" or self.deps.fitness_threshold is None:
+            return None
+        try:
+            from app.domain.quality import fitness
+
+            scores = review.get("dimensions")
+            if not isinstance(scores, dict) or not scores:
+                scores = {"overall": review.get("overall_score")}
+            return fitness(
+                review_scores=scores,
+                lint_report=review.get("lint") if isinstance(review.get("lint"), dict) else None,
+                word_count=len(content or ""),
+                target_words=word_count,
+            )
+        except Exception as exc:  # noqa: BLE001 - 综合分只是辅助判据，算不出来就退回只看模型分
+            self.deps.log(f"[Editor] 综合分计算失败（忽略）：{exc}")
+            return None

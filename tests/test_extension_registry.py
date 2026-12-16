@@ -334,3 +334,105 @@ class TestManagersUseSharedRegistry:
             assert "sanitize_extension_name(" in code, f"{rel} 没走共享名字校验"
             assert "json.dump(" not in code, f"{rel} 又自己写状态文件了"
         assert "os.replace(" not in _scan.code_only("app/mcp_system.py"), "原子写统一交给 storage"
+
+
+# ============================================================ 能力元数据（W9）
+
+
+class _CapItem:
+    """带能力元数据的扩展条目（`capability` / `default_enabled` / `requires`）。"""
+
+    def __init__(
+        self,
+        name,
+        enabled: bool = False,
+        *,
+        capability="",
+        default_enabled=False,
+        requires=(),
+    ):
+        self.name = name
+        self.enabled = enabled
+        self.capability = capability
+        self.default_enabled = default_enabled
+        self.requires = requires
+
+
+class TestNormalizeRequires:
+    def test_splits_string_on_common_separators(self):
+        """字符串形状按中英文逗号 / 分号 / 空白切分，去重保序。"""
+        assert er.normalize_requires("a, b；c\nb，d;e\ta") == ("a", "b", "c", "d", "e")
+
+    def test_accepts_any_sequence_and_dedupes_in_order(self):
+        assert er.normalize_requires(["b", "a", "b"]) == ("b", "a")
+        assert er.normalize_requires(("x", "x", "y")) == ("x", "y")
+        assert er.normalize_requires({"only"}) == ("only",)
+        assert er.normalize_requires(frozenset({"one"})) == ("one",)
+
+    def test_blank_items_and_non_strings_are_handled(self):
+        assert er.normalize_requires("") == ()
+        assert er.normalize_requires("   ") == ()
+        assert er.normalize_requires(["", "  ", "x", 42]) == ("x", "42"), "空项丢弃，非字符串按 str 处理"
+
+    @pytest.mark.parametrize("bad", [None, 42, {"a": 1}, object()])
+    def test_other_shapes_become_empty_tuple(self, bad):
+        assert er.normalize_requires(bad) == ()
+
+
+class TestEntryMetadata:
+    def test_explicit_capability_wins_and_is_stripped(self):
+        assert er.entry_capability(_CapItem("甲", capability="  plugin:x  ")) == "plugin:x"
+
+    def test_missing_or_blank_capability_falls_back_to_name(self):
+        assert er.entry_capability(_CapItem("甲")) == "甲"
+        assert er.entry_capability(_CapItem("甲", capability="   ")) == "甲"
+        assert er.entry_capability(_Item("乙")) == "乙", "老条目（无 capability 属性）零迁移"
+
+    def test_non_string_capability_or_name_degrades_to_empty(self):
+        assert er.entry_capability(_CapItem("甲", capability=object())) == "甲"
+        assert er.entry_capability(_CapItem(123, capability="")) == "", "非字符串名字不能原样返回 int"
+
+    def test_default_enabled_only_accepts_real_bools(self):
+        assert er.entry_default_enabled(_CapItem("甲", default_enabled=True)) is True
+        assert er.entry_default_enabled(_CapItem("甲", default_enabled=False)) is False
+        assert er.entry_default_enabled(_CapItem("甲", default_enabled="yes")) is False, "真值字符串不算声明"
+        assert er.entry_default_enabled(_Item("甲")) is False
+
+    def test_requires_goes_through_the_normalizer(self):
+        assert er.entry_requires(_CapItem("甲", requires=("mcp:a",))) == ("mcp:a",)
+        assert er.entry_requires(_CapItem("甲", requires="mcp:a, mcp:b")) == ("mcp:a", "mcp:b")
+        assert er.entry_requires(_Item("甲")) == ()
+
+
+class TestRegistryCapabilities:
+    def test_enabled_capabilities_skips_disabled_and_dedupes(self):
+        registry = er.ExtensionRegistry()
+        registry.register(_CapItem("甲", enabled=True, capability="plugin:甲"))
+        registry.register(_CapItem("乙", enabled=False, capability="plugin:乙"))
+        registry.register(_CapItem("丙", enabled=True, capability="plugin:甲"))
+        registry.register(_CapItem("", enabled=True, capability=""))
+        assert registry.enabled_capabilities() == ["plugin:甲"]
+
+    def test_enabled_capabilities_falls_back_to_name_for_legacy_items(self):
+        registry = er.ExtensionRegistry()
+        registry.register(_Item("甲", enabled=True))
+        registry.register(_Item("乙", enabled=False))
+        assert registry.enabled_capabilities() == ["甲"]
+
+    def test_capability_rows_report_metadata(self):
+        registry = er.ExtensionRegistry()
+        registry.register(
+            _CapItem("甲", enabled=True, capability="plugin:甲", default_enabled=True, requires=("mcp:a",))
+        )
+        registry.register(_Item("乙", enabled=False))
+
+        assert registry.capability_rows() == [
+            {
+                "name": "甲",
+                "capability": "plugin:甲",
+                "enabled": True,
+                "default_enabled": True,
+                "requires": ["mcp:a"],
+            },
+            {"name": "乙", "capability": "乙", "enabled": False, "default_enabled": False, "requires": []},
+        ]

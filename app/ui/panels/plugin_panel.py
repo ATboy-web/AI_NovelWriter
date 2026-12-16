@@ -93,6 +93,11 @@ def plugin_detail_lines(info: dict) -> list[tuple[str, str]]:
     caps = info.get("capabilities") or []
     cap_text = "、".join(PLUGIN_TYPE_LABELS.get(str(c), str(c)) for c in caps) or "无"
     lines.append(("提供能力", cap_text))
+    # W9：能力名（工具表按它过滤）+ 依赖；老条目没有这两个键时整行不显示。
+    if info.get("capability"):
+        requires = info.get("requires") or []
+        suffix = f"（依赖：{'、'.join(str(r) for r in requires)}）" if requires else ""
+        lines.append(("能力名", f"{info['capability']}{suffix}"))
     lines.append(("状态", "已启用" if info.get("enabled") else "未启用"))
     lines.append(("风险", f"{_RISK_LABEL.get(str(info.get('risk_level')), '未知')} —— {info.get('risk_summary', '')}"))
     if info.get("load_error"):

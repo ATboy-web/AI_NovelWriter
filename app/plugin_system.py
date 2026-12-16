@@ -58,7 +58,13 @@ from urllib.parse import urlparse
 
 from loguru import logger
 
-from app.extension_registry import ExtensionRegistry, JsonStateFile, sanitize_extension_name
+from app.extension_registry import (
+    ExtensionRegistry,
+    JsonStateFile,
+    entry_capability,
+    normalize_requires,
+    sanitize_extension_name,
+)
 
 __all__ = [
     "PLUGIN_TYPES",
@@ -354,6 +360,12 @@ class Plugin:
         # 🔴 默认**不启用**：装完必须显式启用（旧实现默认 True 是危险默认值）。
         # 启用状态由 PluginManager 从状态文件回填。
         self.enabled = enabled
+        # W9 能力元数据：`plugin.json` 可声明 capability / default_enabled / requires；
+        # 未声明（或只写了空白）时 capability 退回 `plugin:<name>`，默认启用仍为 False。
+        declared = str(self.config.get("capability", "") or "").strip()
+        self.capability = declared or f"plugin:{self.name}"
+        self.default_enabled = bool(self.config.get("default_enabled", False))
+        self.requires = normalize_requires(self.config.get("requires"))
         self.module: Any = None
         self.load_error = ""
         self.audit = audit_plugin(self.plugin_dir / self.entry)
@@ -438,6 +450,10 @@ class Plugin:
             "capabilities": self.capabilities(),
             "risk_level": self.audit.risk_level,
             "risk_summary": self.audit.summary(),
+            # W9：能力元数据（面板详情展示 / 排查"为什么这个插件的工具没进工具表"）
+            "capability": self.capability,
+            "default_enabled": self.default_enabled,
+            "requires": list(self.requires),
         }
 
     def capabilities(self) -> list[str]:
@@ -528,6 +544,18 @@ class PluginManager:
 
     def list_plugins(self) -> list[dict[str, Any]]:
         return [p.info() for p in self._registry.all()]
+
+    def enabled_capabilities(self) -> list[str]:
+        """已启用**且加载成功**的插件声明的能力名（去重保序）。
+
+        Agent 的工具表按它过滤：插件停用 / 加载失败 ⇒ 它声明的能力不进表。
+        """
+        caps: list[str] = []
+        for plugin in self.enabled_plugins():
+            capability = entry_capability(plugin)
+            if capability and capability not in caps:
+                caps.append(capability)
+        return caps
 
     # ---- 启停
 
@@ -824,6 +852,16 @@ def get_plugin_manager() -> Optional[PluginManager]:
         except Exception as exc:  # noqa: BLE001 - 插件不可用不该阻断启动
             logger.error(f"[插件] 初始化失败，插件功能本次不可用：{type(exc).__name__}: {exc}")
             return None
+    return _manager
+
+
+def loaded_plugin_manager() -> Optional[PluginManager]:
+    """**已经创建**的管理器；不会触发懒建（没有就返回 `None`）。
+
+    只读路径（如 Agent 的工具表按能力过滤）用它而不是 `get_plugin_manager()`：
+    后者会顺手 `mkdir` 出 `~/.ai_novel_writer/plugins` 并读开发机上的真实配置 ——
+    "列一下工具表就在用户目录建目录"不是我们想要的行为，测试里更是污染源。
+    """
     return _manager
 
 

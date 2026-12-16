@@ -74,6 +74,8 @@ __all__ = [
     "MAX_ENTRY_BYTES",
     "RULE_LEVELS",
     "SECTION_KINDS",
+    "SKILL_INDEX_NAMES",
+    "IndexEntry",
     "MatchResult",
     "Skill",
     "SkillFile",
@@ -91,9 +93,11 @@ __all__ = [
     "find_skill_root",
     "get_skill_library",
     "parse_frontmatter",
+    "parse_index_markdown",
     "parse_skill",
     "reset_skill_library",
     "sanitize_skill_key",
+    "suggest_read_files",
 ]
 
 
@@ -116,6 +120,44 @@ MAX_SKILL_FILES = 500
 
 #: 入口文件候选名（大小写敏感的文件系统上都要能找到）。
 _ENTRY_NAMES = ENTRY_NAMES  # 顺序定义在 domain.skill，三处调用共用同一份
+
+#: 技能根里**可选**的索引文件候选名（有就解析成「分类 → 文件清单」，没有不影响解析）。
+SKILL_INDEX_NAMES: tuple[str, ...] = ("INDEX.md", "index.md")
+
+#: 裸路径里认得的文件扩展名（不带 `/` 的单个名字只有命中这些扩展名才算文件）。
+_INDEX_FILE_EXTS = (
+    ".md",
+    ".markdown",
+    ".txt",
+    ".py",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".csv",
+    ".tsv",
+    ".sh",
+    ".ps1",
+    ".js",
+    ".html",
+    ".css",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".pdf",
+)
+
+_INDEX_HEADING_RE = re.compile(r"^(?P<level>#{1,6})\s+(?P<title>.+?)\s*#*\s*$")
+_INDEX_LINK_RE = re.compile(r"\[(?P<title>[^\]]*)\]\((?P<target>[^)\s]+)(?:\s+[^)]*)?\)")
+_INDEX_BACKTICK_RE = re.compile(r"`(?P<token>[^`\n]+)`")
+_BARE_EXT_PATTERN = "|".join(sorted((ext.lstrip(".") for ext in _INDEX_FILE_EXTS), key=len, reverse=True))
+_INDEX_BARE_RE = re.compile(
+    r"(?<![\w./-])(?P<path>(?:[\w.\u4e00-\u9fff-]+/)+[\w.\u4e00-\u9fff-]+|"
+    rf"[\w\u4e00-\u9fff-]+\.(?:{_BARE_EXT_PATTERN}))(?![\w/])",
+    re.I,
+)
 
 #: 需要跳过的目录（不属于技能内容，且体量可能极大）。
 _SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules", ".idea", ".vscode"}
@@ -214,15 +256,48 @@ class SkillResult:
 
 
 @dataclass(frozen=True)
+class IndexEntry:
+    """技能根 `INDEX.md` 里的一条文件索引（分类 → 文件）。
+
+    只是**声明**：记下作者标出的路径与分类，不读文件正文、不校验存在性
+    （存在性由 `scripts/check_skills.py` 与解析期告警负责）。
+    """
+
+    category: str
+    path: str
+    title: str = ""
+    note: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "category": self.category,
+            "path": self.path,
+            "title": self.title,
+            "note": self.note,
+        }
+
+
+@dataclass(frozen=True)
 class MatchResult:
-    """技能与一段文本的匹配结果（`score` 0–1，`reasons` 给出**为什么**）。"""
+    """技能与一段文本的匹配结果（`score` 0–1，`reasons` 给出**为什么**）。
+
+    `suggested_files` 是「按需读取建议」：命中后建议优先打开的文件路径
+    （来自技能根的 `INDEX.md`）。它只给路径、不预读正文 ——
+    整包加载会把无关规则一起塞进上下文，先读索引再取需要的几份更省也更准。
+    """
 
     key: str
     score: float
     reasons: tuple[str, ...] = ()
+    suggested_files: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
-        return {"key": self.key, "score": round(self.score, 3), "reasons": list(self.reasons)}
+        return {
+            "key": self.key,
+            "score": round(self.score, 3),
+            "reasons": list(self.reasons),
+            "suggested_files": list(self.suggested_files),
+        }
 
 
 @dataclass
@@ -242,6 +317,7 @@ class Skill:
     scenarios: list[str] = field(default_factory=list)
     triggers: list[str] = field(default_factory=list)
     files: list[SkillFile] = field(default_factory=list)
+    index: list[IndexEntry] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     enabled: bool = False
     mode: str = "copy"  # copy = 已复制进技能库；ref = 仅登记外部目录
@@ -389,6 +465,7 @@ class Skill:
             "rules": [r.as_dict() for r in self.rules],
             "params": [p.as_dict() for p in self.params],
             "files": [f.as_dict() for f in self.files],
+            "index": [entry.as_dict() for entry in self.index],
             "warnings": list(self.warnings),
             "level_stats": self.level_stats(),
             "file_stats": self.file_stats(),
@@ -529,6 +606,127 @@ def extract_params(text: str) -> list[SkillParam]:
             continue
         params[flag] = SkillParam(flag=flag, source="docs")
     return list(params.values())
+
+
+# ====================================================================== INDEX 解析
+
+
+def _is_external_target(value: str) -> bool:
+    """外部链接 / 页内锚点 —— 不是技能包内的文件引用。"""
+    text = (value or "").strip().lower()
+    if not text:
+        return True
+    return text.startswith(("http://", "https://", "mailto:", "ftp://", "data:", "#", "//"))
+
+
+def _normalize_index_path(value: str) -> str:
+    """`./references/a.md` → `references/a.md`；反斜杠统一成 `/`。"""
+    text = (value or "").strip().strip("<>").replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text.strip()
+
+
+def _looks_like_index_path(token: str) -> bool:
+    """反引号里的内容像不像一个相对路径（`--flag`、`python x.py` 都不算）。"""
+    text = (token or "").strip()
+    if not text or any(ch.isspace() for ch in text):
+        return False
+    if _is_external_target(text) or text.startswith(("/", "\\")):
+        return False
+    if "/" in text or "\\" in text:
+        return True
+    lower = text.lower()
+    return any(lower.endswith(ext) for ext in _INDEX_FILE_EXTS)
+
+
+def _strip_index_note(text: str) -> str:
+    """去掉路径标记后剩下的说明文字（清掉列表符号与分隔符）。"""
+    cleaned = re.sub(r"\s+", " ", text or "").strip()
+    cleaned = re.sub(r"^[-—–*·|>:：\s]+", "", cleaned)
+    return re.sub(r"[-—–*·|>:：\s]+$", "", cleaned)
+
+
+def _index_entry_from_line(line: str) -> Optional[tuple[str, str, str]]:
+    """从一行里抽 `(path, title, note)`；抽不到返回 `None`。"""
+    link = _INDEX_LINK_RE.search(line)
+    if link:
+        target = link.group("target").strip()
+        if _is_external_target(target):
+            return None
+        path = _normalize_index_path(target.split("#", 1)[0])
+        if not path:
+            return None
+        note = _strip_index_note(line[: link.start()] + " " + line[link.end() :])
+        return path, link.group("title").strip(), note
+    for tick in _INDEX_BACKTICK_RE.finditer(line):
+        token = tick.group("token").strip()
+        if _looks_like_index_path(token):
+            note = _strip_index_note(line[: tick.start()] + " " + line[tick.end() :])
+            return _normalize_index_path(token), "", note
+    bare = _INDEX_BARE_RE.search(line)
+    if bare:
+        note = _strip_index_note(line[: bare.start()] + " " + line[bare.end() :])
+        return _normalize_index_path(bare.group("path")), "", note
+    return None
+
+
+def parse_index_markdown(text: str) -> list[IndexEntry]:
+    """把技能根的 `INDEX.md` 解析成「分类 → 文件」条目列表。
+
+    只认三种写法（按优先级）：
+    1. Markdown 链接 `[标题](references/rule.md)`；
+    2. 反引号路径 `` `references/rule.md` ``；
+    3. 裸路径 `references/rule.md`。
+
+    外部链接（http/https/mailto）与页内锚点不作为文件条目；同一路径只收一次。
+    首个一级标题（`# …`）视为文档标题、不当作分类，之后的 `## …` 才是分类名。
+    解析结果只声明「有哪些文件」，**不读取任何文件正文**。
+    """
+    entries: list[IndexEntry] = []
+    if not text:
+        return entries
+    seen: set[str] = set()
+    category = ""
+    title_used = False
+    in_fence = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not line:
+            continue
+        heading = _INDEX_HEADING_RE.match(line)
+        if heading:
+            if heading.group("level") == "#" and not title_used and not entries and not category:
+                title_used = True
+                continue
+            title_used = True
+            category = heading.group("title").strip()
+            continue
+        found = _index_entry_from_line(line)
+        if found is None:
+            continue
+        path, title, note = found
+        dedupe_key = path.lower()
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        entries.append(IndexEntry(category=category, path=path, title=title, note=note))
+    return entries
+
+
+def _missing_index_files(root: Path, entries: Iterable[IndexEntry]) -> list[str]:
+    """`INDEX.md` 里声明了、但技能根下不存在的文件（保序去重）。"""
+    missing: list[str] = []
+    for entry in entries:
+        path = entry.path
+        if not path or path in missing:
+            continue
+        if path.startswith("/") or ".." in path.split("/") or not (root / path).is_file():
+            missing.append(path)
+    return missing
 
 
 def find_skill_root(path: Path) -> Optional[Path]:
@@ -706,6 +904,23 @@ def parse_skill(root: Path, warnings: Optional[list[str]] = None) -> Skill:
 
     result.files = _scan_files(root, collected)
 
+    # 可选的 INDEX.md：解析成「分类 → 文件清单」，声明了却不存在的文件记一条告警
+    index_name = first_entry_name(SKILL_INDEX_NAMES, lambda n: (root / n).is_file())
+    if index_name:
+        try:
+            index_text = (root / index_name).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            collected.append(f"读取 {index_name} 失败：{exc}")
+        else:
+            result.index = parse_index_markdown(index_text)
+            if index_text.strip() and not result.index:
+                collected.append(f"{index_name} 未解析出任何文件条目（需为 Markdown 链接、反引号路径或裸路径）")
+            missing = _missing_index_files(root, result.index)
+            if missing:
+                shown = "、".join(missing[:3])
+                more = f" 等 {len(missing)} 个" if len(missing) > 3 else ""
+                collected.append(f"{index_name} 引用的文件不存在：{shown}{more}")
+
     if not rules:
         collected.append("未解析出任何规则（正文可能没有 Markdown 标题）")
     if not result.description:
@@ -741,8 +956,34 @@ def _match_terms(skill: Skill) -> list[tuple[str, float]]:
     return list(best.items())
 
 
+def suggest_read_files(skill: Skill, hits: Iterable[str] = (), limit: int = 4) -> tuple[str, ...]:
+    """按需读取建议：从 `INDEX.md` 声明里挑出该优先打开的文件（只给路径，不读正文）。
+
+    排序规则：
+    1. 命中词（`hits`）与条目的分类 / 标题 / 说明 / 路径做包含匹配，命中多的优先；
+    2. 同分按作者在 `INDEX.md` 里的原始顺序（稳定，不随机）；
+    3. 技能没有 `INDEX.md` 或 `limit <= 0` 时返回空元组 —— 旧行为不变。
+    """
+    if not skill.index or limit <= 0:
+        return ()
+    terms = [str(term).strip().lower() for term in hits if str(term).strip()]
+    ranked: list[tuple[int, int, str]] = []
+    for order, entry in enumerate(skill.index):
+        haystack = " ".join((entry.category, entry.title, entry.note, entry.path)).lower()
+        score = sum(1 for term in terms if term in haystack)
+        ranked.append((-score, order, entry.path))
+    ranked.sort()
+    picked: list[str] = []
+    for _neg, _order, path in ranked:
+        if path not in picked:
+            picked.append(path)
+        if len(picked) >= limit:
+            break
+    return tuple(picked)
+
+
 def match_skill(skill: Skill, text: str) -> MatchResult:
-    """计算技能与一段文本的相关度（0–1），并给出命中理由。
+    """计算技能与一段文本的相关度（0–1），并给出命中理由与按需读取建议。
 
     刻意做成**可解释的加权命中率**而不是黑盒模型：
     面板要显示"为什么推荐它"，用户才敢点"一键应用"。
@@ -760,7 +1001,12 @@ def match_skill(skill: Skill, text: str) -> MatchResult:
     # 归一化后再开方：命中少数几个强触发词就应给高分，
     # 线性归一会被"规则标题很多"的技能稀释。
     normalized = min(1.0, (score / total) ** 0.5)
-    return MatchResult(key=skill.key, score=normalized, reasons=tuple(hits[:8]))
+    return MatchResult(
+        key=skill.key,
+        score=normalized,
+        reasons=tuple(hits[:8]),
+        suggested_files=suggest_read_files(skill, hits),
+    )
 
 
 # ====================================================================== 管理器

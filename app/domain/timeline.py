@@ -18,7 +18,7 @@
 from __future__ import annotations
 
 import json
-from typing import Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 __all__ = [
     "CONFIDENCE_HIGH",
@@ -26,10 +26,105 @@ __all__ = [
     "EXTRACTION_SCHEMA_HINT",
     "SOURCE_AUTO",
     "SOURCE_MANUAL",
+    "SORT_STORY",
+    "SORT_NARRATIVE",
+    "SORT_MODES",
+    "SORT_MODE_LABELS",
+    "normalize_sort_mode",
+    "normalize_narrative_order",
+    "event_chapter_of",
+    "narrative_order_of",
+    "sort_events",
     "char_list_unique",
     "extraction_prompt",
     "parse_extraction_result",
 ]
+
+#: 排序方式：`story` = **安放序**（事件放在第几章就排在第几章，按 `chapter`）；
+#: `narrative` = **讲述序**（按事件自带的 `narrative_order`，缺省回退章序）。
+#: 两者只影响**视图排序**，不改任何存储字段。
+SORT_STORY = "story"
+SORT_NARRATIVE = "narrative"
+SORT_MODES: tuple[str, ...] = (SORT_STORY, SORT_NARRATIVE)
+
+#: 面板下拉框用的中文标签（键与 `SORT_MODES` 一一对应）
+SORT_MODE_LABELS: dict[str, str] = {SORT_STORY: "安放序", SORT_NARRATIVE: "讲述序"}
+
+#: 外部传入排序方式时额外认的别名（英文标识 / 中文标签都收）
+_NARRATIVE_ALIASES = frozenset({"narrative", "narr", "narrative_order", "讲述序", "讲述"})
+
+
+def normalize_sort_mode(value: Any) -> str:
+    """把排序方式归一到 `SORT_STORY` / `SORT_NARRATIVE`。
+
+    认不出的一律按 `SORT_STORY`（= 历史行为：按章号），旧调用方不受影响。
+    """
+    if isinstance(value, str) and value.strip().lower() in _NARRATIVE_ALIASES:
+        return SORT_NARRATIVE
+    return SORT_STORY
+
+
+def normalize_narrative_order(value: Any) -> int | None:
+    """把讲述序归一成 ≥ 1 的整数；**表示不了"未指定"的值一律回 `None`**。
+
+    - `12` / `"12"` / `12.0` → `12`
+    - `bool` / `None` / `0` / 负数 / `"12.5"` / 乱码 → `None`（= 按章序，不写成第 0 章）
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and value > 0 else None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            number = int(text)
+        except ValueError:
+            return None
+        return number if number > 0 else None
+    return None
+
+
+def _event_field(event: Any, name: str, default: Any = None) -> Any:
+    """事件可能是 `TimelineEvent` 对象，也可能是字典（对外 JSON 视图）—— 两种都读。"""
+    if isinstance(event, Mapping):
+        return event.get(name, default)
+    return getattr(event, name, default)
+
+
+def event_chapter_of(event: Any) -> int:
+    """事件所在章号（安放序的排序键）；缺失 / 非法 → 0（排最前，不抛错）。"""
+    value = _event_field(event, "chapter")
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def narrative_order_of(event: Any) -> int:
+    """事件的讲述序：`narrative_order` 有效就用它，否则**回退章序**（= 默认双序一致）。"""
+    explicit = normalize_narrative_order(_event_field(event, "narrative_order"))
+    if explicit is not None:
+        return explicit
+    return event_chapter_of(event)
+
+
+def sort_events(events: Iterable[Any], by: Any = SORT_STORY) -> list:
+    """按**安放序**或**讲述序**排序事件 —— 纯视图排序，返回新列表、不动原数据。
+
+    稳定排序：键相同的元素保持传入顺序（同章事件里 `timestamp / event` 的次序不被搅乱）。
+    元素可以是 `TimelineEvent` 也可以是字典，本函数只读字段。
+    """
+    items = list(events)
+    if normalize_sort_mode(by) == SORT_NARRATIVE:
+        return sorted(items, key=lambda event: (narrative_order_of(event), event_chapter_of(event)))
+    return sorted(items, key=event_chapter_of)
+
 
 #: 事件来源标记：`auto` = 从正文/流程自动记录，`manual` = 作者手工添加
 SOURCE_AUTO = "auto"

@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime
 from enum import Enum
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from .agent_orchestrator import AgentOrchestrator
 from .ai_client import AIClient
@@ -47,6 +47,10 @@ from .application.phase_timer import (  # noqa: E402,F401
     PhaseTimer,
     _PhaseTimer,
 )
+from .application.prose_check import lint_block_enabled
+from .application.review_policy import review_fitness_threshold, review_max_rounds, review_mode
+from .application.tool_governance import ToolCallGovernor
+from .application.tool_policy import DEFAULT_MAX_TOOL_ROUNDS, capability_allowed, max_tool_rounds
 from .application.writing_stages import (  # noqa: F401
     AnalyzePlot,
     BuildWorldScene,
@@ -197,13 +201,25 @@ class Tool:
     """标准化工具定义"""
 
     def __init__(
-        self, name: str, description: str, func: Callable, input_schema: Dict = None, category: str = "general"
+        self,
+        name: str,
+        description: str,
+        func: Callable,
+        input_schema: Dict = None,
+        category: str = "general",
+        capability: str = "",
     ):
         self.name = name
         self.description = description
         self.func = func
         self.input_schema = input_schema or {}
         self.category = category
+        # W9：能力名。空串 = 内置核心工具（不受能力开关影响）；
+        # 非空时只有「该能力已启用」才会出现在过滤后的工具表里、也才调得动。
+        # 约定 `<kind>` 或 `<kind>:<name>`（如 `mcp`、`mcp:filesystem`、`plugin:去油文风`）；
+        # 声明 `<kind>`（分组）表示「该 kind 下任一能力启用即可用」——
+        # 判据唯一实现在 `application.tool_policy.capability_allowed`。
+        self.capability = str(capability or "").strip()
 
     def execute(self, **kwargs) -> Dict:
         try:
@@ -223,19 +239,33 @@ class ToolRegistry:
         self._tools[tool.name] = tool
         return self
 
-    def list_tools(self, agent_type: str = None) -> List[Dict]:
+    def get(self, tool_name: str) -> Optional[Tool]:
+        """按名字取工具定义（找不到返回 `None`）—— 工具治理要看它的 `capability` / `func`。"""
+        return self._tools.get(tool_name)
+
+    def list_tools(self, agent_type: str = None, enabled_capabilities: Optional[Iterable[str]] = None) -> List[Dict]:
+        """列出工具元数据。
+
+        `enabled_capabilities=None`（默认）**不做能力过滤** —— 保持旧行为，
+        也是「对外全量暴露」（MCP 服务端 `tools/list`）的口径；
+        传入能力名集合时，声明了 capability 而该能力未启用的工具会被剔除。
+        """
         tools = []
         for name, tool in self._tools.items():
             if agent_type and tool.category != agent_type and tool.category != "general":
                 continue
-            tools.append(
-                {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "category": tool.category,
-                    "input_schema": tool.input_schema,
-                }
-            )
+            if enabled_capabilities is not None and not capability_allowed(tool.capability, enabled_capabilities):
+                continue
+            entry = {
+                "name": tool.name,
+                "description": tool.description,
+                "category": tool.category,
+                "input_schema": tool.input_schema,
+            }
+            # 只对声明了能力的工具多写一个键：老工具的输出形状保持不变。
+            if tool.capability:
+                entry["capability"] = tool.capability
+            tools.append(entry)
         return tools
 
     def call(self, tool_name: str, **kwargs) -> Dict:
@@ -283,6 +313,12 @@ class NovelAgent:
         # `generate_chapter_v3` 写、`finalize_chapter` 读，作为自我学习的真信号。
         self.last_chapter_quality: int | None = None
 
+        # W6：最近一次协作生成的综合分（fitness）与「待人工确认」标记。
+        # 工业模式下 fitness 未过阈值 / 评审失败 / 轮次用尽都会置位后者；
+        # UI 与定稿流程据此提示用户复核，而不是假装已经通过。
+        self.last_chapter_fitness: float | None = None
+        self.needs_human_review: bool = False
+
         # 线程锁保护共享列表
         self._log_lock = threading.Lock()
 
@@ -303,6 +339,11 @@ class NovelAgent:
         # 工具注册中心（参考MCP协议）
         self.tools = ToolRegistry()
         self._register_tools()
+
+        # W9：工具治理 —— 轮次预算（`max_tool_rounds`，默认 30、封顶 200）。
+        # 治理器实例按需补建（见 `_tool_guard`）：既有测试用 `NovelAgent.__new__`
+        # 造替身、跳过 `__init__`，不能让它们因为没有这个字段就崩。
+        self.max_tool_rounds: int = max_tool_rounds(self.config)
 
         self.log("[智能体] Hello-Agents架构 v3.0: 5Agent+工具系统+动态上下文+标准协议")
 
@@ -423,6 +464,7 @@ class NovelAgent:
                 lambda: self.list_mcp_tools(),
                 input_schema={"type": "object", "properties": {}},
                 category="general",
+                capability="mcp",
             )
         )
         self.tools.register(
@@ -440,8 +482,75 @@ class NovelAgent:
                     "required": ["server", "tool"],
                 },
                 category="general",
+                capability="mcp",
             )
         )
+
+    # ===== 工具治理（W9）=====
+
+    def _tool_guard(self) -> ToolCallGovernor:
+        """取本实例的治理器；没有就补建（`NovelAgent.__new__` 出来的替身跳过 `__init__`）。"""
+        governor = getattr(self, "_tool_governor", None)
+        if governor is None:
+            governor = ToolCallGovernor(log=self.log, diag=lambda: _diag_logger())
+            self._tool_governor = governor
+        return governor
+
+    def call_tool(self, tool_name: str, **kwargs) -> dict:
+        """受治理的工具调用入口（协作编排走这里，见 `_collaboration_deps`）。
+
+        与 `self.tools.call` 的三点区别（都实现在 `application.ToolCallGovernor`）：
+
+        1. **轮次预算**：超过 `max_tool_rounds` 直接拒绝并记一条诊断（只记一次）；
+        2. **能力放行**：工具声明的能力未启用则拒绝（与工具表同一条判据，
+           避免"表里藏起来、按名字却调得动"）；
+        3. **返回值校验**：不能按 JSON 传输的结果会带错误重试一次，仍失败则
+           回报 `success=False`，**不把坏值当结果**。
+        """
+        return self._tool_guard().call(
+            self.tools,
+            tool_name,
+            kwargs,
+            limit=getattr(self, "max_tool_rounds", DEFAULT_MAX_TOOL_ROUNDS),
+            capabilities=self.enabled_capabilities(),
+        )
+
+    def available_tools(self, agent_type: str = None) -> list[dict]:
+        """按当前已启用能力过滤后的工具表 —— 声明了未启用能力的工具不出现。"""
+        return self.tools.list_tools(agent_type, enabled_capabilities=self.enabled_capabilities())
+
+    def enabled_capabilities(self) -> list[str]:
+        """当前已启用的扩展能力名（插件 + MCP，去重保序）。"""
+        caps: list[str] = []
+        for collect in (self._plugin_capabilities, self._mcp_capabilities):
+            for cap in collect():
+                if cap and cap not in caps:
+                    caps.append(cap)
+        return caps
+
+    @staticmethod
+    def _plugin_capabilities() -> list[str]:
+        """已存在插件管理器声明的能力（**不触发懒建**，理由见 `loaded_plugin_manager`）。"""
+        try:
+            from .plugin_system import loaded_plugin_manager
+
+            manager = loaded_plugin_manager()
+            return list(manager.enabled_capabilities()) if manager is not None else []
+        except Exception as e:  # noqa: BLE001 - 能力来源坏掉不该阻断工具表
+            logger.debug(f"[工具治理] 读取插件能力失败: {e}")
+            return []
+
+    @staticmethod
+    def _mcp_capabilities() -> list[str]:
+        """已存在 MCP 管理器声明的能力（同样不触发懒建）。"""
+        try:
+            from .mcp_system import loaded_mcp_manager
+
+            manager = loaded_mcp_manager()
+            return list(manager.enabled_capabilities()) if manager is not None else []
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug(f"[工具治理] 读取 MCP 能力失败: {e}")
+            return []
 
     # ===== MCP（v3.2）=====
 
@@ -554,7 +663,8 @@ class NovelAgent:
         上下文窗口取 `config.context_window`（默认 32000）；配置缺失时按 30000 算
         （保守值：窗口里还要装提示词与输出预算）。
         """
-        window = self.config.get("context_window", 32000) if self.config else 30000
+        config = getattr(self, "config", None)
+        window = config.get("context_window", 32000) if config else 30000
         return BuildContext(self.memory, log=self.log, context_window=window).execute(
             chapter_num, extra_context, max_chars, writing_phase
         )
@@ -640,10 +750,15 @@ class NovelAgent:
 
         这里只负责把**当前实例的协作者**打包进去、并收回本轮评分
         （`last_chapter_quality` 供 `finalize_chapter` 当学习信号）。
+        W6：同时收回综合分与「待人工确认」标记，供 UI/定稿侧感知门禁结果。
+        W9：新的一章 = 新的工具轮次预算，先把治理器的计数归零。
         """
+        self._tool_guard().reset()
         runner = GenerateWithCollaboration(self._collaboration_deps())
         content = runner.execute(chapter_num, chapter_title, chapter_outline, word_count, prev_context)
         self.last_chapter_quality = runner.last_quality
+        self.last_chapter_fitness = runner.last_fitness
+        self.needs_human_review = runner.needs_human_review
         return content
 
     def _emit_chapter_timing(self, chapter_num: int, timer: "PhaseTimer", review: Any, content: str) -> None:
@@ -655,7 +770,15 @@ class NovelAgent:
 
         ❗ **每次调用时现取**（与 `_stage_deps` 同理）：测试会替换
         `agent.ai` / `agent.memory` / 各阶段方法，缓存会让替换静默失效。
+
+        W6：`review_mode` / `review_fitness_threshold` / `review_max_rounds` /
+        `prose_lint_block` 全部从配置现读（`config=None` 时走类默认值，测试改
+        `agent.MAX_REVISION_ROUNDS` 仍然生效）。
         """
+        # `__new__` 构造的测试实例没有 config 属性（正常构造必设），按"未配置"处理
+        config = getattr(self, "config", None)
+        configured_rounds = review_max_rounds(config)
+        max_rounds = configured_rounds if configured_rounds is not None else self.MAX_REVISION_ROUNDS
         return CollaborationDeps(
             log=self.log,
             record_conversation=self._record_conversation,
@@ -667,12 +790,16 @@ class NovelAgent:
             writer_revise=self._writer_revise,
             reviewer_evaluate=self._reviewer_evaluate,
             call_anti_slop_check=self._call_anti_slop_check,
-            call_tool=self.tools.call,
+            # W9：协作编排的工具调用走受治理入口（轮次预算 + 能力放行 + JSON 校验重试）
+            call_tool=self.call_tool,
             emit_timing=self._emit_chapter_timing,
             revision_memory=self._revision_memory,
             log_lock=self._log_lock,
             quality_threshold=self.QUALITY_THRESHOLD,
-            max_rounds=self.MAX_REVISION_ROUNDS,
+            max_rounds=max_rounds,
+            review_mode=review_mode(config),
+            fitness_threshold=review_fitness_threshold(config),
+            prose_lint_block=lint_block_enabled(config),
         )
 
     def _stage_deps(self) -> StageDeps:
@@ -680,10 +807,12 @@ class NovelAgent:
 
         ❗ **每次调用时现取**，不在 `__init__` 里缓存：测试会替换 `agent.ai` /
         `agent.memory` / `agent._build_context`，缓存会让那些替换静默失效。
+        W3：`config` 一并交给阶段用例 —— 文风体检的开关/题材阈值在审校阶段读它。
         """
+        config = getattr(self, "config", None)
         model_name = ""
-        if self.config is not None:
-            raw = getattr(self.config, "model", "")
+        if config is not None:
+            raw = getattr(config, "model", "")
             model_name = raw if isinstance(raw, str) else ""
         return StageDeps(
             ai=self.ai,
@@ -693,6 +822,7 @@ class NovelAgent:
             writing_style=self._get_writing_style_prompt,
             long_chapter=self._generate_long_chapter,
             model_name=model_name,
+            config=config,
         )
 
     def _plot_designer_analyze(self, chapter_num: int, title: str, outline: str) -> Dict:

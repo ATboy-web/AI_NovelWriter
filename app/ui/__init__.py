@@ -10,7 +10,7 @@
 ## 现在有什么
 
 - `app.ui.panels`：面板框架（`base` / `registry` / `legacy` / `host` / `layout` / `ui_kit`）
-  与 20 个面板（12 个 v2 Mixin + 8 个 v3 原生面板）。
+  与 21 个面板（12 个 v2 Mixin + 9 个 v3 原生面板）。
 
 旧路径 `app.panels` 留了一层兼容转发（见 `app/panels/__init__.py`），
 指向同一批模块对象 —— 仍在用旧 import 的地方不必当天改完。

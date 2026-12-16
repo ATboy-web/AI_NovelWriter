@@ -5,11 +5,52 @@
 这些判断与"用哪个模型""存到哪"无关，是**文本本身的性质**：
 一句结尾到底算不算断在半句，是可以在纸面上判定的。
 放进 domain 之后，它可以在任何上下文里被穷举测试（不需要 Agent、不需要网络）。
+
+## 两块内容
+
+1. **终稿形态守卫**（`looks_truncated` / `looks_like_planning`）：判断一段模型输出
+   到底是不是小说正文、有没有断在半句；
+2. **确定性文风体检**（`prose_metrics` / `prose_lint`）：不调模型的"体检表" ——
+   字数、对话占比、句长分布、段落密度、AI 腔副词与过渡词密度、比喻密度。
+   它给审校阶段一份**可复现**的输入：同一段文字永远得到同一份报告
+   （模型评审有随机性，工具检测没有）。
+
+## 阈值口径
+
+阈值集中在 `DEFAULT_THRESHOLDS`（中文）/ `DEFAULT_THRESHOLDS_EN`（英文），
+调用方可以传部分覆盖（`prose_lint(text, {"sentence_max": 30})`）。
+**刻意分语言**：英文以"词"计句长、对话占比阈值也低得多，拿中文阈值套英文
+会把每句都判成超长句。
+
+首版只有 `critical` 级会阻断生成（全知视角出戏词 `omniscient_narration`）；
+其余（对话偏少、长句偏多、段落过密、副词/过渡词/比喻过密）都是 `warning`，
+只作为审校输入与提示 —— 文风偏好因题材而异，硬拦会误伤。
 """
 
 from __future__ import annotations
 
-__all__ = ["PLANNING_STRONG", "PLANNING_WEAK", "looks_like_planning", "looks_truncated"]
+import re
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+__all__ = [
+    "AI_ADVERBS_ZH",
+    "DEFAULT_THRESHOLDS",
+    "DEFAULT_THRESHOLDS_EN",
+    "LintIssue",
+    "LintReport",
+    "METAPHOR_MARKERS_ZH",
+    "OMNISCIENT_TERMS_ZH",
+    "PLANNING_STRONG",
+    "PLANNING_WEAK",
+    "TRANSITION_BLACKLIST_ZH",
+    "detect_language",
+    "looks_like_planning",
+    "looks_truncated",
+    "prose_lint",
+    "prose_metrics",
+    "thresholds_for",
+]
 
 
 def looks_truncated(text: str) -> bool:
@@ -88,3 +129,496 @@ def looks_like_planning(text: str) -> bool:
         1 for line in body.splitlines() if line.strip().startswith("（") and line.strip().endswith("）")
     )
     return bracket_lines >= 3
+
+
+# ====================================================================== 确定性文风体检
+
+#: 中文 AI 腔副词（高频出现通常意味着"模型味的描写"）
+AI_ADVERBS_ZH: Tuple[str, ...] = (
+    "仿佛",
+    "似乎",
+    "不禁",
+    "不由得",
+    "竟然",
+    "居然",
+    "缓缓",
+    "微微",
+    "淡淡",
+    "显然",
+    "其实",
+    "几乎",
+)
+
+#: 全知视角出戏词（作者旁白/对读者说话）—— 首版唯一会**阻断**（critical）的规则
+OMNISCIENT_TERMS_ZH: Tuple[str, ...] = (
+    "读者可能会想",
+    "读者不禁",
+    "不得不说",
+    "众所周知",
+    "显而易见",
+    "毫无疑问",
+    "值得一提的是",
+    "不可否认",
+    "可以想象",
+)
+
+#: 句首滥用过渡词（只统计出现在句首的；句中自然使用不算）
+TRANSITION_BLACKLIST_ZH: Tuple[str, ...] = (
+    "然而",
+    "不过",
+    "尽管如此",
+    "与此同时",
+    "总而言之",
+    "综上所述",
+    "换句话说",
+    "因此",
+)
+
+#: 比喻标记（中文）
+METAPHOR_MARKERS_ZH: Tuple[str, ...] = ("仿佛", "似乎", "犹如", "宛如", "好似", "如同", "像是", "似的")
+
+#: 中文默认阈值
+DEFAULT_THRESHOLDS: Dict[str, Any] = {
+    #: 对话占比下限（引号内非空白字符 / 全文非空白字符）
+    "dialog_ratio_min": 0.40,
+    #: 单句字数上限（中文按字计）—— 超过即"超长句"
+    "sentence_max": 25,
+    #: 超长句占比上限
+    "long_sentence_ratio_max": 0.20,
+    #: 单段句子数上限（一段塞超过这么多句 = 墙段）
+    "para_max": 3,
+    #: AI 腔副词密度上限（每千字）
+    "ai_adverb_max_per_1000": 8.0,
+    #: 句首过渡词密度上限（每千字）
+    "transition_max_per_1000": 6.0,
+    #: 比喻密度上限（每千字）
+    "metaphor_max_per_1000": 12.0,
+    #: 文本短于此长度时不做"对话占比"这类比例判断（几百字的片段比例没有意义）
+    "min_chars_for_style": 300,
+    "ai_adverbs": AI_ADVERBS_ZH,
+    "omniscient_terms": OMNISCIENT_TERMS_ZH,
+    "transition_blacklist": TRANSITION_BLACKLIST_ZH,
+    "metaphor_markers": METAPHOR_MARKERS_ZH,
+}
+
+#: 英文默认阈值：句长按**词**计、对话占比阈值更低（英文小说对白占比天然低于中文网文）
+DEFAULT_THRESHOLDS_EN: Dict[str, Any] = {
+    "dialog_ratio_min": 0.25,
+    "sentence_max": 30,
+    "long_sentence_ratio_max": 0.20,
+    "para_max": 4,
+    "ai_adverb_max_per_1000": 8.0,
+    "transition_max_per_1000": 6.0,
+    "metaphor_max_per_1000": 15.0,
+    "min_chars_for_style": 600,
+    "ai_adverbs": ("however", "moreover", "furthermore", "actually", "basically", "clearly", "simply", "indeed"),
+    "omniscient_terms": ("the reader may", "as you know", "it is worth noting", "needless to say"),
+    "transition_blacklist": ("however", "moreover", "furthermore", "in addition", "therefore", "overall"),
+    "metaphor_markers": ("like", "as if", "as though", "seemed like"),
+}
+
+
+def thresholds_for(language: str) -> Dict[str, Any]:
+    """按语言取一份阈值的**副本**（调用方可以放心改）。"""
+    base = DEFAULT_THRESHOLDS_EN if str(language or "").lower().startswith("en") else DEFAULT_THRESHOLDS
+    return dict(base)
+
+
+@dataclass(frozen=True)
+class LintIssue:
+    """一条文风体检结论。`value` 是触发该条的实测值（便于面板显示"12.5 低 vs 阈值 0.40"）。"""
+
+    code: str
+    severity: str
+    message: str
+    evidence: str = ""
+    suggestion: str = ""
+    value: Optional[float] = None
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "code": self.code,
+            "severity": self.severity,
+            "message": self.message,
+            "evidence": self.evidence,
+            "suggestion": self.suggestion,
+            "value": self.value,
+        }
+
+
+@dataclass
+class LintReport:
+    """一次体检的结果：指标 + 结论列表。"""
+
+    language: str = "zh"
+    metrics: Dict[str, Any] = field(default_factory=dict)
+    issues: List[LintIssue] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """没有任何结论（包括 warning）才算"干净"。"""
+        return not self.issues
+
+    @property
+    def blocking(self) -> List[LintIssue]:
+        """阻断级结论（只有 `critical`）。"""
+        return [issue for issue in self.issues if issue.severity == "critical"]
+
+    @property
+    def has_critical(self) -> bool:
+        return any(issue.severity == "critical" for issue in self.issues)
+
+    def warnings(self) -> List[LintIssue]:
+        return [issue for issue in self.issues if issue.severity == "warning"]
+
+    def codes(self) -> List[str]:
+        return [issue.code for issue in self.issues]
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "language": self.language,
+            "metrics": dict(self.metrics),
+            "blocking": [issue.as_dict() for issue in self.blocking],
+            "blocking_codes": [issue.code for issue in self.blocking],
+            "issues": [issue.as_dict() for issue in self.issues],
+        }
+
+    def format_text(self) -> str:
+        """渲染成人读文本（审校输入/面板用）。"""
+        metrics = self.metrics
+        lines = [
+            "文风体检",
+            (
+                f"字数 {metrics.get('chars', 0)} / 对话占比 {metrics.get('dialog_ratio', 0):.0%}"
+                f" / 平均句长 {metrics.get('avg_sentence_len', 0)} / 最长句 {metrics.get('max_sentence_len', 0)}"
+            ),
+        ]
+        for issue in self.issues:
+            mark = "🔴" if issue.severity == "critical" else "🟡"
+            lines.append(f"{mark} [{issue.code}] {issue.message}")
+            if issue.suggestion:
+                lines.append(f"    建议：{issue.suggestion}")
+        if not self.issues:
+            lines.append("✅ 未发现明显文风问题")
+        return "\n".join(lines)
+
+
+#: 中文引号配对：开 → 闭
+_QUOTE_PAIRS: Dict[str, str] = {"“": "”", "「": "」", "『": "』", "‘": "’"}
+
+#: 句末标点（中英共用）
+_SENTENCE_ENDS = set("。！？!?…\n")
+
+
+def _cjk_ratio(text: str) -> float:
+    """文本里汉字占非空白字符的比例（用于语言判定）。"""
+    compact = re.sub(r"\s+", "", text or "")
+    if not compact:
+        return 0.0
+    cjk = sum(1 for ch in compact if "\u4e00" <= ch <= "\u9fff")
+    return cjk / len(compact)
+
+
+def detect_language(text: str) -> str:
+    """粗判语言：汉字占比 ≥ 15% 记 `zh`，否则 `en`。空文本按 `zh`（默认阈值）。"""
+    body = text or ""
+    if not body.strip():
+        return "zh"
+    return "zh" if _cjk_ratio(body) >= 0.15 else "en"
+
+
+def _split_sentences(text: str, language: str) -> List[str]:
+    """切句：中文按句末标点与换行；英文按 `.!?` 后跟空白或换行。"""
+    body = text or ""
+    if language == "en":
+        parts = re.split(r"(?<=[.!?])\s+|\n+", body)
+        return [part.strip() for part in parts if part.strip()]
+    found: List[str] = []
+    buffer: List[str] = []
+    for char in body:
+        if char in "\r\n":
+            if buffer:
+                found.append("".join(buffer).strip())
+                buffer = []
+            continue
+        buffer.append(char)
+        if char in _SENTENCE_ENDS:
+            sentence = "".join(buffer).strip()
+            if sentence:
+                found.append(sentence)
+            buffer = []
+    if buffer:
+        found.append("".join(buffer).strip())
+    return [s for s in found if s]
+
+
+def _sentence_length(sentence: str, language: str) -> int:
+    """句长：中文按非空白字符数；英文按词数。"""
+    if language == "en":
+        return len(sentence.split())
+    return len(re.sub(r"\s+", "", sentence))
+
+
+def _dialog_chars(text: str) -> int:
+    """引号内的非空白字符数（不处理嵌套引号 —— 小说正文里几乎不出现）。"""
+    total = 0
+    closer = ""
+    for char in text or "":
+        if closer:
+            if char == closer:
+                closer = ""
+            elif not char.isspace():
+                total += 1
+            continue
+        if char in _QUOTE_PAIRS:
+            closer = _QUOTE_PAIRS[char]
+        elif char == '"':
+            closer = '"'
+    return total
+
+
+def _count_terms(text: str, terms: Sequence[str]) -> Dict[str, int]:
+    """逐词计数（只保留命中过的）。空词条跳过。"""
+    hits: Dict[str, int] = {}
+    for term in terms or ():
+        if not term:
+            continue
+        count = text.count(term)
+        if count:
+            hits[term] = count
+    return hits
+
+
+def _density(count: int, chars: int) -> float:
+    """每千字密度（保留两位小数）。"""
+    if chars <= 0:
+        return 0.0
+    return round(count * 1000.0 / chars, 2)
+
+
+def _first_snippet(text: str, needle: str, width: int = 30) -> str:
+    """取命中词所在的一小段原文作为证据。找不到返回空串。
+
+    先按原样找；英文场景下命中词被转成小写后再找时，退回不区分大小写定位。
+    """
+    index = text.find(needle)
+    if index < 0 and needle:
+        index = text.lower().find(str(needle).lower())
+    if index < 0:
+        return ""
+    start = max(0, index - width // 3)
+    return text[start : start + width].strip()
+
+
+def _analyze(
+    body: str, language: str, config: Mapping[str, Any]
+) -> Tuple[Dict[str, Any], List[str], List[int], List[int]]:
+    """一次扫描算出全部指标与中间结果（`prose_metrics` 与 `prose_lint` 共用）。"""
+    chars = len(re.sub(r"\s+", "", body))
+    paragraphs = [line.strip() for line in body.splitlines() if line.strip()]
+    sentences = _split_sentences(body, language)
+    lengths = [_sentence_length(sentence, language) for sentence in sentences]
+    para_sentence_counts = [len(_split_sentences(para, language)) for para in paragraphs]
+    dialog_chars = _dialog_chars(body)
+    # 英文词表是小写，正文里句首的 However / The reader may 首字母大写 ⇒ 英文不区分大小写匹配；
+    # 中文没有大小写，原样匹配（也避免逐字复制正文带来的额外开销）。
+    fold = language == "en"
+
+    def _terms(key: str) -> Sequence[str]:
+        raw = config.get(key) or ()
+        return [str(term).lower() for term in raw if term] if fold else raw
+
+    haystack = body.lower() if fold else body
+    adverb_hits = _count_terms(haystack, _terms("ai_adverbs"))
+    transition_terms = _terms("transition_blacklist")
+    transition_hits = 0
+    for sentence in sentences:
+        head = sentence.lower() if fold else sentence
+        if any(head.startswith(term) for term in transition_terms):
+            transition_hits += 1
+    metaphor_hits = _count_terms(haystack, _terms("metaphor_markers"))
+
+    metrics: Dict[str, Any] = {
+        "language": language,
+        "chars": chars,
+        "paragraph_count": len(paragraphs),
+        "sentence_count": len(sentences),
+        "avg_sentence_len": round(sum(lengths) / len(lengths), 1) if lengths else 0.0,
+        "max_sentence_len": max(lengths) if lengths else 0,
+        "max_para_sentences": max(para_sentence_counts) if para_sentence_counts else 0,
+        "dialog_ratio": round(dialog_chars / chars, 3) if chars else 0.0,
+        "ai_adverb_density": _density(sum(adverb_hits.values()), chars),
+        "transition_density": _density(transition_hits, chars),
+        "metaphor_density": _density(sum(metaphor_hits.values()), chars),
+    }
+    return metrics, sentences, lengths, para_sentence_counts
+
+
+def prose_metrics(text: str, language: Optional[str] = None) -> Dict[str, Any]:
+    """确定性文风指标（不调模型）。
+
+    返回键：`language / chars / paragraph_count / sentence_count / avg_sentence_len /
+    max_sentence_len / max_para_sentences / dialog_ratio / ai_adverb_density /
+    transition_density / metaphor_density`。
+    """
+    body = text or ""
+    lang = language or detect_language(body)
+    metrics, _sentences, _lengths, _paras = _analyze(body, lang, thresholds_for(lang))
+    return metrics
+
+
+def prose_lint(
+    text: str,
+    thresholds: Optional[Mapping[str, Any]] = None,
+    *,
+    language: Optional[str] = None,
+) -> LintReport:
+    """对一段正文做确定性文风体检。
+
+    `thresholds` 只需给出要覆盖的键（其余取语言默认）。
+    空文本返回空报告（不报"对话占比过低"这种对空串无意义的问题）。
+    """
+    body = text or ""
+    lang = language or detect_language(body)
+    config = thresholds_for(lang)
+    if thresholds:
+        config.update(dict(thresholds))
+    metrics, sentences, lengths, para_sentence_counts = _analyze(body, lang, config)
+    chars = metrics["chars"]
+    issues: List[LintIssue] = []
+    if chars <= 0:
+        return LintReport(language=lang, metrics=metrics, issues=issues)
+
+    # 1) 全知视角出戏词 —— 唯一 critical：作者旁白直接打破沉浸，且可直接删改
+    fold = lang == "en"
+    haystack = body.lower() if fold else body
+    omni_terms = config.get("omniscient_terms") or ()
+    omni_hits = [
+        (str(term).lower() if fold else term)
+        for term in omni_terms
+        if term and (str(term).lower() if fold else term) in haystack
+    ]
+    if omni_hits:
+        issues.append(
+            LintIssue(
+                code="omniscient_narration",
+                severity="critical",
+                message=f"出现全知视角出戏词：{'、'.join(omni_hits[:5])}",
+                evidence=_first_snippet(body, omni_hits[0]),
+                suggestion="删去作者旁白，或改写为角色视角内的感知与推测",
+                value=float(len(omni_hits)),
+            )
+        )
+
+    # 2) 对话占比（只在足够长的文本上判）
+    min_chars = int(config.get("min_chars_for_style", 300) or 0)
+    dialog_ratio = float(metrics["dialog_ratio"])
+    if chars >= min_chars and dialog_ratio < float(config["dialog_ratio_min"]):
+        issues.append(
+            LintIssue(
+                code="dialog_ratio_low",
+                severity="warning",
+                message=f"对话占比 {dialog_ratio:.0%} 低于下限 {float(config['dialog_ratio_min']):.0%}",
+                suggestion="增加人物对白、缩短纯说明段落；若本章本就是独处/战斗，可忽略",
+                value=dialog_ratio,
+            )
+        )
+
+    # 3) 超长句
+    sentence_max = int(config.get("sentence_max", 25))
+    over = [(sentence, length) for sentence, length in zip(sentences, lengths) if length > sentence_max]
+    if sentences:
+        ratio = len(over) / len(sentences)
+        if ratio > float(config.get("long_sentence_ratio_max", 0.20)):
+            longest = max(over, key=lambda pair: pair[1])[0] if over else ""
+            issues.append(
+                LintIssue(
+                    code="long_sentences",
+                    severity="warning",
+                    message=(
+                        f"{len(over)}/{len(sentences)} 句超过 {sentence_max} 字（占比 {ratio:.0%}，"
+                        f"上限 {float(config.get('long_sentence_ratio_max', 0.20)):.0%}）"
+                    ),
+                    evidence=longest[:40],
+                    suggestion="把长句拆成短句，或在中间加动作/停顿",
+                    value=round(ratio, 3),
+                )
+            )
+
+    # 4) 段落过密
+    para_max = int(config.get("para_max", 3))
+    dense = [count for count in para_sentence_counts if count > para_max]
+    if dense:
+        issues.append(
+            LintIssue(
+                code="paragraph_too_dense",
+                severity="warning",
+                message=f"{len(dense)} 个段落塞了超过 {para_max} 句（最多一段 {max(dense)} 句）",
+                suggestion="在段内动作/视角切换处断行，一段只推进一个节拍",
+                value=float(max(dense)),
+            )
+        )
+
+    # 5) AI 腔副词密度
+    adverb_terms = (
+        [str(term).lower() for term in (config.get("ai_adverbs") or ()) if term]
+        if fold
+        else (config.get("ai_adverbs") or ())
+    )
+    adverb_hits = _count_terms(haystack, adverb_terms)
+    adverb_density = float(metrics["ai_adverb_density"])
+    if adverb_density > float(config.get("ai_adverb_max_per_1000", 8.0)):
+        top = sorted(adverb_hits.items(), key=lambda pair: (-pair[1], pair[0]))[:5]
+        issues.append(
+            LintIssue(
+                code="ai_adverb_density_high",
+                severity="warning",
+                message=(
+                    f"AI 腔副词密度 {adverb_density} / 千字（上限 {float(config.get('ai_adverb_max_per_1000', 8.0))}）"
+                ),
+                evidence="、".join(f"{term}×{count}" for term, count in top),
+                suggestion="删掉不承担信息的副词，改用具体动作或细节",
+                value=adverb_density,
+            )
+        )
+
+    # 6) 句首过渡词密度
+    transition_density = float(metrics["transition_density"])
+    if transition_density > float(config.get("transition_max_per_1000", 6.0)):
+        issues.append(
+            LintIssue(
+                code="transition_overuse",
+                severity="warning",
+                message=(
+                    f"句首过渡词密度 {transition_density} / 千字（上限 {float(config.get('transition_max_per_1000', 6.0))}）"
+                ),
+                suggestion="删去句首的『然而/不过/因此』，让句子靠语义衔接",
+                value=transition_density,
+            )
+        )
+
+    # 7) 比喻密度
+    metaphor_terms = (
+        [str(term).lower() for term in (config.get("metaphor_markers") or ()) if term]
+        if fold
+        else (config.get("metaphor_markers") or ())
+    )
+    metaphor_hits = _count_terms(haystack, metaphor_terms)
+    metaphor_density = float(metrics["metaphor_density"])
+    if metaphor_density > float(config.get("metaphor_max_per_1000", 12.0)):
+        top = sorted(metaphor_hits.items(), key=lambda pair: (-pair[1], pair[0]))[:5]
+        issues.append(
+            LintIssue(
+                code="metaphor_overuse",
+                severity="warning",
+                message=(
+                    f"比喻密度 {metaphor_density} / 千字（上限 {float(config.get('metaphor_max_per_1000', 12.0))}）"
+                ),
+                evidence="、".join(f"{term}×{count}" for term, count in top),
+                suggestion="保留最新鲜的一两处比喻，其余改成直接描写",
+                value=metaphor_density,
+            )
+        )
+
+    return LintReport(language=lang, metrics=metrics, issues=issues)

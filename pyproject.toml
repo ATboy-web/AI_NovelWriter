@@ -143,6 +143,7 @@ omit = [
     # base.py 已于 2026-11-23 纳入：33 条契约测试钉住代理语义
     # （tests/test_panel_base_contract.py，无显示依赖）。
     "app/ui/panels/skill_library_panel.py",
+    "app/ui/panels/import_panel.py",
     "app/ui/panels/plugin_panel.py",
     "app/ui/panels/mcp_panel.py",
     "app/ui/panels/lineage_panel.py",

@@ -153,7 +153,12 @@ class TestReviewFailureDoesNotDropChapter:
         agent._log_lock = threading.Lock()
         agent._conversation_log = []
         agent._revision_memory = []
-        agent.tools = type("T", (), {"call": staticmethod(lambda *a, **k: None)})()
+        # 工具治理器要求注册中心实现 `.get(name)`（取能力/函数）与 `.call(name, **kw)`
+        agent.tools = type(
+            "T",
+            (),
+            {"call": staticmethod(lambda *a, **k: None), "get": staticmethod(lambda _name: None)},
+        )()
         agent.memory = type("M", (), {"get_settings": staticmethod(lambda: {})})()
         agent.last_chapter_quality = None
         agent._plot_designer_analyze = lambda cn, t, o: {"type": "writing"}

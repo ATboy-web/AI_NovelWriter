@@ -34,6 +34,11 @@ __all__ = [
     "SCOPE_READONLY_PARENT",
     "KIND_NOVEL",
     "KIND_BRANCH",
+    "FORK_KINDS",
+    "FORK_KIND_LABELS",
+    "normalize_fork_kind",
+    "fork_label",
+    "describe_fork",
     "INHERIT_DIMENSIONS",
     "DIMENSION_SOURCES",
     "DEFAULT_INHERITED",
@@ -71,6 +76,50 @@ KIND_BRANCH = "branch"
 #: 分支子项目在父代作品里的存放位置：`<父代>/timelines/branch_%03d/`
 BRANCH_PARENT_REL = "timelines"
 BRANCH_PREFIX = "branch_"
+
+#: 分叉类型（**受控词表**）：为什么从这个检查点裂出另一条世界线。
+#: `branch` = 普通分叉；`time_travel` = 回溯 / 重生；`if_line` = 如果线；`dream` = 梦境 / 幻象线。
+FORK_KINDS: tuple[str, ...] = ("branch", "time_travel", "if_line", "dream")
+
+#: 分叉类型 → 面板中文标签（键与 `FORK_KINDS` 一一对应）
+FORK_KIND_LABELS: dict[str, str] = {
+    "branch": "分支",
+    "time_travel": "回溯",
+    "if_line": "如果线",
+    "dream": "梦境",
+}
+
+
+def normalize_fork_kind(value: Any) -> str:
+    """规范化分叉类型：只接受 `FORK_KINDS` 里的值（大小写 / 首尾空白容忍），其余 → 空串。
+
+    为什么未知值不保留：`fork_kind` 是**受控词表**（面板按它出中文标签、按它筛分支），
+    自由发挥的字符串只会让展示层无从判断；分叉**原因**另有 `fork_trigger` 存自由文本。
+    旧分支数据没有这个字段 → 空串，与"没填"同义（保持旧行为）。
+    """
+    if isinstance(value, str):
+        kind = value.strip().lower()
+        if kind in FORK_KINDS:
+            return kind
+    return ""
+
+
+def fork_label(fork_kind: Any) -> str:
+    """分叉类型的中文标签（`time_travel` → `回溯`）；空 / 未知 → 空串。"""
+    return FORK_KIND_LABELS.get(normalize_fork_kind(fork_kind), "")
+
+
+def describe_fork(fork_kind: Any, fork_trigger: Any = "") -> str:
+    """分叉类型 + 原因的一行说明，如 `回溯 · 那场雨没停`；两者都没有 → 空串。
+
+    旧数据返回空串，调用方据此**保持原展示不变**（不凭空多出一个分隔符）。
+    """
+    label = fork_label(fork_kind)
+    trigger = str(fork_trigger or "").strip()
+    if label and trigger:
+        return f"{label} · {trigger}"
+    return label or trigger
+
 
 #: 可勾选的继承维度（顺序即面板展示顺序）
 INHERIT_DIMENSIONS: tuple[str, ...] = (
@@ -125,6 +174,10 @@ class LineageRecord:
     branch_id: str = ""
     #: 分支从第几章分叉
     origin_chapter: int = 0
+    #: 分叉类型（`FORK_KINDS` 之一；普通作品 / 未指定为空串）
+    fork_kind: str = ""
+    #: 分叉原因（自由文本，简短）；未指定为空串
+    fork_trigger: str = ""
 
     @property
     def is_root(self) -> bool:
@@ -146,6 +199,8 @@ class LineageRecord:
             "kind": str(self.kind or KIND_NOVEL),
             "branch_id": str(self.branch_id or ""),
             "origin_chapter": int(self.origin_chapter or 0),
+            "fork_kind": normalize_fork_kind(self.fork_kind),
+            "fork_trigger": str(self.fork_trigger or ""),
         }
 
     @classmethod
@@ -194,6 +249,8 @@ class LineageRecord:
             kind=kind,
             branch_id=str(raw.get("branch_id", "") or ""),
             origin_chapter=origin_chapter,
+            fork_kind=normalize_fork_kind(raw.get("fork_kind", "")),
+            fork_trigger=str(raw.get("fork_trigger", "") or ""),
         )
 
 
@@ -224,12 +281,18 @@ def build_branch_record(
     branch_id: str,
     origin_chapter: int = 0,
     title: str = "",
+    fork_kind: Any = "",
+    fork_trigger: Any = "",
 ) -> "LineageRecord":
     """按父代 meta 构造一条**分支**的代际记录（纯函数）。
 
     分支与父代**同一代**（它是另一条世界线，不是下一代），但对父代依然
     `child_scope=readonly_parent`（分支也不能改父代数据）。`origin_chapter`
     记录它从第几章分叉 —— 这就是"历史检查点"。
+
+    `fork_kind` 回答"**哪种**分叉"（回溯 / 如果线 / 梦境 / 普通分支，受控词表，
+    未知值归一为空串），`fork_trigger` 回答"**为什么**分叉"（自由文本）。
+    两者都带默认值：老调用方不传时与原行为逐字一致。
     """
     parent_path = Path(parent_dir) if parent_dir else None
     meta = parent_meta if isinstance(parent_meta, Mapping) else {}
@@ -244,6 +307,8 @@ def build_branch_record(
         kind=KIND_BRANCH,
         branch_id=str(branch_id),
         origin_chapter=int(origin_chapter or 0),
+        fork_kind=normalize_fork_kind(fork_kind),
+        fork_trigger=str(fork_trigger or ""),
     )
 
 

@@ -986,3 +986,70 @@ class TestPanelTk:
             assert second.winfo_exists()
         finally:
             root.destroy()
+
+
+# ====================================================================== 能力元数据（W9）
+
+
+class TestServerCapabilityMetadata:
+    """`MCPServerSpec` 的 `capability` / `default_enabled` / `requires`。
+
+    老配置不写这三个键 → 按 `mcp:<name>` 兜底，读回不报错。
+    """
+
+    def test_capability_defaults_to_kind_and_name(self):
+        spec = mcp.MCPServerSpec(name="filesystem", command="python")
+        assert spec.capability == "mcp:filesystem"
+        assert spec.default_enabled is False
+        assert spec.requires == ()
+
+    def test_declared_metadata_is_normalized(self):
+        spec = mcp.MCPServerSpec(
+            name="gh",
+            command="python",
+            capability="  mcp:github ",
+            default_enabled=1,
+            requires="mcp:a；mcp:a mcp:b",
+        )
+        assert spec.capability == "mcp:github"
+        assert spec.default_enabled is True
+        assert spec.requires == ("mcp:a", "mcp:b")
+
+    def test_blank_capability_falls_back_to_default(self):
+        spec = mcp.MCPServerSpec(name="gh", command="python", capability="   ")
+        assert spec.capability == "mcp:gh"
+
+    def test_round_trip_through_dict(self):
+        spec = mcp.MCPServerSpec(name="fs", command="python", capability="mcp:fs", requires=("mcp:gh",))
+        again = mcp.MCPServerSpec.from_dict(spec.as_dict())
+        assert again == spec
+        assert again.capability == "mcp:fs"
+        assert list(again.requires) == ["mcp:gh"]
+
+    def test_old_config_without_new_keys_still_loads(self, tmp_path):
+        servers = tmp_path / "mcp_servers.json"
+        servers.write_text(
+            json.dumps({"servers": [{"name": "旧服务", "command": "python", "enabled": True}]}),
+            encoding="utf-8",
+        )
+        mgr = mcp.MCPManager(servers_file=servers)
+        spec = mgr.get("旧服务")
+        assert spec is not None
+        assert spec.capability == "mcp:旧服务"
+        assert spec.requires == ()
+        assert mgr.enabled_capabilities() == ["mcp:旧服务"]
+
+    def test_enabled_capabilities_only_lists_enabled_servers(self, tmp_path):
+        mgr = mcp.MCPManager(servers_file=tmp_path / "mcp_servers.json")
+        mgr.add_server(mcp.MCPServerSpec(name="开", command="python", enabled=True))
+        mgr.add_server(mcp.MCPServerSpec(name="关", command="python", enabled=False))
+        mgr.add_server(mcp.MCPServerSpec(name="显式", command="python", enabled=True, capability="mcp:shared"))
+        mgr.add_server(mcp.MCPServerSpec(name="重复", command="python", enabled=True, capability="mcp:shared"))
+        assert mgr.enabled_capabilities() == ["mcp:开", "mcp:shared"]
+
+    def test_loaded_manager_is_none_until_created(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(mcp, "_manager", None)
+        assert mcp.loaded_mcp_manager() is None, "只读路径不能顺手懒建管理器"
+        mgr = mcp.MCPManager(servers_file=tmp_path / "mcp_servers.json")
+        monkeypatch.setattr(mcp, "_manager", mgr)
+        assert mcp.loaded_mcp_manager() is mgr

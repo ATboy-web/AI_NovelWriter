@@ -8,9 +8,9 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 138 |
-| 依赖边数 | 390 |
-| 其中函数内延迟导入 | 70 |
+| 内部模块数 | 151 |
+| 依赖边数 | 428 |
+| 其中函数内延迟导入 | 81 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -54,24 +54,24 @@
 
 | 模块 | 被引用次数 |
 |---|---|
+| `storage` | 38 |
 | `app` | 36 |
-| `storage` | 35 |
 | `dialogs` | 30 |
-| `async_runner` | 27 |
-| `ui_style` | 20 |
-| `ui.panels` | 14 |
+| `async_runner` | 28 |
+| `ui_style` | 21 |
+| `ui.panels` | 15 |
 | `events` | 12 |
-| `ui.panels.base` | 11 |
-| `ui.panels.ui_kit` | 11 |
-| `parsing` | 10 |
+| `ui.panels.base` | 12 |
+| `ui.panels.ui_kit` | 12 |
+| `parsing` | 11 |
 | `diagnostic_logger` | 8 |
 | `config` | 7 |
+| `domain.lineage` | 7 |
 | `ai_client` | 6 |
 | `memory_manager` | 6 |
 | `novel_toolkit` | 6 |
 | `token_estimator` | 6 |
 | `writing_presets` | 6 |
-| `domain.lineage` | 5 |
 | `providers.base` | 5 |
 | `text_stats` | 5 |
 
@@ -96,7 +96,6 @@
 - `novel_agent`
 - `panels`
 - `providers.registry`
-- `reading_manager`
 - `scene_detector`
 - `ui`
 
@@ -113,20 +112,28 @@
 | `ai_client` | 🔴`config`, ⚪`diagnostic_logger`, ⚪`performance_monitor`, 🔴`providers`, 🔴`token_estimator`, 🔴`usage_tracker` |
 | `ai_settings_ui` | 🔴`app`, ⚪`ai_client`, ⚪`async_runner`, 🔴`config`, 🔴`dialogs`, 🔴`providers` |
 | `application` | — |
-| `application.build_context` | 🔴`domain.plot`, ⚪`skill_library`, 🔴`token_estimator`, ⚪`writing_presets`, ⚪`writing_skills` |
+| `application.build_context` | ⚪`application.chapter_state`, ⚪`application.foreshadow_ledger`, 🔴`domain.plot`, ⚪`skill_library`, 🔴`token_estimator`, ⚪`writing_presets`, ⚪`writing_skills` |
+| `application.chapter_state` | 🔴`domain.chapter_state`, 🔴`storage` |
 | `application.character_progression` | ⚪`diagnostic_logger`, 🔴`parsing` |
-| `application.collaboration` | 🔴`application.phase_timer`, ⚪`diagnostic_logger` |
-| `application.create_branch` | 🔴`domain.lineage`, 🔴`storage` |
+| `application.collaboration` | 🔴`application.phase_timer`, ⚪`diagnostic_logger`, ⚪`domain.quality` |
+| `application.config_read` | — |
+| `application.create_branch` | ⚪`application.chapter_state`, 🔴`domain.lineage`, 🔴`storage` |
+| `application.foreshadow_ledger` | 🔴`domain.foreshadow`, 🔴`storage` |
 | `application.generate_characters` | 🔴`memory_manager`, 🔴`parsing`, 🔴`storage` |
 | `application.generation_tree` | 🔴`domain.lineage`, 🔴`ports` |
+| `application.import_book` | 🔴`parsing`, ⚪`reading_manager`, 🔴`storage` |
 | `application.layout_store` | 🔴`storage` |
 | `application.lineage_meta` | 🔴`domain.lineage`, 🔴`novel_store`, 🔴`storage` |
 | `application.list_branches` | 🔴`domain`, 🔴`ports` |
 | `application.long_chapter` | 🔴`domain.prose` |
 | `application.phase_timer` | — |
+| `application.prose_check` | 🔴`application.config_read`, 🔴`domain.prose` |
+| `application.review_policy` | 🔴`application.config_read` |
 | `application.save_chapter` | 🔴`storage` |
 | `application.timeline_events` | 🔴`memory_manager`, 🔴`storage` |
-| `application.writing_stages` | 🔴`domain.plot`, 🔴`parsing`, ⚪`review_store`, ⚪`writing_presets` |
+| `application.tool_governance` | 🔴`application.tool_policy` |
+| `application.tool_policy` | 🔴`application.config_read` |
+| `application.writing_stages` | ⚪`application.foreshadow_ledger`, ⚪`application.prose_check`, 🔴`domain.plot`, 🔴`parsing`, ⚪`review_store`, ⚪`writing_presets` |
 | `async_runner` | ⚪`app`, ⚪`dialogs` |
 | `biography` | 🔴`storage` |
 | `bulk_rewrite` | ⚪`app`, ⚪`ai_client`, 🔴`async_runner`, 🔴`parsing`, 🔴`rework`, 🔴`storage`, 🔴`text_stats`, ⚪`writing_presets` |
@@ -137,16 +144,20 @@
 | `cloud_storage` | ⚪`secure_config`, 🔴`storage` |
 | `config` | 🔴`config_defaults`, ⚪`secure_config`, 🔴`storage` |
 | `config_defaults` | — |
-| `consistency` | — |
+| `consistency` | ⚪`application.chapter_state`, ⚪`application.foreshadow_ledger`, 🔴`domain`, ⚪`domain.chapter_state`, 🔴`domain.continuity_rules`, 🔴`domain.foreshadow` |
 | `crash_reporter` | ⚪`app`, 🔴`diagnostic_logger`, 🔴`storage` |
 | `design_tokens` | 🔴`ui_style` |
 | `diagnostic_logger` | — |
 | `dialogs` | 🔴`ui_style` |
 | `domain` | — |
-| `domain.branch` | — |
+| `domain.branch` | 🔴`domain.lineage` |
+| `domain.chapter_state` | — |
+| `domain.continuity_rules` | — |
+| `domain.foreshadow` | — |
 | `domain.lineage` | — |
 | `domain.plot` | — |
 | `domain.prose` | — |
+| `domain.quality` | — |
 | `domain.rework` | — |
 | `domain.skill` | — |
 | `domain.style` | — |
@@ -169,7 +180,7 @@
 | `navigation` | — |
 | `note_manager` | 🔴`config` |
 | `note_ui` | 🔴`app`, 🔴`dialogs` |
-| `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.writing_stages`, 🔴`config`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, 🔴`parsing`, 🔴`usage_tracker`, ⚪`writing_skills` |
+| `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, 🔴`parsing`, ⚪`plugin_system`, 🔴`usage_tracker`, ⚪`writing_skills` |
 | `novel_store` | 🔴`storage` |
 | `novel_toolkit` | 🔴`storage` |
 | `outline_ui` | 🔴`app`, 🔴`dialogs`, 🔴`token_estimator` |
@@ -219,6 +230,7 @@
 | `ui.panels.elements_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `ui.panels.host` | ⚪`app`, ⚪`events`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.layout`, 🔴`ui.panels.registry`, ⚪`ui.panels.ui_kit` |
 | `ui.panels.illustration_panel` | 🔴`async_runner`, 🔴`events`, ⚪`image_generator`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.import_panel` | 🔴`application.import_book`, 🔴`async_runner`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
 | `ui.panels.layout` | 🔴`application.layout_store` |
 | `ui.panels.legacy` | 🔴`ui.panels.base`, 🔴`ui.panels.registry` |
 | `ui.panels.lineage_panel` | 🔴`app`, 🔴`application.lineage_meta`, 🔴`lineage`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
@@ -231,7 +243,7 @@
 | `ui.panels.story_flow_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
 | `ui.panels.style_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
 | `ui.panels.summary_mgmt_panel` | 🔴`ui_style` |
-| `ui.panels.timeline_panel` | 🔴`application.timeline_events`, 🔴`async_runner`, 🔴`events`, 🔴`timeline_store`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.timeline_panel` | 🔴`application.timeline_events`, 🔴`async_runner`, 🔴`domain.lineage`, 🔴`domain.timeline`, 🔴`events`, 🔴`timeline_store`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
 | `ui.panels.ui_kit` | 🔴`theme_system`, 🔴`ui_style` |
 | `ui.panels.websearch_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit`, 🔴`ui_style` |
 | `ui_scroll` | — |
@@ -260,6 +272,7 @@
 - `ui.panels.elements_panel`
 - `ui.panels.host`
 - `ui.panels.illustration_panel`
+- `ui.panels.import_panel`
 - `ui.panels.layout`
 - `ui.panels.legacy`
 - `ui.panels.lineage_panel`

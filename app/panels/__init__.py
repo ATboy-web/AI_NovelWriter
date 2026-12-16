@@ -43,7 +43,7 @@ def _alias_submodules() -> None:
         sys.modules.setdefault(f"{_OLD_PACKAGE}.{info.name}", module)
 
 
-# 先让目标包跑完（它会导入 20 个面板），再登记子模块别名
+# 先让目标包跑完（它会导入 21 个面板），再登记子模块别名
 importlib.import_module(_NEW_PACKAGE)  # noqa: E402
 _alias_submodules()
 

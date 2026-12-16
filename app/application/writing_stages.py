@@ -58,6 +58,8 @@ class StageDeps:
     long_chapter: Callable[..., str] | None = None
     #: 写进评审记录，用于"这条分数是哪个模型给的"
     model_name: str = ""
+    #: 配置对象（读文风体检开关/题材阈值）；`None` 时按默认值（体检开启）
+    config: Any = None
 
 
 class BuildWorldScene:
@@ -114,10 +116,33 @@ class AnalyzePlot:
             # `text.find("{")` + `text.rfind("}")` 取同一区间。
             parsed = parse_json_response(response, None)
             if isinstance(parsed, dict):
-                return normalize_plot_analysis(parsed)
+                result = normalize_plot_analysis(parsed)
+                self._record_foreshadowing(chapter_num, result)
+                return result
         except Exception as e:
             self.deps.log(f"[PlotDesigner] 分析失败: {e}")
         return {"type": "writing", "pace": "medium", "foreshadowing": []}
+
+    def _record_foreshadowing(self, chapter_num: int, analysis: Dict) -> None:
+        """把情节分析给出的 `foreshadowing` 登记进伏笔账本（幂等，尽力而为）。
+
+        为什么在这里登记而不是等章节写完：大纲阶段给出的伏笔最接近作者意图，
+        此时入账，后续每章的上下文都能提醒模型"这条线还没收"。
+        任何失败（没有作品目录 / 账本写不了 / 模型输出形状不对）都只记日志 ——
+        入账是增强动作，不该让情节分析失败。
+        """
+        try:
+            entries = analysis.get("foreshadowing") or []
+            if not isinstance(entries, (list, tuple)) or not entries:
+                return
+            from app.application.foreshadow_ledger import ForeshadowLedger
+
+            ledger = ForeshadowLedger.open(getattr(self.deps.memory, "novel_dir", None))
+            if ledger is None:
+                return
+            ledger.add_many(chapter_num, entries)
+        except Exception as exc:  # noqa: BLE001 - 入账失败不得影响分析结果
+            self.deps.log(f"[PlotDesigner] 伏笔入账失败（忽略）: {exc}")
 
 
 class GenerateDraft:
@@ -239,6 +264,12 @@ class EvaluateReview:
         if previous_feedback:
             feedback_section = f"\n上次审校反馈（请重点关注）：\n{previous_feedback}"
 
+        # 确定性文风体检：不调模型、结果可复现，作为审校的客观输入
+        lint = self._prose_lint(content)
+        lint_section = ""
+        if lint is not None and lint.issues:
+            lint_section = "\n【文风体检（确定性检测）】\n" + lint.format_text() + "\n"
+
         # === 缓存优化策略（与Writer相同）===
         # 固定评审规则在前（缓存前缀），动态内容在后
 
@@ -284,7 +315,7 @@ class EvaluateReview:
 这四条**没有实测依据**，属经验性套路；只当写作建议，不得计入六维度评分。"""
 
         dynamic_context = f"""{context}
-{feedback_section}
+{feedback_section}{lint_section}
 请根据以上上下文严格检查以下章节内容的各方面质量。
 
 请以JSON格式输出审校结果：
@@ -352,11 +383,38 @@ class EvaluateReview:
         if not isinstance(raw, dict):
             raw = {"error": f"评审结果类型异常（{type(raw).__name__}），需人工确认"}
 
-        record = normalize_review(raw, chapter_num, model=self.deps.model_name)
+        record = normalize_review(
+            raw,
+            chapter_num,
+            model=self.deps.model_name,
+            lint=lint.as_dict() if lint is not None else None,
+        )
         save_review(getattr(self.deps.memory, "novel_dir", None), record)
         if not record.ok:
             self.deps.log(f"[Reviewer] ⚠️ 评审未完成（{record.error}），本章无可用分数")
         return record.as_dict()
+
+    def _prose_lint(self, content: str) -> Any:
+        """跑确定性文风体检（按配置开关/题材阈值）；关闭或异常返回 `None`。"""
+        try:
+            from app.application.prose_check import review_prose_lint
+
+            genre = ""
+            getter = getattr(self.deps.memory, "get_meta", None)
+            if callable(getter):
+                genre = str(getter("genre", "") or "")
+            lint = review_prose_lint(
+                content,
+                config=getattr(self.deps, "config", None),
+                genre=genre,
+            )
+            if lint is not None and lint.has_critical:
+                codes = "、".join(issue.code for issue in lint.blocking)
+                self.deps.log(f"[Reviewer] ⛔ 文风体检阻断级问题：{codes}")
+            return lint
+        except Exception as exc:  # noqa: BLE001 - 体检失败不得阻断评审
+            self.deps.log(f"[Reviewer] 文风体检失败（忽略）：{exc}")
+            return None
 
 
 class ReviseDraft:

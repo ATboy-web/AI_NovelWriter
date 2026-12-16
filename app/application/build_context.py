@@ -222,10 +222,17 @@ class BuildContext:
                 self.log(f"[技能库] 获取规则失败: {e}")
 
         # === 伏笔追踪 ===
-        unresolved = self._get_unresolved_plots()
+        unresolved = self._get_unresolved_plots(chapter_num)
         if unresolved and used + len(unresolved) < max_chars:
             parts.insert(1, unresolved)  # 插入到全局摘要后面，确保AI看到
             used += len(unresolved)
+
+        # === 当前状态投影（W4，可选增强）===
+        # 时间线事件里带 `changes` 时折叠出"截至上一章的状态"；老作品没有该字段 ⇒ 空串跳过
+        state_text = self._state_context(chapter_num)
+        if state_text and used + len(state_text) < max_chars:
+            parts.insert(2 if unresolved else 1, state_text)
+            used += len(state_text)
 
         # 🔧 修复: ContextOptimizer.optimize 接口不匹配导致上下文被静默丢弃
         # 原代码: ContextOptimizer.optimize({"内容": ...}) 只接受 "内容" 键
@@ -335,8 +342,34 @@ class BuildContext:
                 line += f"｜与主角:{relationship}"
         return line
 
-    def _get_unresolved_plots(self) -> str:
-        """获取未回收的伏笔/剧情线索"""
+    def _get_unresolved_plots(self, chapter_num: int = 0) -> str:
+        """获取未回收的伏笔/剧情线索。
+
+        自 2026-12 起优先读**结构化伏笔账本**（`memory/foreshadow.json`）：
+        账本里 `open` 状态的条目才是真正没回收的，已回收/已放弃的不会再被
+        反复提示。账本不存在（老作品）或当前章没有未回收条目时，回退到
+        旧实现——从全局摘要里按关键词抓句子。
+        """
+        ledger_text = self._unresolved_from_ledger(chapter_num)
+        if ledger_text:
+            return ledger_text
+        return self._unresolved_from_summary()
+
+    def _unresolved_from_ledger(self, chapter_num: int) -> str:
+        """从伏笔账本渲染未回收段落；没有账本/读不了/空账本返回空串。"""
+        try:
+            from app.application.foreshadow_ledger import ForeshadowLedger
+
+            ledger = ForeshadowLedger.open(getattr(self.memory, "novel_dir", None))
+            if ledger is None:
+                return ""
+            return ledger.context_block(chapter_num if chapter_num and chapter_num > 0 else None)
+        except Exception as exc:  # noqa: BLE001 - 账本只是增强，坏掉要回退旧实现
+            self.log(f"[伏笔账本] 读取失败，回退摘要关键词：{exc}")
+            return ""
+
+    def _unresolved_from_summary(self) -> str:
+        """旧实现：从全局摘要中按关键词抓取疑似伏笔句（兼容无账本的作品）。"""
         try:
             gs = self.memory.get_global_summary()
             if not gs:
@@ -377,4 +410,20 @@ class BuildContext:
                 return "【未回收伏笔/悬念】\n" + "\n".join(unresolved[:8])
             return ""
         except Exception:
+            return ""
+
+    def _state_context(self, chapter_num: int) -> str:
+        """当前状态投影（`memory/timeline` 里的 `changes` 折叠而成）；不可用返回空串。
+
+        取「截至上一章」的快照：本章还没写，状态应由已发生的历史决定；
+        第 1 章没有历史，直接跳过。
+        """
+        try:
+            from app.application.chapter_state import state_block
+
+            if not chapter_num or chapter_num <= 1:
+                return ""
+            return state_block(getattr(self.memory, "novel_dir", None), chapter_num - 1)
+        except Exception as exc:  # noqa: BLE001 - 投影只是增强，坏掉不能阻断上下文组装
+            self.log(f"[章节状态] 投影失败，跳过：{exc}")
             return ""

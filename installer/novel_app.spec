@@ -73,6 +73,9 @@ a = Analysis(
         # 回炉重造：面板 + 核心状态机（面板模块级 import，静态可见，但显式列出更稳）
         'app.ui.panels.rework_panel',
         'app.rework',
+        # 旧书导入：面板 + 用例对象（面板模块级 import 用例，仍显式列出更稳）
+        'app.ui.panels.import_panel',
+        'app.application.import_book',
         # 整书重写引擎：面板按钮与 CLI 脚本共用这一份实现
         'app.bulk_rewrite',
         # 写作预设（把技能规则装配成阶段/体裁/长度三个维度的能力单元）。

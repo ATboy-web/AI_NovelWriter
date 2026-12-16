@@ -53,6 +53,8 @@ from app.domain.lineage import (  # noqa: F401 - 对外接口的一部分
     BRANCH_PREFIX,
     DEFAULT_INHERITED,
     DIMENSION_SOURCES,
+    FORK_KIND_LABELS,
+    FORK_KINDS,
     INHERIT_DIMENSIONS,
     KIND_BRANCH,
     KIND_NOVEL,
@@ -68,12 +70,15 @@ from app.domain.lineage import (  # noqa: F401 - 对外接口的一部分
     build_inheritance,  # 继承编排（纯逻辑，落盘走 ChildWriter）
     build_inheritance_plan,  # 继承计划：纯规则在 domain
     dedupe_preserve_order,
+    describe_fork,
     describe_plan_items,
     extract_unresolved_plots,
+    fork_label,
     guard_child_path,
     is_within,
     last_chapter_number,
     make_character_transform,
+    normalize_fork_kind,
     resolve_child_target,
     unresolved_plot_keywords,
 )
@@ -85,6 +90,11 @@ __all__ = [
     "KIND_NOVEL",
     "KIND_BRANCH",
     "BRANCH_PREFIX",
+    "FORK_KINDS",
+    "FORK_KIND_LABELS",
+    "normalize_fork_kind",
+    "fork_label",
+    "describe_fork",
     "INHERIT_DIMENSIONS",
     "DIMENSION_SOURCES",
     "DEFAULT_INHERITED",
@@ -190,6 +200,9 @@ def discover_branches(parent_dir: Any) -> list[dict]:
                 "chapter_count": info.chapter_count,
                 "openable": info.openable,
                 "reason": info.reason,
+                # 分叉元数据（W7）：旧分支没有 → 空串，旧调用方按原样读即可
+                "fork_kind": info.fork_kind,
+                "fork_trigger": info.fork_trigger,
                 "kind": KIND_BRANCH,
                 "generation": record.generation if record else 1,
                 "parent_novel": str(parent_dir),
@@ -266,11 +279,19 @@ def generation_tree(novel_dir: Any, max_depth: int = 8, include_branches: bool =
     return use_case.execute(novel_dir, max_depth=max_depth, include_branches=include_branches)
 
 
-def branch_lineage_record(parent_dir: Any, branch_id: str, origin_chapter: int = 0, title: str = "") -> LineageRecord:
+def branch_lineage_record(
+    parent_dir: Any,
+    branch_id: str,
+    origin_chapter: int = 0,
+    title: str = "",
+    fork_kind: str = "",
+    fork_trigger: str = "",
+) -> LineageRecord:
     """为**新建的分支**构造它的代际记录（供 `timeline_ui` 写进分支的 `meta.json`）。
 
     关键点：分支与父代**同一代**（`generation` 不变）—— 它是另一条世界线，不是下一代。
     同时保留 `child_scope=readonly_parent`：分支也不能改父代的数据。
+    `fork_kind` / `fork_trigger`（W7）是分叉的类型与原因，不传时为空串。
 
     ## 分层说明（2026-12-15）
 
@@ -283,7 +304,9 @@ def branch_lineage_record(parent_dir: Any, branch_id: str, origin_chapter: int =
     if parent_path is not None:
         item, _status, _exists = FileLineageMetaReader().read(str(parent_path))
         parent_meta = dict(item)
-    return build_branch_record(parent_meta, parent_path, branch_id, origin_chapter, title)
+    return build_branch_record(
+        parent_meta, parent_path, branch_id, origin_chapter, title, fork_kind=fork_kind, fork_trigger=fork_trigger
+    )
 
 
 # ====================================================================== 护栏

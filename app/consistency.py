@@ -28,6 +28,25 @@
 所以「世界观规则是否被违反」这一类做不了。要做必须先让设定结构化
 （把 raw 拆成 已知区域/规则/势力/历史 等字段），那是另一件事。
 本模块只做**角色属性**与**时间线合理性**两类可机判项。
+
+## 规则引擎（2026-12 增补）
+
+除上述基于句式的检查，本模块还聚合来自两个来源的规则：
+
+- `app.domain.continuity_rules`：已死角色又出场（`critical`）、重要角色长期缺席
+  （`warning`）、时间线出现未来事件（`warning`）；
+- `app.application.foreshadow_ledger`：沉睡超过阈值未回收的伏笔（`warning`）。
+
+统一入口是 `check_all`（旧入口 `check_chapter` 保持原样，只做句式与时间线 sanity）。
+
+**严重度词表**：历史字段值是 `high` / `low`，新增 `info`。领域规则用
+`critical / warning / info` 表达三级语义，组装时 `critical → high`、`warning → low`
+（映射表 `RULE_SEVERITY_MAP`）。`summary` 同时保留 `high` / `low` 与新增的 `info`，
+旧调用方不需要改；`ok` 只取决于有没有阻断级问题（`high` / `critical`）。
+
+**规则 id**：每条问题带稳定 `rule_id`（见 `RULE_IDS`），另有 `suggestion` 给出
+可操作的下一步。`evidence`（本章原句或时间线依据）仍然是必填 —— 给不出依据的
+问题不报。
 """
 
 from __future__ import annotations
@@ -36,26 +55,80 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from loguru import logger
+
+from app.domain import continuity_rules as rules
+from app.domain.foreshadow import DEFAULT_MAX_IDLE, dormant_chapters
 
 __all__ = [
     "ConsistencyIssue",
     "SEVERITY_LABELS",
+    "SEVERITY_ICONS",
+    "RULE_IDS",
+    "check_all",
     "check_character_properties",
     "check_chapter",
+    "check_dormant_foreshadow",
     "check_timeline_sanity",
     "format_issues",
     "load_characters",
     "load_timeline",
+    "normalize_severity",
 ]
 
-#: 严重度：`high` 是"几乎确定冲突"，`low` 是"值得看一眼"。
+#: 严重度：`high` 是"几乎确定冲突"，`low` 是"值得看一眼"，`info` 是"提示"。
 SEVERITY_LABELS: Dict[str, str] = {
     "high": "疑似冲突",
     "low": "请核对",
+    "info": "提示",
+    "critical": "严重冲突",
+    "warning": "请核对",
 }
+
+#: 严重度图标（`format_issues` 每条问题前的标记）
+SEVERITY_ICONS: Dict[str, str] = {
+    "high": "🔴",
+    "critical": "🔴",
+    "low": "🟡",
+    "warning": "🟡",
+    "info": "🔵",
+}
+
+#: 领域规则三级词表 → 本模块历史词表
+RULE_SEVERITY_MAP: Dict[str, str] = {
+    "critical": "high",
+    "warning": "low",
+    "info": "info",
+}
+
+#: 本模块规则 id（`character_age` 等三类句式规则 + 领域规则）
+RULE_CHARACTER_AGE = "character_age"
+RULE_CHARACTER_GENDER = "character_gender"
+RULE_CHARACTER_FACTION = "character_faction"
+RULE_TIMELINE_SANITY = "timeline_sanity"
+RULE_IDS: tuple[str, ...] = (
+    RULE_CHARACTER_AGE,
+    RULE_CHARACTER_GENDER,
+    RULE_CHARACTER_FACTION,
+    RULE_TIMELINE_SANITY,
+    *rules.RULE_IDS,
+)
+
+
+def normalize_severity(severity: Any) -> str:
+    """把任意严重度收敛到本模块词表（`high` / `low` / `info`）。
+
+    未知值归 `low` —— 宁可"请核对"也不要误报成阻断级。
+    """
+    token = str(severity or "").strip().lower()
+    if token in ("high", "critical"):
+        return "high"
+    if token == "info":
+        return "info"
+    return "low"
+
 
 #: 年龄允许的偏差（岁）。角色会成长，作者也会四舍五入 —— 差几岁不算矛盾。
 AGE_TOLERANCE = 5
@@ -114,6 +187,10 @@ class ConsistencyIssue:
     severity: str = "high"
     chapter: int = 0
     note: str = ""
+    #: 稳定规则 id（见 `RULE_IDS`）；旧调用点不填也能用
+    rule_id: str = ""
+    #: 可操作的下一步建议（`format_issues` 会渲染成"建议：…"）
+    suggestion: str = ""
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -125,7 +202,25 @@ class ConsistencyIssue:
             "severity": self.severity,
             "chapter": self.chapter,
             "note": self.note,
+            "rule_id": self.rule_id,
+            "suggestion": self.suggestion,
         }
+
+
+def _issue_from_rule(data: Mapping[str, Any], chapter: int) -> ConsistencyIssue:
+    """领域规则返回的 dict → `ConsistencyIssue`（严重度映射回历史词表）。"""
+    return ConsistencyIssue(
+        kind=str(data.get("kind", "") or ""),
+        character=str(data.get("character", "") or ""),
+        claimed=str(data.get("claimed", "") or ""),
+        recorded=str(data.get("recorded", "") or ""),
+        evidence=str(data.get("evidence", "") or ""),
+        severity=normalize_severity(data.get("severity")),
+        chapter=int(data.get("chapter", chapter) or chapter),
+        note=str(data.get("note", "") or ""),
+        rule_id=str(data.get("rule_id", "") or ""),
+        suggestion=str(data.get("suggestion", "") or ""),
+    )
 
 
 # ====================================================================== 数据读取
@@ -257,6 +352,8 @@ def _age_issue(name: str, info: Dict[str, Any], sentence: str, chapter: int) -> 
         severity="high",
         chapter=chapter,
         note=f"差值 {abs(claimed - float(recorded)):.0f} 岁，超出容忍 {AGE_TOLERANCE} 岁；若为回忆/易容/同名角色请忽略",
+        rule_id=RULE_CHARACTER_AGE,
+        suggestion="核对本章年龄表述；若角色确实随时间成长，请更新角色档案的 age",
     )
 
 
@@ -280,6 +377,8 @@ def _gender_issue(name: str, info: Dict[str, Any], sentence: str, chapter: int) 
                 severity="high",
                 chapter=chapter,
                 note=f"「{token}」与档案性别不一致",
+                rule_id=RULE_CHARACTER_GENDER,
+                suggestion="确认是否笔误；若为女扮男装等设定，请在角色档案里补充说明",
             )
     return None
 
@@ -303,6 +402,8 @@ def _faction_issue(name: str, info: Dict[str, Any], sentence: str, chapter: int)
                 severity="low",
                 chapter=chapter,
                 note=f"「{token}」与档案阵营不一致（可能是有意转变，请核对）",
+                rule_id=RULE_CHARACTER_FACTION,
+                suggestion="若为剧情中的阵营转变，请更新角色档案的 faction；否则改回原阵营表述",
             )
     return None
 
@@ -335,6 +436,8 @@ def check_timeline_sanity(events: Sequence[Dict[str, Any]]) -> List[ConsistencyI
                     severity="low",
                     chapter=chapter,
                     note="章节号为 0 或负数，通常是自动记录时没拿到章号",
+                    rule_id=RULE_TIMELINE_SANITY,
+                    suggestion="在时间线面板里把该事件的章号改成正确的正整数",
                 )
             )
         key = (chapter, text)
@@ -349,6 +452,8 @@ def check_timeline_sanity(events: Sequence[Dict[str, Any]]) -> List[ConsistencyI
                     severity="low",
                     chapter=chapter,
                     note="同一事件被写了两次，可能是重复生成导致",
+                    rule_id=RULE_TIMELINE_SANITY,
+                    suggestion="在时间线面板里删除重复的那一条",
                 )
             )
         seen.add(key)
@@ -356,6 +461,25 @@ def check_timeline_sanity(events: Sequence[Dict[str, Any]]) -> List[ConsistencyI
 
 
 # ====================================================================== 汇总入口
+
+
+def _summarize(issues: Sequence[ConsistencyIssue], characters_checked: int, timeline_events: int) -> Dict[str, Any]:
+    """把问题列表汇总成 `summary` 字典。
+
+    `high` = 阻断级（`high`），`low` = 待核对（`low`），`info` = 提示。
+    三档互斥且覆盖全部（`total == high + low + info`）。
+    """
+    high = sum(1 for i in issues if i.severity == "high")
+    low = sum(1 for i in issues if i.severity == "low")
+    info = sum(1 for i in issues if i.severity == "info")
+    return {
+        "total": len(issues),
+        "high": high,
+        "low": low,
+        "info": info,
+        "characters_checked": characters_checked,
+        "timeline_events": timeline_events,
+    }
 
 
 def check_chapter(novel_dir: Any, chapter: int, text: str) -> Dict[str, Any]:
@@ -374,21 +498,137 @@ def check_chapter(novel_dir: Any, chapter: int, text: str) -> Dict[str, Any]:
     timeline_issues = check_timeline_sanity(events)
 
     issues = property_issues + timeline_issues
-    high = [i for i in issues if i.severity == "high"]
     return {
-        "ok": not high,
+        "ok": not any(i.severity == "high" for i in issues),
         "chapter": chapter,
         "issues": [i.as_dict() for i in issues],
-        "summary": {
-            "total": len(issues),
-            "high": len(high),
-            "low": len(issues) - len(high),
-            "characters_checked": len(characters),
-            "timeline_events": len(events),
-        },
+        "summary": _summarize(issues, len(characters), len(events)),
         "checked": {
             "characters": bool(characters),
             "timeline": bool(events),
+            # 设定一致性做不了，显式说明，别让人以为"没报就是没问题"
+            "settings": "未检查（settings.json 尚未结构化）",
+        },
+    }
+
+
+def check_dormant_foreshadow(
+    novel_dir: Any, chapter: int, *, max_idle: int = DEFAULT_MAX_IDLE
+) -> List[ConsistencyIssue]:
+    """沉睡超过 `max_idle` 章仍未回收的伏笔（`warning`）。
+
+    账本不存在或没有可判定条目时返回空列表 —— 没有账本 ≠ 有问题。
+    """
+    from app.application.foreshadow_ledger import ForeshadowLedger
+
+    ledger = ForeshadowLedger.open(novel_dir)
+    if ledger is None:
+        return []
+    issues: List[ConsistencyIssue] = []
+    for item in ledger.dormant(chapter, max_idle=max_idle):
+        idle = dormant_chapters(item, chapter)
+        issues.append(
+            ConsistencyIssue(
+                kind="伏笔",
+                character="",
+                claimed=f"第 {item.planted_chapter} 章埋设",
+                recorded=f"已沉睡 {idle} 章（阈值 {max_idle} 章）",
+                evidence=item.text,
+                severity="low",
+                chapter=chapter,
+                note="长线伏笔超过阈值未回收，可能是被遗忘的线索，也可能是有意延后",
+                rule_id=rules.RULE_DORMANT_FORESHADOW,
+                suggestion="在后续章节安排回收；若已放弃，请在伏笔账本里标记为 abandoned",
+            )
+        )
+    return issues
+
+
+def _apply_state_to_characters(
+    characters: Dict[str, Dict[str, Any]], novel_dir: Any, chapter: int
+) -> Dict[str, Dict[str, Any]]:
+    """把时间线 `changes` 投影出的角色状态合并进角色档案副本（只覆盖生死相关字段）。
+
+    为什么只覆盖生死字段：`changes` 是自由文本值（realm="筑基"），而一致性规则
+    目前只消费 age/gender/faction/生死；把任意字段直接盖到档案上会和句式规则
+    的类型假设（age 必须是数字）冲突。
+    """
+    from app.application.chapter_state import project_state
+    from app.domain.chapter_state import split_state_key
+
+    if chapter <= 1:
+        # 第 1 章之前没有历史状态；本章事件描述的是本章内发生的事，不能拿来判本章开头
+        return characters
+    try:
+        state = project_state(novel_dir, chapter - 1)["state"]
+    except Exception:  # noqa: BLE001 - 投影只是增强，坏掉退回原档案
+        return characters
+    if not state:
+        return characters
+    merged = {name: (dict(info) if isinstance(info, Mapping) else info) for name, info in characters.items()}
+    for key, fields in state.items():
+        subject_type, subject_id = split_state_key(key)
+        if subject_type not in ("character", "角色"):
+            continue
+        info = merged.get(subject_id)
+        if not isinstance(info, dict):
+            continue
+        for field_name in ("status", "state", "life_status", "alive", "is_alive", "death_chapter", "died_chapter"):
+            if field_name in fields:
+                info[field_name] = fields[field_name]
+    return merged
+
+
+def check_all(
+    novel_dir: Any,
+    chapter: int,
+    text: str,
+    *,
+    max_idle: int = DEFAULT_MAX_IDLE,
+    include_rules: bool = True,
+) -> Dict[str, Any]:
+    """完整连续性检查：句式规则 + 领域规则 + 伏笔账本，一次汇总。
+
+    与 `check_chapter` 的返回结构一致，额外多一个 `rules` 字段（本次命中的
+    规则 id 列表，去重排序），便于诊断与面板筛选。
+    """
+    base = check_chapter(novel_dir, chapter, text)
+    characters = load_characters(novel_dir)
+    events = load_timeline(novel_dir)
+    all_issues: List[ConsistencyIssue] = [_issue_from_rule(item, chapter) for item in (base.get("issues") or [])]
+
+    if include_rules:
+        # 时间线里的结构化状态变更（`changes`）优先于档案里的静态记录
+        characters = _apply_state_to_characters(characters, novel_dir, chapter)
+        extra: List[ConsistencyIssue] = []
+        extra.extend(
+            _issue_from_rule(raw, chapter) for raw in rules.check_dead_character_active(text, characters, chapter)
+        )
+        extra.extend(
+            _issue_from_rule(raw, chapter) for raw in rules.check_absent_character(characters, events, chapter)
+        )
+        extra.extend(_issue_from_rule(raw, chapter) for raw in rules.check_timeline_regression(events, chapter))
+        extra.extend(check_dormant_foreshadow(novel_dir, chapter, max_idle=max_idle))
+        # 句式检查里已有的同一条（如时间线 sanity）不重复报：按 (rule_id, evidence, character) 去重
+        seen = {(i.rule_id, i.evidence, i.character) for i in all_issues}
+        for issue in extra:
+            key = (issue.rule_id, issue.evidence, issue.character)
+            if key in seen:
+                continue
+            seen.add(key)
+            all_issues.append(issue)
+
+    return {
+        "ok": not any(i.severity == "high" for i in all_issues),
+        "chapter": chapter,
+        "issues": [i.as_dict() for i in all_issues],
+        "summary": _summarize(all_issues, len(characters), len(events)),
+        "rules": sorted({i.rule_id for i in all_issues if i.rule_id}),
+        "checked": {
+            "characters": bool(characters),
+            "timeline": bool(events),
+            "foreshadow": True,
+            "rules": include_rules,
             # 设定一致性做不了，显式说明，别让人以为"没报就是没问题"
             "settings": "未检查（settings.json 尚未结构化）",
         },
@@ -403,6 +643,8 @@ def format_issues(result: Dict[str, Any]) -> str:
         f"核对 {summary.get('characters_checked', 0)} 个角色 / {summary.get('timeline_events', 0)} 条时间线事件",
         f"结果：{summary.get('high', 0)} 条疑似冲突 / {summary.get('low', 0)} 条待核对",
     ]
+    if summary.get("info"):
+        lines.append(f"提示：{summary['info']} 条（不阻断）")
     checked = result.get("checked") or {}
     if checked.get("settings"):
         lines.append(f"未覆盖：{checked['settings']}")
@@ -414,11 +656,18 @@ def format_issues(result: Dict[str, Any]) -> str:
         return "\n".join(lines)
 
     for issue in issues:
-        label = SEVERITY_LABELS.get(issue["severity"], issue["severity"])
-        who = f"{issue['character']}：" if issue.get("character") else ""
+        severity = str(issue.get("severity", "low") or "low")
+        label = SEVERITY_LABELS.get(severity, severity)
+        icon = SEVERITY_ICONS.get(severity, "")
+        who = f"{issue.get('character', '')}：" if issue.get("character") else ""
         lines.append("")
-        lines.append(f"[{label}] {issue['kind']} · {who}{issue['claimed']}（档案：{issue['recorded']}）")
-        lines.append(f"    原句：{issue['evidence']}")
+        lines.append(
+            f"[{icon}{label}] {issue.get('kind', '')} · {who}{issue.get('claimed', '')}"
+            f"（档案：{issue.get('recorded', '')}）"
+        )
+        lines.append(f"    原句：{issue.get('evidence', '')}")
         if issue.get("note"):
             lines.append(f"    说明：{issue['note']}")
+        if issue.get("suggestion"):
+            lines.append(f"    建议：{issue['suggestion']}")
     return "\n".join(lines)

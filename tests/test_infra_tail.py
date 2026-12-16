@@ -294,7 +294,7 @@ class TestUnresolvedPlotsInserted:
         """伏笔要插在**全局摘要之后**（223-224）—— 那是 AI 读得最稳的位置。"""
         memory = FakeMemory(summary="全局摘要内容。林风埋下了黑剑的来历这个悬念。")
         ctx = BuildContext(memory)
-        monkeypatch.setattr(ctx, "_get_unresolved_plots", lambda: "【未回收伏笔/悬念】\n悬念一")
+        monkeypatch.setattr(ctx, "_get_unresolved_plots", lambda *_a, **_kw: "【未回收伏笔/悬念】\n悬念一")
 
         text = ctx.execute(1, max_chars=5000)
 

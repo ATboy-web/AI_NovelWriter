@@ -260,6 +260,12 @@ EXPECTED = {
         ],
         "titles": ["已登记技能", "技能详情", "写作预设"],
     },
+    "import": {
+        # 冲突两路（「采用新值写入」/「保留旧值写入」）在初始无条目时置灰但不隐藏，
+        # 与 rework 的状态流转按钮同一约定：置灰是业务态，未挂载是缺陷。
+        "buttons": ["选择旧书文件", "开始抽取", "刷新", "批准写入", "采用新值写入", "保留旧值写入", "拒绝"],
+        "titles": ["待审条目", "条目详情"],
+    },
 }
 
 
@@ -310,6 +316,10 @@ class TestPanelsActuallyRenderControls:
             from app.ui.panels.rework_panel import ReworkPanel
 
             panel = ReworkPanel()
+        elif key == "import":
+            from app.ui.panels.import_panel import ImportPanel
+
+            panel = ImportPanel()
         else:
             panel = IllustrationPanel()
 

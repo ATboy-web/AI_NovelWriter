@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -112,6 +113,26 @@ def _unique_tmp_path(path: Path) -> Path:
     return path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp")
 
 
+# Windows 上杀毒/索引器会在临时文件刚关闭时短暂持有句柄，`os.replace` 随即抛
+# `PermissionError`（WinError 5 拒绝访问）；实测 10ms 后重试即成功（W5 并发落盘
+# 压测里 8 线程写同一索引文件复现了 2~6 次/轮）。有界重试让瞬时占用自愈，
+# 真正失败（目标被目录占位、只读目录）重试完仍会把异常原样抛出，不静默。
+_REPLACE_ATTEMPTS = 5
+_REPLACE_BACKOFF_SECONDS = 0.02
+
+
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """`os.replace` + 针对 `PermissionError` 的有界退避重试。"""
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(_REPLACE_BACKOFF_SECONDS * (attempt + 1))
+
+
 def atomic_write_text(
     path,
     text: str,
@@ -120,6 +141,8 @@ def atomic_write_text(
     mode: Optional[int] = None,
 ) -> Path:
     """原子写入文本：写临时文件 → （可选）chmod → fsync → `os.replace` 覆盖目标。
+
+    替换走 `_replace_with_retry`：Windows 下目标被瞬时占用（杀毒扫描等）会自愈重试。
 
     `mode` 在**替换之前**施加于临时文件，因此目标文件不会出现"权限尚且宽松"
     的窗口期（存密钥的配置文件依赖这一点）。非 POSIX 平台上 chmod 语义有限，
@@ -142,7 +165,7 @@ def atomic_write_text(
                 os.chmod(tmp, mode)
             except (OSError, AttributeError) as exc:
                 logger.debug(f"[storage] 已忽略异常（(OSError, AttributeError)）：{exc}")
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
     except BaseException:
         try:
             tmp.unlink()

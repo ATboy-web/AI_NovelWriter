@@ -75,6 +75,8 @@ NATIVE_PANEL_MODULES: tuple[str, ...] = (
     "app.ui.panels.skill_library_panel",
     # 回炉重造：给存量低质量章节一个"打回重写"的位置（此前章节模块只有读写/导航/导出）
     "app.ui.panels.rework_panel",
+    # 旧书导入：把旧书抽成待审回执（角色 / 世界观 / 时间线），逐条批准后才入库
+    "app.ui.panels.import_panel",
 )
 
 

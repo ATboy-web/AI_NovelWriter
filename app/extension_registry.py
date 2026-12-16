@@ -29,6 +29,7 @@ MCP 要起进程、走 JSON-RPC、缓存工具列表。一个"统一接口"若�
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Callable, Generic, Iterator, Optional, Protocol, TypeVar, runtime_checkable
 
@@ -41,6 +42,10 @@ __all__ = [
     "ExtensionItem",
     "ExtensionRegistry",
     "JsonStateFile",
+    "entry_capability",
+    "entry_default_enabled",
+    "entry_requires",
+    "normalize_requires",
     "sanitize_extension_name",
 ]
 
@@ -56,13 +61,61 @@ class ExtensionItem(Protocol):
     """扩展条目的最小契约。
 
     `Plugin` 与 `MCPServerSpec` 都天然满足：都叫 `name`、都有 `enabled`。
+    W9 起再带上三个可选元数据（老代码用 `getattr` 兜底，缺了也不报错）：
+
+    - `capability`：这个扩展对外提供的**能力名**（默认 `<kind>:<name>`）；
+    - `default_enabled`：新装时是否默认启用（插件与 MCP 都是 `False`，安全默认）；
+    - `requires`：依赖的其它能力名（空元组 = 无依赖）。
     """
 
     name: str
     enabled: bool
+    capability: str
+    default_enabled: bool
+    requires: tuple[str, ...]
 
 
 T = TypeVar("T", bound=ExtensionItem)
+
+
+def normalize_requires(value: Any) -> tuple[str, ...]:
+    """把 `requires` 归一成去重保序的元组。
+
+    接受字符串（逗号 / 分号 / 空白分隔）或序列；其它形状（None、数字、dict）→ 空元组。
+    """
+    if isinstance(value, str):
+        raw = re.split(r"[,，;；\s]+", value.strip())
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        raw = list(value)
+    else:
+        return ()
+    out: list[str] = []
+    for part in raw:
+        text = str(part).strip()
+        if text and text not in out:
+            out.append(text)
+    return tuple(out)
+
+
+def entry_capability(item: Any) -> str:
+    """条目的 capability 名：显式声明优先，否则退回条目 `name`（老条目零迁移）。"""
+    raw = getattr(item, "capability", "")
+    text = raw.strip() if isinstance(raw, str) else ""
+    if text:
+        return text
+    name = getattr(item, "name", "")
+    return name.strip() if isinstance(name, str) else ""
+
+
+def entry_default_enabled(item: Any) -> bool:
+    """条目声明的「默认是否启用」；非布尔值按保守的 `False` 处理。"""
+    value = getattr(item, "default_enabled", False)
+    return value if isinstance(value, bool) else False
+
+
+def entry_requires(item: Any) -> tuple[str, ...]:
+    """条目声明的依赖能力（统一走 `normalize_requires`）。"""
+    return normalize_requires(getattr(item, "requires", ()))
 
 
 class ExtensionRegistry(Generic[T]):
@@ -105,6 +158,33 @@ class ExtensionRegistry(Generic[T]):
 
     def enabled_names(self) -> set[str]:
         return {name for name, item in self._items.items() if item.enabled}
+
+    def enabled_capabilities(self) -> list[str]:
+        """已启用条目声明的能力名（去重、保持登记顺序；空能力名不占位）。
+
+        Agent 的工具表按它过滤：能力没开 ⇒ 对应工具不出现在工具表里。
+        """
+        caps: list[str] = []
+        for item in self._items.values():
+            if not item.enabled:
+                continue
+            capability = entry_capability(item)
+            if capability and capability not in caps:
+                caps.append(capability)
+        return caps
+
+    def capability_rows(self) -> list[dict[str, Any]]:
+        """能力清单（每个条目一行，含声明元数据与当前启用状态）—— 供面板/Agent 展示。"""
+        return [
+            {
+                "name": getattr(item, "name", ""),
+                "capability": entry_capability(item),
+                "enabled": bool(item.enabled),
+                "default_enabled": entry_default_enabled(item),
+                "requires": list(entry_requires(item)),
+            }
+            for item in self._items.values()
+        ]
 
     # ---- 变更
 

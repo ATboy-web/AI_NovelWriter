@@ -283,3 +283,55 @@ class TestReadJsonWithBackupFallbacks:
 
         assert data is None
         assert status == STATUS_MISSING
+
+
+class TestReplaceRetry:
+    """Windows 瞬时占用：`os.replace` 报 PermissionError 时要有界重试（W5）。
+
+    杀毒/索引器会在临时文件刚关闭时短暂持有句柄，此时 `os.replace` 抛
+    WinError 5。实测 10ms 后重试即成功；不重试的话，后台生成线程的落盘会直接抛错。
+    """
+
+    def test_transient_permission_error_is_retried(self, tmp_path, monkeypatch):
+        target = tmp_path / "data.json"
+        target.write_text("旧内容", encoding="utf-8")
+        real_replace = storage.os.replace
+        calls = {"replace": 0}
+        slept: list[float] = []
+
+        def flaky_replace(src, dst):
+            calls["replace"] += 1
+            if calls["replace"] == 1:
+                raise PermissionError("拒绝访问（瞬时占用）")
+            return real_replace(src, dst)
+
+        monkeypatch.setattr(storage.os, "replace", flaky_replace)
+        monkeypatch.setattr(storage.time, "sleep", lambda seconds: slept.append(seconds))
+
+        atomic_write_text(target, "新内容")
+
+        assert target.read_text(encoding="utf-8") == "新内容"
+        assert calls["replace"] == 2, "第一次失败后应重试一次就成功"
+        assert slept == [storage._REPLACE_BACKOFF_SECONDS], "重试前应退避一小段"
+
+    def test_persistent_permission_error_raises_after_bounded_retries(self, tmp_path, monkeypatch):
+        target = tmp_path / "data.json"
+        target.write_text("旧内容", encoding="utf-8")
+        attempts = {"replace": 0}
+        slept: list[float] = []
+
+        def always_denied(src, dst):
+            attempts["replace"] += 1
+            raise PermissionError("一直被占用")
+
+        monkeypatch.setattr(storage.os, "replace", always_denied)
+        monkeypatch.setattr(storage.time, "sleep", lambda seconds: slept.append(seconds))
+
+        with pytest.raises(PermissionError):
+            atomic_write_text(target, "新内容")
+
+        assert attempts["replace"] == storage._REPLACE_ATTEMPTS
+        assert len(slept) == storage._REPLACE_ATTEMPTS - 1, "最后一次失败不再等待，直接抛"
+        assert target.read_text(encoding="utf-8") == "旧内容", "重试耗尽也不能破坏原文件"
+        leftovers = [p.name for p in tmp_path.iterdir() if ".tmp" in p.name]
+        assert leftovers == [], "失败后临时文件必须清理干净"

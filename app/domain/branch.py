@@ -29,6 +29,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .lineage import normalize_fork_kind
+
 __all__ = ["BranchInfo", "describe_branch"]
 
 #: 判定为"可打开"的失败原因（旧接口的 `reason` 字段用它，文案保持不变）
@@ -53,6 +55,10 @@ class BranchInfo:
     openable: bool
     #: 不可打开的原因；可打开时为空串
     reason: str
+    #: 分叉类型（`branch | time_travel | if_line | dream`；旧数据为空串）
+    fork_kind: str = ""
+    #: 分叉原因（自由文本；旧数据为空串）
+    fork_trigger: str = ""
 
 
 def _as_int(value: Any, default: int = 0) -> int:
@@ -89,6 +95,12 @@ def describe_branch(
         )
 
     title = str(data.get("title") or data.get("name") or fallback_title or branch_id)
+    # 分叉信息（W7）：新数据写在 `meta.lineage` 里；作者手写的旧 meta 可能放顶层 ——
+    # 两处都认，且 `lineage` 里出现过该键时以它为准（与 `LineageRecord.from_meta` 同口径）。
+    lineage = data.get("lineage")
+    lineage_map: Mapping[str, Any] = lineage if isinstance(lineage, Mapping) else {}
+    raw_kind = lineage_map["fork_kind"] if "fork_kind" in lineage_map else data.get("fork_kind")
+    raw_trigger = lineage_map["fork_trigger"] if "fork_trigger" in lineage_map else data.get("fork_trigger")
     return BranchInfo(
         branch_id=branch_id,
         title=title,
@@ -97,4 +109,6 @@ def describe_branch(
         chapter_count=_as_int(data.get("chapter_count", 0)),
         openable=True,
         reason="",
+        fork_kind=normalize_fork_kind(raw_kind),
+        fork_trigger=str(raw_trigger or ""),
     )

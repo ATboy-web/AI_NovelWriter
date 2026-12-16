@@ -8,6 +8,13 @@
 **本轮定位**：按《上司的意见》第六节的收敛顺序，把剩余三项（世界线分支创建端到端、
 插件与 MCP 扩展注册表统一、面板包搬迁）全部收口，并把每条边界落成可执行的守卫。
 
+**第二批（承《参考库评审》W1–W10）**：按 `docs/REFERENCE_LIBRARY_REVIEW_20261215.md`
+的十个工作包，把外部仓库里可借的**思想**逐条落成分层实现 —— 领域纯函数放
+`app/domain/`、编排放 `app/application/`、面板放 `app/ui/panels/`、预检脚本放
+`scripts/`。AGPL / GPL / 专有参考一律「只借结构与思路、代码全部重写」，不引入第二运行时、
+不引入重基础设施、不改事件存储模型。同时新增第 21 个面板「旧书导入」，把
+「抽取 → 待审回执 → 逐条批准」做成人工闸门。
+
 ### 世界线：分支创建走应用层用例（`app/application/create_branch.py`）
 
 - 面板 `timeline_ui._create_branch_novel` 不再自己拼 `meta.json`、自己算分支号、自己抄素材，
@@ -46,6 +53,195 @@
 - 新增 `tests/test_panel_package_move.py`（14 条）钉住：新目录是真实实现、旧目录只剩
   `__init__.py`、兼容层里没有类也没有相对再导出、全仓不再出现旧字面量、
   覆盖率 omit 的每条路径都真实存在。
+
+### W1 伏笔账本：从「摘要关键词」升级为结构化账本（`domain/foreshadow.py` + `application/foreshadow_ledger.py`）
+
+为什么：原先"未回收的伏笔"是从全局摘要里按关键词抓句子拼的 —— 同一句每章被重新抓出、
+已回收的也混在其中、埋了多久无从度量。
+
+- 新增 `app/domain/foreshadow.py`（纯函数，只依赖标准库）：`ForeshadowItem`
+  （`id / text / planted_chapter / resolved_chapter / status(open|resolved|abandoned) /
+  importance / tags / note`）与 `is_open_at` / `dormant_chapters` / `is_dormant` /
+  `apply_resolve` / `apply_abandon` / `normalize_item` / `validate_item` / `make_item_id`；
+  id 由「埋设章 + 文本 sha1 前 8 位」派生，同章同文本重复登记幂等；回收章早于埋设章、
+  未知重要度等非法输入抛 `ValueError`；
+- 新增 `app/application/foreshadow_ledger.py`：读写 `<作品>/memory/foreshadow.json`
+  （`version: 1`，原子写；损坏/缺失/标量 JSON 退回空账本并记告警），提供
+  `add / add_many / resolve / abandon / open_at / dormant / context_block / all`；
+  不依赖 `MemoryManager`，拿到作品目录即可用；
+- 三处接入：`build_context` 的「未回收伏笔」段优先读账本，无账本/账本无 open 条目时
+  回退原摘要关键词；`writing_stages` 的 PlotDesigner 输出里 `foreshadowing` 自动入账
+  （入账失败不影响主流程）；`consistency.check_all` 新增沉睡伏笔检查（默认 `max_idle=3`）；
+- 新增 `tests/test_foreshadow_ledger.py`：纯函数穷举、损坏降级、幂等、`context_block`
+  预算、上下文优先与回退、PlotDesigner 入账接线。
+
+### W2 连续性规则引擎：稳定 rule_id + 严重级 + 证据 + 建议（`domain/continuity_rules.py`）
+
+- 新增 `app/domain/continuity_rules.py`（纯函数）：已死角色在本章仍行动（critical，
+  仅当句子含名字且无回忆/遗物/幻象等提示词）、重要角色长期未在时间线出场（warning，
+  核心阈值 8 章 / 其他 12 章，可按参数覆盖）、时间线倒挂（事件章号晚于当前章）；
+  `rule_id` 为稳定常量，与既有句式规则共用同一套 id 词表；
+- `app/consistency.py`：`ConsistencyIssue` 增 `rule_id / severity / evidence / suggestion`
+  （位置参数与旧字段保持兼容，`as_dict` 原字段不动）；新增聚合入口
+  `check_all(novel_dir, chapter, text)` —— 句式检查 + 领域规则 + 沉睡伏笔一次汇总，
+  按 `(rule_id, evidence, character)` 去重，`summary` 三档互斥且覆盖全部；
+  `format_issues` 输出带图标与建议；旧 `check_chapter` 返回形状不破坏；
+- 新增 `tests/test_consistency_rules.py`：每条规则正反例、阈值边界、规则 id 冻结、
+  `check_all` 去重与汇总形状、旧输出回归。
+
+### W3 确定性文风体检：零 token 的可复现硬指标（`domain/prose.py` + `application/prose_check.py`）
+
+- 在既有 `app/domain/prose.py` 上补齐 `prose_metrics(text)`（字数、对话占比、句长、
+  段行数、AI 副词密度、过渡词密度、比喻密度）与 `prose_lint(text, thresholds=None)` /
+  `LintReport`：7 类规则（对话过少、超长句、段落过密、AI 副词密度、句首过渡词、
+  比喻密度、全知出戏词），仅全知出戏词为 `critical`；中英文两套默认阈值
+  （`DEFAULT_THRESHOLDS` / `DEFAULT_THRESHOLDS_EN`），可局部覆盖；
+- 新增 `app/application/prose_check.py`：审校阶段先跑体检，把报告并入审校输入与评审记录
+  （`ReviewRecord.lint` 往返保存）；`prose_lint_block` 默认关闭，开启时 `critical`
+  阻断通过并写入审校问题清单（`issues` 非列表时归一化成列表再追加，不崩）；
+- 新增 `app/application/config_read.py`：防御式读配置（兼容 `AppConfig` / dict / `None` /
+  测试替身）；`app/config_defaults.py` 增添加载键（含按题材覆盖的阈值表）与说明；
+- 新增 `tests/test_prose_lint.py`（指标口径、7 类结论、中英阈值、性能预算、配置接入、
+  审校注入）、`tests/test_quality_fitness.py` 中的阻断分支、`tests/test_review_policy.py`。
+
+### W4 章状态投影：事件 → 按章折叠的「当时状态」（`domain/chapter_state.py` + `application/chapter_state.py`）
+
+- 新增 `app/domain/chapter_state.py`：`normalize_change` / `changes_of` / `fold_state` /
+  `state_at` / `state_key` / `split_state_key`；时间线事件可选携带结构化 `changes`
+  （`subject_id / subject_type / field / to`），按章号折叠、同章后写胜出、`to=None`
+  删除字段、章号越界过滤；**无 `changes` 的描述性旧事件直接跳过** —— 不猜、不硬抽；
+- 新增 `app/application/chapter_state.py`：从 `memory/timeline/*.json` 读 `changes` 投影，
+  派生缓存写 `<作品>/memory/cache/chapter_state.json`（可删可重算，写失败只记告警），
+  `state_block` 渲染成给 Writer 的状态段落；
+- 三处接入：`build_context` 注入「当前状态」段（第 1 章跳过）；`consistency.check_all`
+  用投影覆盖角色生死字段（不覆盖 `age` 等非生死字段）；`create_branch` 把起点状态快照
+  写入分支元数据（见 W7）；
+- 新增 `tests/test_chapter_state.py`（折叠语义、读盘容错与缓存、三处接线）。
+
+### W5 记忆检索加权与索引三路合并（`app/memory_manager.py`）
+
+- 检索排序加入六个可解释因子：类型/条目重要度、时近性、强化度（引用计数归一）、
+  需求加权（query 命中人物/世界/情节/事实关键词表）、实体关注、章节距离；权重表集中为
+  模块常量；「检索即强化」——`retrieve_relevant` 命中的条目累加计数，低频批量落盘，
+  不进热路径；
+- 索引写入不再直接覆盖：读回磁盘上的最新索引 → 三路合并（dict 递归；带 `id` 的 list
+  按 id 合并且不丢删除项）→ 进程内锁 → `atomic_write_json`；
+  跨进程文件锁不做（桌面单进程），限制写进注释与文档；
+- 新增 `tests/test_memory_ranking.py`（五类查询 top 排序与权重覆盖）、
+  `tests/test_memory_index_merge.py`（两写者改不同字段/不同条目/删除项、同字段后写胜出）。
+
+### W6 评审综合分与审校轮次上限（`domain/quality.py` + `application/review_policy.py`）
+
+- 新增 `app/domain/quality.py`：`gaussian` / `length_score` / `lint_score` /
+  `fitness` / `fitness_breakdown` —— 把评审维度分、字数贴近度、文风体检、重复度合成
+  0–1 标量，缺失分量**重新归一**（没体检不会被算成 0 分）；
+- 新增 `app/application/review_policy.py`：`review_mode` / `review_fitness_threshold` /
+  `review_max_rounds` 防御式解析（`AppConfig`/dict/`None`/Mock 都安全，非法值退回保守默认）；
+- `app/application/collaboration.py`：默认**自由模式**行为完全不变（只看 `overall_score`
+  与原阈值）；设置阈值进入工业模式后，低于阈值的章节进入修订直至 `max_rounds` 封顶，
+  耗尽后 `needs_human_review=True` 交人工，不静默吞掉；`last_quality` 保留模型原分，
+  `last_fitness` 记录综合分；
+- `app/novel_agent.py`：每次调用从 `config` 现读（`__new__` 构造的测试替身缺 `config`
+  时按未配置处理），对外暴露 `last_chapter_fitness`；
+- 新增 `tests/test_quality_fitness.py`（数值边界、单调性、三分支、轮次上限）、
+  `tests/test_review_policy.py`（解析与 `NovelAgent` 接线）。
+
+### W7 世界线元数据与双序语义（`domain/lineage.py` + `domain/timeline.py`）
+
+- `app/domain/lineage.py`：`LineageRecord` 增加带默认值的 `fork_kind`
+  （`branch | time_travel | if_line | dream` 之一或空串，非法值归一为空）与
+  `fork_trigger`（自由文本原因）；`build_branch_record` / `from_meta` / `to_meta` 兼容
+  旧记录（缺省空串）；`apply_age_progression` / `apply_death_status` 保留为跨代变换；
+- `app/application/create_branch.py`：`create_branch(..., fork_kind="", fork_trigger="")`
+  透传；`app/lineage.py` 读取旧分支默认空串；分支面板 `lineage_panel.py` 展示
+  「回溯 · 第 12 章」一类标签；
+- `app/domain/timeline.py` + `app/timeline_store.py`：事件增加可选 `narrative_order`
+  （讲述序，缺省 = 章序）；时间线支持按「故事内安放顺序」或「讲述顺序」排序 ——
+  只影响视图排序，不改存储结构；`timeline_panel.py` 增加排序切换；
+- 新增 `tests/test_lineage_fork_meta.py`、`tests/test_timeline_ordering.py`，并扩展
+  `tests/test_create_branch.py`。
+
+### W8 技能库索引按需加载与自检（`app/skill_library.py` + `scripts/check_skills.py`）
+
+- `app/skill_library.py`：技能根存在 `INDEX.md` 时解析为 `Skill.index`（分类 → 文件清单），
+  `MatchResult` 增加「建议读取文件」列表 —— **只给清单、不预读正文**；解析告警进既有
+  `warnings` 字段；
+- `app/ui/panels/skill_library_panel.py` 展示按需读取建议与解析告警；
+- 新增 `scripts/check_skills.py`：校验 frontmatter 必填（`name` / `description`）、
+  `name` 唯一、`INDEX.md` 引用的文件真实存在、引用无死链、无控制字符、体积上限；
+  有问题退出码非 0；接入 `scripts/preflight.py` 作为可选步骤 —— 只检查**存在**的技能目录，
+  不存在则跳过（CI 没有用户技能目录，不会误红）；
+- 新增 `tests/test_skill_library_index.py`、`tests/test_check_skills_script.py`。
+
+### W9 能力注册表与工具治理（`application/tool_policy.py` + `application/tool_governance.py`）
+
+- `app/extension_registry.py` / `plugin_system.py` / `mcp_system.py`：插件与 MCP 条目增加
+  `capability` / `default_enabled` / `requires` 元数据（旧配置缺省字段自动兼容），
+  `enabled_capabilities()` 汇总已启用能力；`loaded_plugin_manager()` /
+  `loaded_mcp_manager()` 只读已存在实例、**不触发懒建**；
+- 新增 `app/application/tool_policy.py`：`DEFAULT_MAX_TOOL_ROUNDS = 30`、封顶 200、
+  `max_tool_rounds` 防御式解析、`validate_tool_payload`（必须能按 JSON 传输）、
+  `accepts_retry_error`、`capability_allowed`；
+- 新增 `app/application/tool_governance.py`：`ToolCallGovernor` —— 轮次预算（每章
+  `reset()`，超限只记一次诊断）、能力放行（与工具表同一条判据）、返回值校验失败时带
+  `_retry_error` 重试一次，仍失败则回报 `success=False` 而**不把坏值当结果**；
+  拒绝 reason：`capability_disabled` / `round_limit` / `invalid_payload`；
+- `app/novel_agent.py`：`Tool.capability`；`ToolRegistry.get` 与
+  `list_tools(..., enabled_capabilities=...)`（声明了未启用能力的工具不出现）；
+  `call_tool`（协作编排统一走受治理入口）/ `available_tools` / `enabled_capabilities`；
+  `_collaboration_deps` 的 `call_tool` 指向受治理入口；面板 `plugin_panel.py` 详情增「能力名」行；
+- 新增 `tests/test_tool_policy.py`、`tests/test_tool_governance.py`，扩展
+  `tests/test_extension_registry.py`、`tests/test_plugin_system.py`、`tests/test_mcp_system.py`。
+
+### W10 旧书导入：「抽取 → 待审回执 → 逐条批准」+ 第 21 个面板「旧书导入」
+
+为什么：把已有书稿读进来时，模型抽出的角色/设定/事件**是猜的** —— 直接写库会污染之后
+所有章节的上下文。所以抽取结果一律先落 `pending_import.json` 待审回执，人逐条批准才入库。
+
+- 新增 `app/application/import_book.py`（纯函数 + `ImportBook` 用例）：
+  - `read_source_text` 读 `.txt / .md / .markdown / .docx / .epub / .pdf`
+    （文本直读，其余复用 `ReadingManager.read_book`），20 MB 上限、12000 字抽取上限
+    （超长截断并在回执如实标注），编码按 `utf-8-sig` → `gb18030` 尝试；
+  - AI 按约定 JSON 结构抽取 `characters / world / timeline`；`parse_extraction` 显式守卫
+    顶层必须为对象（`is_list=False` 不拒数组，见 `test_parse_type_contract`），
+    `validate_extraction` 一次性收齐所有 schema 问题，带错误重试**一次**，仍不过 ⇒
+    失败且**不写盘**；
+  - `extract_items` 归一成带 `id / kind / name / value / snippet（≤200 字）/ status /
+    conflict / duplicate / decision / applied / applied_at` 的条目；
+  - `probe_existing` 对比库中同名角色 / 世界观 / 时间线：同名不同值 → `conflict`
+    （`existing` 旧值、`incoming` 新值与并列），完全相同 → `duplicate`（批准也不重复写）；
+  - `approve(item_id, choice="")`：冲突条目必须显式选 `new` 或 `old`，否则拒绝写入并回报；
+    已批准/已拒绝再点只回报状态（**幂等**，时间线不会多一条事件）；批准时重新核对现有库；
+    写入分别走 `MemoryManager.mutate_characters` / `save_settings` / `add_event`；
+    `reject(item_id)` 只改回执状态、绝不写库；
+  - 回执写盘走 `storage.atomic_write_json`（覆盖前备份），读取走 `load_receipt` 容错；
+- 新增 `app/ui/panels/import_panel.py`（第 21 个面板，`key="import"`，运维分组，`order=63`）：
+  选择旧书文件 / 开始抽取（`BackgroundRunner` 后台调用 AI，不卡界面）/ 可排序表格四列
+  （类型 · 名称 · 状态 · 冲突）/ 条目详情（状态、原文片段、抽取值、冲突的旧值/新值、
+  写入时间）/ 批准写入 · 采用新值写入 · 保留旧值写入 · 拒绝 —— 冲突两路按钮与
+  普通批准按条目状态启用/置灰，**面板自身不含业务判定**，只做编排与渲染；
+  `novel.opened / novel.closed` 事件与「刷新」重载且保留选中；
+- 接线：`app/ui/panels/registry.py` 的 `NATIVE_PANEL_MODULES` 追加
+  `app.ui.panels.import_panel`（原生面板 8 → 9，总数 20 → 21）；
+  `installer/novel_app.spec` 的 `hiddenimports` 追加面板与用例；
+  `pyproject.toml` 覆盖率 omit 追加 `app/ui/panels/import_panel.py`；
+  `tests/test_panel_package_move.py` 面板数断言 20 → 21；
+  `tests/test_panel_controls_mounted.py` 的 `EXPECTED` 增 `import`（7 按钮 + 2 小标题全挂载）；
+- 新增 `tests/test_import_book.py`（106 条：校验失败不落盘、拒绝即不写、批准写入且幂等、
+  冲突 new/old、重复条目不写、回执损坏/读写失败、文件读取分支）、
+  `tests/test_import_panel.py`（58 条：纯函数渲染、面板构建与挂载、选文件→抽取→回执、
+  逐条批准/拒绝/冲突、异常路径、刷新保留选中）。
+
+### 守卫与基线（W1–W10 配套）
+
+- `tests/test_memory_ranking.py` 的类名 `TestKeywordWeighting` 含跨词边界 `tK`
+  （`Tes`+`tK`），会被 CI 的 `-k "not Tk"` 静默剔除 —— 改名 `TestQueryTermWeights`；
+- `tests/test_chapter_timing.py` / `tests/test_regression_1119.py` 的最小工具表替身补
+  `get()`（工具治理器要求注册中心实现 `.get(name)` 与 `.call(name, **kw)`）；
+- `docs/MODULE_DEPENDENCY_MAP.md` 由 `scripts/module_graph.py` 重算；
+- 面板文档同步为 **21 面板 / 5 分组**（`app/ui/__init__.py`、`app/panels/__init__.py`、
+  `docs/PACKAGING_AND_PANEL_PLAYBOOK.md`、`docs/SKILL_LIBRARY.md` 等），新增
+  `docs/IMPORT_BOOK.md` 并登记进 `docs/README.md`。
 
 ## v3.4.2 (2026-12-04)
 

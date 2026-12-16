@@ -157,12 +157,17 @@ def create_branch(
     n_chapters: int,
     *,
     branch_id: str | None = None,
+    fork_kind: str = "",
+    fork_trigger: str = "",
 ) -> BranchPlan:
     """在 `parent_dir` 下创建分支子项目并写完初始元数据，返回 `BranchPlan`。
 
     只做"建目录 + 写 meta + 复制起点素材"；**不做**大纲/正文生成（那是 `timeline_ui`
     的 AI 流程）。`origin_chapter` 不合法时在建目录**之前**就抛 `ValueError`，
     因此失败不会留下半个分支目录。
+
+    `fork_kind` / `fork_trigger`（W7）说明"哪种分叉 / 为什么分叉"，写进
+    `meta.lineage`（受控词表与归一规则见 `domain.lineage`）；不传时与旧行为一致。
     """
     parent = Path(parent_dir)
     chapter = validate_checkpoint(parent, decision_point.get("chapter", 0))
@@ -174,7 +179,9 @@ def create_branch(
     (branch_dir / "chapters").mkdir(parents=True, exist_ok=True)
     (branch_dir / "summaries").mkdir(exist_ok=True)
 
-    record = build_branch_record(_parent_meta(parent), parent, bid, chapter, title)
+    record = build_branch_record(
+        _parent_meta(parent), parent, bid, chapter, title, fork_kind=fork_kind, fork_trigger=fork_trigger
+    )
     # 分支与父代**同一代**（另一条世界线），但对父代依然只读 —— 这两点由 record 决定，
     # 这里显式断言一次：若将来 `build_branch_record` 被改坏，建元数据时就炸而不是静默。
     assert record.kind == KIND_BRANCH and record.child_scope == SCOPE_READONLY_PARENT  # noqa: S101
@@ -191,6 +198,18 @@ def create_branch(
         "status": "pending",
         "lineage": record.as_dict(),
     }
+    # 分支起点的状态快照（W4）：父代时间线里有结构化 `changes` 时才有内容；
+    # 没有就**不写这个键**（保持老分支元数据的形状不变）。快照是起点事实，
+    # 之后分支自己写的事件不再回写这里。
+    try:
+        from app.application.chapter_state import project_state
+
+        snapshot = project_state(parent, chapter)["state"]
+    except Exception:  # noqa: BLE001 - 快照只是附加信息，坏了不能影响建分支
+        snapshot = {}
+    if snapshot:
+        meta["state_snapshot"] = snapshot
+
     write_branch_meta(branch_dir, meta)
     _copy_seed_data(parent, branch_dir)
 

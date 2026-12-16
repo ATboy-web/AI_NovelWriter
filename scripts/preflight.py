@@ -21,7 +21,9 @@
 1. `ruff check`          —— 静态检查
 2. `ruff format --check` —— 格式
 3. `module_graph --check`     —— 存在 hard 循环即失败
-4. `module_graph --check-doc` —— 文档过期：`--fix` 时自动重算并暂存
+4. `check_layering`           —— 分层单向依赖（基线之外的新增违规即失败）
+5. `module_graph --check-doc` —— 文档过期：`--fix` 时自动重算并暂存
+6. `check_skills`（可选）      —— 技能目录自检；默认技能目录不存在时自动跳过（退出码 0）
 """
 
 from __future__ import annotations
@@ -92,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     # 循环依赖不是唯一的分层坏味道：**反向**依赖（领域 import 面板、面板直调 AI）
     # 可以完全没有环。存量 8 处已入基线，出现新的就失败。
     ok &= _step("分层：单向依赖", *_run([py, str(SCRIPTS / "check_layering.py")]))
+    # 技能目录是**用户数据**（默认在 ~/.ai_novel_writer/skills）：目录不存在时
+    # check_skills 自己跳过并返回 0，所以这一步在干净机器 / CI 上也是绿的。
+    ok &= _step("技能目录自检（可选）", *_run([py, str(SCRIPTS / "check_skills.py")]))
 
     doc_code, doc_out = _run([py, str(SCRIPTS / "module_graph.py"), "--check-doc"])
     if doc_code != 0 and not args.no_fix:

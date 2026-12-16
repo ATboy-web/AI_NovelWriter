@@ -40,11 +40,18 @@ from app.domain.timeline import (  # noqa: F401 - 对外接口的一部分，已
     CONFIDENCE_HIGH,
     CONFIDENCE_LOW,
     EXTRACTION_SCHEMA_HINT,
+    SORT_MODE_LABELS,
+    SORT_MODES,
+    SORT_NARRATIVE,
+    SORT_STORY,
     SOURCE_AUTO,
     SOURCE_MANUAL,
     char_list_unique,
     extraction_prompt,
+    normalize_narrative_order,
+    normalize_sort_mode,
     parse_extraction_result,
+    sort_events,
 )
 from app.storage import atomic_write_json, read_json_with_backup, safe_filename
 
@@ -88,6 +95,8 @@ class TimelineEvent:
     novel_dir: str = ""
     #: 只读标记（父代事件在子代面板里灰显、禁止编辑）
     readonly: bool = False
+    #: 讲述序（W7）：事件**被讲述**的次序；`None` = 未指定，按章序（双序一致）
+    narrative_order: int | None = None
 
     @property
     def key(self) -> tuple[int, str]:
@@ -95,7 +104,7 @@ class TimelineEvent:
         return (int(self.chapter), self.event)
 
     def as_dict(self) -> dict:
-        return {
+        data = {
             "chapter": self.chapter,
             "event": self.event,
             "type": self.type,
@@ -107,6 +116,10 @@ class TimelineEvent:
             "source": self.source,
             "confidence": self.confidence,
         }
+        # 只在显式设了讲述序时落这个键：未设 / 旧数据写出的 JSON 与改动前逐字一致
+        if self.narrative_order is not None:
+            data["narrative_order"] = int(self.narrative_order)
+        return data
 
     @classmethod
     def from_record(cls, record: dict, **overrides: Any) -> "TimelineEvent":
@@ -130,6 +143,8 @@ class TimelineEvent:
             "arc": str(record.get("arc", "") or ""),
             "source": str(record.get("source", SOURCE_AUTO) or SOURCE_AUTO),
             "confidence": str(record.get("confidence", CONFIDENCE_HIGH) or CONFIDENCE_HIGH),
+            # 讲述序缺省/非法 → None（按章序），而不是伪造一个 0 章
+            "narrative_order": normalize_narrative_order(record.get("narrative_order")),
         }
         payload.update(overrides)
         return cls(**payload)
@@ -591,14 +606,26 @@ class TimelineStore:
 
     # ------------------------------------------------------------------ 视图一：章节轴
 
-    def chapter_axis(self, from_chapter: int = 0, to_chapter: int | None = None) -> list[dict]:
-        """视图一：按章聚合。每行 `{chapter, count, characters, events}`。"""
+    def ordered_events(self, by: Any = SORT_STORY) -> list[TimelineEvent]:
+        """全部事件按**安放序**（章号）或**讲述序**（`narrative_order`）排的视图。
+
+        只排序、不改存储（`TimelineEvent` 是 frozen，直接复用原对象）。
+        """
+        return sort_events(self._all_events(), by=by)
+
+    def chapter_axis(self, from_chapter: int = 0, to_chapter: int | None = None, by: Any = SORT_STORY) -> list[dict]:
+        """视图一：按章聚合。每行 `{chapter, count, characters, events}`。
+
+        `by` 只决定**章内事件**的排列：`story`（安放序，默认 = 旧行为）/ `narrative`（讲述序）。
+        章与章的顺序恒按章号（章节轴的定义就是按章聚合）。
+        """
+        mode = normalize_sort_mode(by)
         grouped: dict[int, list[TimelineEvent]] = {}
         for event in self.read_memory_events(from_chapter, to_chapter):
             grouped.setdefault(event.chapter, []).append(event)
         rows = []
         for chapter in sorted(grouped):
-            items = grouped[chapter]
+            items = sort_events(grouped[chapter], by=mode)
             chars: list[str] = []
             for item in items:
                 for name in item.characters:
@@ -617,33 +644,36 @@ class TimelineStore:
 
     # ------------------------------------------------------------------ 视图二：世界线与分支
 
-    def branch_tree(self) -> list[dict]:
+    def branch_tree(self, by: Any = SORT_STORY) -> list[dict]:
         """视图二：世界线 → 分支。返回 `[{name, file, branches:[{...}]}]`。
 
         `branches` 项来自 `generation_ui._auto_detect_decisions`，
-        字段为 `chapter/decision/chosen/alternative/story`。
+        字段为 `chapter/decision/chosen/alternative/story`；若原数据带 `narrative_order`
+        则原样透传并用于「讲述序」排序。`by` 默认 `story`（按章号，= 旧行为）。
         """
+        mode = normalize_sort_mode(by)
         tree: list[dict[str, Any]] = []
         for world in self.read_world_lines():
             branches: list[dict[str, Any]] = []
             for raw in world.get("branches") or []:
                 if not isinstance(raw, dict):
                     continue
-                branches.append(
-                    {
-                        "chapter": int(raw.get("chapter", 0) or 0),
-                        "decision": str(raw.get("decision", "") or ""),
-                        "chosen": str(raw.get("chosen", "") or ""),
-                        "alternative": str(raw.get("alternative", "") or ""),
-                        "story": str(raw.get("story", "") or ""),
-                    }
-                )
-            branches.sort(key=lambda b: b["chapter"])
+                item: dict[str, Any] = {
+                    "chapter": int(raw.get("chapter", 0) or 0),
+                    "decision": str(raw.get("decision", "") or ""),
+                    "chosen": str(raw.get("chosen", "") or ""),
+                    "alternative": str(raw.get("alternative", "") or ""),
+                    "story": str(raw.get("story", "") or ""),
+                }
+                order = normalize_narrative_order(raw.get("narrative_order"))
+                if order is not None:
+                    item["narrative_order"] = order
+                branches.append(item)
             tree.append(
                 {
                     "name": str(world.get("name") or ""),
                     "file": str(world.get("_file") or ""),
-                    "branches": branches,
+                    "branches": sort_events(branches, by=mode),
                     "chapters": list(world.get("chapters") or []),
                 }
             )
@@ -674,6 +704,9 @@ class TimelineStore:
                     "meta_ok": node["openable"],
                     "openable": node["openable"],
                     "reason": node["reason"],
+                    # 分叉类型 / 原因（W7）：旧分支没有这两个字段 → 空串
+                    "fork_kind": str(node.get("fork_kind", "") or ""),
+                    "fork_trigger": str(node.get("fork_trigger", "") or ""),
                 }
             )
         return out
@@ -831,18 +864,20 @@ class TimelineStore:
 
     # ------------------------------------------------------------------ 一次取数
 
-    def snapshot(self) -> TimelineSnapshot:
+    def snapshot(self, by: Any = SORT_STORY) -> TimelineSnapshot:
         """一次取回四个视图 + 摘要（**面板唯一该调的入口**）。
 
         内部全部走缓存，因此重复调用几乎零成本；但语义上它保证
-        「这一份数据是同一次读取的产物」。
+        「这一份数据是同一次读取的产物」。`by` 透传给事件 / 章节轴 / 分支树：
+        默认 `story`（安放序 = 旧行为），`narrative` 为讲述序（只影响排序，不改存储）。
         """
+        mode = normalize_sort_mode(by)
         events = self._all_events()
         tracks = self.character_tracks()
         return TimelineSnapshot(
-            events=list(events),
-            axis=self.chapter_axis(),
-            branches=self.branch_tree(),
+            events=sort_events(events, by=mode),
+            axis=self.chapter_axis(by=mode),
+            branches=self.branch_tree(by=mode),
             branch_dirs=self.branch_dirs(),
             tracks=tracks,
             chronicle=self.lineage_chronicle(),

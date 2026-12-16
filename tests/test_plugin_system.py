@@ -734,3 +734,71 @@ class TestPanelTk:
             assert "不可用" in panel._detail.get("1.0", tk.END)
         finally:
             root.destroy()
+
+
+# ====================================================================== 9. 能力元数据（W9）
+
+
+class TestPluginCapabilityMetadata:
+    """`plugin.json` 的 `capability` / `default_enabled` / `requires`。
+
+    老插件不写这三个键 → 按 `plugin:<name>` 兜底，零迁移。
+    """
+
+    def test_capability_defaults_to_kind_and_name(self, tmp_path):
+        plugin = ps.Plugin(_write_plugin(tmp_path / "a", "甲插件"))
+        assert plugin.capability == "plugin:甲插件"
+        assert plugin.default_enabled is False
+        assert plugin.requires == ()
+
+    def test_declared_metadata_is_read_from_plugin_json(self, tmp_path):
+        src = _write_plugin(
+            tmp_path / "b",
+            "乙插件",
+            config_extra={"capability": " plugin:custom ", "default_enabled": True, "requires": "mcp:a, mcp:b"},
+        )
+        plugin = ps.Plugin(src)
+        assert plugin.capability == "plugin:custom"
+        assert plugin.default_enabled is True
+        assert plugin.requires == ("mcp:a", "mcp:b")
+
+    def test_blank_capability_falls_back_to_default(self, tmp_path):
+        src = _write_plugin(tmp_path / "c", "丙插件", config_extra={"capability": "   "})
+        assert ps.Plugin(src).capability == "plugin:丙插件"
+
+    def test_info_exposes_capability_metadata(self, tmp_path):
+        src = _write_plugin(tmp_path / "d", "丁插件", config_extra={"requires": ["plugin:x"]})
+        info = ps.Plugin(src).info()
+        assert info["capability"] == "plugin:丁插件"
+        assert info["default_enabled"] is False
+        assert info["requires"] == ["plugin:x"]
+
+    def test_enabled_capabilities_only_counts_loaded_enabled_plugins(self, tmp_path, manager):
+        manager.install(str(_write_plugin(tmp_path / "s1", "甲", config_extra={"capability": "plugin:shared"})))
+        manager.install(str(_write_plugin(tmp_path / "s2", "乙", config_extra={"capability": "plugin:shared"})))
+        manager.install(str(_write_plugin(tmp_path / "s3", "丙", config_extra={"capability": "plugin:丙"})))
+        assert manager.enabled_capabilities() == [], "没启用就没有能力"
+
+        manager.enable("甲")
+        manager.enable("乙")
+        assert manager.enabled_capabilities() == ["plugin:shared"], "同名能力去重"
+
+        manager.enable("丙")
+        # 弄坏入口 → 加载失败（状态仍是启用）⇒ 它的能力不能再进表
+        (manager.plugins_dir / "丙" / "main.py").write_text("def (:\n", encoding="utf-8")
+        manager.reload()
+        assert manager.enabled_capabilities() == ["plugin:shared"]
+
+    def test_loaded_manager_is_none_until_created(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ps, "_manager", None)
+        assert ps.loaded_plugin_manager() is None, "只读路径不能顺手懒建管理器（会 mkdir 用户目录）"
+
+        mgr = ps.PluginManager(plugins_dir=tmp_path / "plugins", state_file=tmp_path / "s.json")
+        monkeypatch.setattr(ps, "_manager", mgr)
+        assert ps.loaded_plugin_manager() is mgr
+
+    def test_detail_lines_show_capability_and_requires(self, tmp_path):
+        info = ps.Plugin(_write_plugin(tmp_path / "e", "戊插件", config_extra={"requires": ["mcp:a"]})).info()
+        assert ("能力名", "plugin:戊插件（依赖：mcp:a）") in plugin_detail_lines(info)
+        assert ("能力名", "plugin:己") in plugin_detail_lines({"name": "己", "capability": "plugin:己"})
+        assert all(key != "能力名" for key, _v in plugin_detail_lines({"name": "旧信息"}))

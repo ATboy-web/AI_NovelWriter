@@ -338,6 +338,16 @@ class ChapterAnalysisPanelMixin:
         """分析章节内容，推荐适用的创作工具"""
         recommendations = []
 
+        # W3 文风体检（确定性，零 token）：指标条 + 违规列表 + 建议
+        try:
+            from app.application.prose_check import prose_summary
+
+            lint_text = prose_summary(content, config=getattr(self, "config", None))
+            if lint_text:
+                recommendations.append("【文风体检（确定性）】\n" + lint_text)
+        except Exception as exc:  # noqa: BLE001 - 体检是增强信息，失败不影响推荐
+            self._log(f"文风体检失败: {exc}")
+
         # 战斗场景检测
         battle_keywords = ["战", "斗", "杀", "剑", "刀", "拳", "攻", "击", "斩", "劈", "刺"]
         battle_count = sum(1 for kw in battle_keywords if kw in content)

@@ -450,6 +450,23 @@ class TestProseCheck:
         assert raised is not None and raised.codes() == []
 
 
+class TestProseSummary:
+    def test_summary_contains_metrics_and_findings(self):
+        from app.application.prose_check import prose_summary
+
+        clean = prose_summary("“走吧。”她说。\n他点点头，推开了门。")
+        bad = prose_summary("众所周知，这座城已经建了三百年。")
+
+        assert "文风体检" in clean and "未发现明显文风问题" in clean
+        assert "omniscient_narration" in bad and "建议：" in bad
+
+    def test_summary_is_empty_when_disabled_or_blank(self):
+        from app.application.prose_check import prose_summary
+
+        assert prose_summary("众所周知。", config={"prose_lint_enabled": False}) == ""
+        assert prose_summary("   \n  ") == ""
+
+
 # ============================================================ 审校阶段接线
 
 

@@ -9,8 +9,8 @@
 | 指标 | 值 |
 |---|---|
 | 内部模块数 | 152 |
-| 依赖边数 | 435 |
-| 其中函数内延迟导入 | 84 |
+| 依赖边数 | 436 |
+| 其中函数内延迟导入 | 85 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -225,7 +225,7 @@
 | `ui.panels.batch_ops_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`ui_style` |
 | `ui.panels.biography_panel` | 🔴`async_runner`, 🔴`biography`, 🔴`events`, 🔴`timeline_store`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
 | `ui.panels.bridges_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
-| `ui.panels.chapter_analysis_panel` | 🔴`app`, 🔴`dialogs`, 🔴`ui_style` |
+| `ui.panels.chapter_analysis_panel` | 🔴`app`, ⚪`application.prose_check`, 🔴`dialogs`, 🔴`ui_style` |
 | `ui.panels.descriptions_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `ui.panels.dialogue_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
 | `ui.panels.elements_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |

@@ -232,7 +232,7 @@
   `tests/test_import_panel.py`（58 条：纯函数渲染、面板构建与挂载、选文件→抽取→回执、
   逐条批准/拒绝/冲突、异常路径、刷新保留选中）。
 
-### 接线收口：一致性检查进入审校输出与工具（W1/W2）
+### 接线收口：一致性检查与文风体检进入生产界面（W1–W3）
 
 - `app/generation_ui.py` 的 `_review_context` 从 `check_chapter`（只查句式与时间线
   sanity）改为带配置的 `check_consistency`：已死角色仍行动 / 角色长期缺席 /
@@ -246,7 +246,12 @@
   新增 `core_gap` / `other_gap` 参数透传领域规则；
 - 新增 `app/application/consistency_policy.py`（阈值解析 + 带配置的检查入口）与
   `tests/test_consistency_policy.py`（17 条：默认值互校、全局键 / 题材覆盖 /
-  非法值逐层回退、阈值到达规则、工具与 UI 接线守卫及异常兜底）。
+  非法值逐层回退、阈值到达规则、工具与 UI 接线守卫及异常兜底）；
+- 章节分析面板（`app/ui/panels/chapter_analysis_panel.py`）接入 W3 文风体检：
+  `_analyze_chapter_content` 优先输出「【文风体检（确定性）】」指标条与违规/建议列表
+  （`prose_check.prose_summary`，支持 `prose_lint_enabled` 关闭与题材阈值）；
+  体检失败只记日志、不影响原有工具推荐。新增 `tests/test_chapter_analysis_lint.py`
+  （3 条）与 `tests/test_prose_lint.py::TestProseSummary`（2 条）。
 
 ### 守卫与基线（W1–W10 配套）
 

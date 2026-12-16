@@ -1,11 +1,16 @@
-"""章节分析面板混入"""
+"""章节分析面板混入（含 W3 文风体检：指标条 + 违规列表 + 点击定位原句）。"""
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, ttk
 
 from app import dialogs
+from app.application.prose_view import ProseView, build_prose_view, locate_indices
 from app.ui_style import UIStyle
+
+#: 指标条画布尺寸（与面板其它行高协调；过宽会把标签挤出可视区）
+LINT_BAR_WIDTH = 180
+LINT_BAR_HEIGHT = 9
 
 
 class ChapterAnalysisPanelMixin:
@@ -71,6 +76,67 @@ class ChapterAnalysisPanelMixin:
             state=tk.DISABLED,
         )
         self.ch_preview.pack(fill=tk.X, pady=3)
+
+        # ---- W3 文风体检：指标条 + 违规列表（点击定位原句）----
+        lint_header = tk.Frame(f, bg=C["bg_dark"])
+        lint_header.pack(fill=tk.X, pady=(10, 0))
+        tk.Label(
+            lint_header,
+            text="文风体检（确定性）",
+            font=UIStyle.font("label_bold"),
+            bg=C["bg_dark"],
+            fg=C["accent_light"],
+        ).pack(side=tk.LEFT)
+        self.ch_lint_summary = tk.Label(
+            lint_header,
+            text="选择章节或点击「分析当前章节」查看",
+            font=UIStyle.font("caption"),
+            bg=C["bg_dark"],
+            fg=C["text_muted"],
+            anchor=tk.W,
+        )
+        self.ch_lint_summary.pack(side=tk.LEFT, padx=(8, 0))
+
+        self.ch_lint_metrics = tk.Frame(f, bg=C["bg_dark"])
+        self.ch_lint_metrics.pack(fill=tk.X, pady=(4, 0))
+        self._lint_metric_canvases = []
+        self._lint_rendered_metrics = []
+        self._lint_issue_rows = []
+
+        lint_tree_holder = tk.Frame(f, bg=C["bg_dark"])
+        lint_tree_holder.pack(fill=tk.X, pady=(4, 0))
+        self.ch_lint_tree = ttk.Treeview(
+            lint_tree_holder,
+            columns=("severity", "rule", "message"),
+            show="headings",
+            height=4,
+            selectmode="browse",
+            style="Panel.Treeview",
+        )
+        for column, heading, width, stretch in (
+            ("severity", "程度", 78, False),
+            ("rule", "规则", 128, False),
+            ("message", "问题", 420, True),
+        ):
+            self.ch_lint_tree.heading(column, text=heading)
+            self.ch_lint_tree.column(column, width=width, anchor=tk.W, stretch=stretch)
+        lint_scroll = ttk.Scrollbar(lint_tree_holder, orient=tk.VERTICAL, command=self.ch_lint_tree.yview)
+        self.ch_lint_tree.configure(yscrollcommand=lint_scroll.set)
+        self.ch_lint_tree.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        lint_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.ch_lint_tree.bind("<<TreeviewSelect>>", self._on_lint_issue_select)
+
+        self.ch_lint_detail = tk.Label(
+            f,
+            text="选择一条违规可定位到原句",
+            font=UIStyle.font("caption"),
+            bg=C["bg_dark"],
+            fg=C["text_muted"],
+            anchor=tk.W,
+            justify=tk.LEFT,
+            wraplength=760,
+        )
+        self.ch_lint_detail.pack(fill=tk.X, pady=(2, 0))
 
         # 智能推荐区
         tk.Label(
@@ -330,23 +396,207 @@ class ChapterAnalysisPanelMixin:
                 self.ch_recommend.delete("1.0", tk.END)
                 self.ch_recommend.insert("1.0", recommendations)
                 self.ch_recommend.config(state=tk.DISABLED)
+                self._update_prose_lint(content)
 
             except Exception as e:
                 self._log(f"读取章节失败: {e}")
 
-    def _analyze_chapter_content(self, content: str) -> str:
-        """分析章节内容，推荐适用的创作工具"""
-        recommendations = []
+    # ------------------------------------------------------------------ W3 文风体检
 
-        # W3 文风体检（确定性，零 token）：指标条 + 违规列表 + 建议
+    def _novel_genre(self) -> str:
+        """当前作品的题材名（用于按题材覆盖阈值）；拿不到按空串（默认阈值）。"""
         try:
-            from app.application.prose_check import prose_summary
+            memory = getattr(self, "memory", None)
+            getter = getattr(memory, "get_meta", None)
+            if callable(getter):
+                return str(getter("genre", "") or "")
+        except Exception:  # noqa: BLE001 - 题材读取失败只影响覆盖，不影响体检
+            return ""
+        return ""
 
-            lint_text = prose_summary(content, config=getattr(self, "config", None))
-            if lint_text:
-                recommendations.append("【文风体检（确定性）】\n" + lint_text)
-        except Exception as exc:  # noqa: BLE001 - 体检是增强信息，失败不影响推荐
+    def _update_prose_lint(self, content: str) -> ProseView:
+        """构建并渲染文风体检视图；任何异常都只降级显示，不阻断章节分析。"""
+        try:
+            view = build_prose_view(content, config=getattr(self, "config", None), genre=self._novel_genre())
+        except Exception as exc:  # noqa: BLE001 - 体检是增强信息
             self._log(f"文风体检失败: {exc}")
+            view = ProseView(
+                enabled=False,
+                has_content=False,
+                language="zh",
+                summary=f"文风体检失败（已忽略）：{exc}",
+            )
+        self._lint_view = view
+        try:
+            self._render_lint_view(view)
+        except Exception as exc:  # noqa: BLE001 - 控件已销毁/环境异常都不该炸主流程
+            self._log(f"文风体检渲染失败: {exc}")
+        return view
+
+    def _render_lint_view(self, view: ProseView) -> None:
+        summary = getattr(self, "ch_lint_summary", None)
+        if summary is None:
+            return
+        C = UIStyle.COLORS
+        summary.config(text=view.summary, fg=C["text_muted"])
+        self._clear_lint_highlights()
+        self._render_lint_metrics(view)
+        self._render_lint_issues(view)
+        detail = getattr(self, "ch_lint_detail", None)
+        if detail is not None:
+            detail.config(text="选择一条违规可定位到原句" if view.issues else "没有需要定位的违规")
+
+    def _clear_lint_highlights(self) -> None:
+        for widget in (getattr(self, "content_text", None), getattr(self, "ch_preview", None)):
+            if widget is None:
+                continue
+            try:
+                widget.tag_remove("lint_hit", "1.0", tk.END)
+            except tk.TclError:
+                continue
+
+    def _render_lint_metrics(self, view: ProseView) -> None:
+        frame = getattr(self, "ch_lint_metrics", None)
+        if frame is None:
+            return
+        C = UIStyle.COLORS
+        for child in frame.winfo_children():
+            child.destroy()
+        canvases: list[tk.Canvas] = []
+        rendered: list = []
+        if view.metrics:
+            fill_colors = {
+                "ok": C["success"],
+                "warn": C["warning"],
+                "skip": C["text_muted"],
+                "info": C["accent"],
+            }
+            for row in view.metrics:
+                line = tk.Frame(frame, bg=C["bg_dark"])
+                line.pack(fill=tk.X, pady=1)
+                tk.Label(
+                    line,
+                    text=row.label,
+                    width=10,
+                    anchor=tk.W,
+                    font=UIStyle.font("caption"),
+                    bg=C["bg_dark"],
+                    fg=C["text_secondary"],
+                ).pack(side=tk.LEFT)
+                canvas = tk.Canvas(
+                    line,
+                    width=LINT_BAR_WIDTH,
+                    height=LINT_BAR_HEIGHT,
+                    bg=C["bg_card"],
+                    highlightthickness=0,
+                    bd=0,
+                )
+                canvas.pack(side=tk.LEFT, padx=(4, 6))
+                if row.bar_ratio > 0:
+                    canvas.create_rectangle(
+                        0,
+                        0,
+                        int(LINT_BAR_WIDTH * row.bar_ratio),
+                        LINT_BAR_HEIGHT,
+                        fill=fill_colors.get(row.status, C["accent"]),
+                        outline="",
+                    )
+                if row.limit_ratio is not None:
+                    x = int(LINT_BAR_WIDTH * row.limit_ratio)
+                    canvas.create_line(x, 0, x, LINT_BAR_HEIGHT, fill=C["text_primary"], width=1)
+                text = f"{row.display} · {row.limit_display}" + (f" · {row.hint}" if row.hint else "")
+                tk.Label(
+                    line,
+                    text=text,
+                    font=UIStyle.font("caption"),
+                    bg=C["bg_dark"],
+                    fg=C["warning_text"] if row.status == "warn" else C["text_secondary"],
+                ).pack(side=tk.LEFT)
+                canvases.append(canvas)
+                rendered.append(row)
+        self._lint_metric_canvases = canvases
+        self._lint_rendered_metrics = rendered
+
+    def _render_lint_issues(self, view: ProseView) -> None:
+        tree = getattr(self, "ch_lint_tree", None)
+        rows = list(view.issues)
+        self._lint_issue_rows = rows
+        if tree is None:
+            return
+        C = UIStyle.COLORS
+        tree.tag_configure("critical", foreground=C["error_text"])
+        tree.tag_configure("warning", foreground=C["warning_text"])
+        for item in tree.get_children():
+            tree.delete(item)
+        for idx, row in enumerate(rows):
+            tree.insert(
+                "",
+                tk.END,
+                iid=str(idx),
+                values=(row.badge, row.label, row.message),
+                tags=(row.severity,),
+            )
+
+    def _highlight_evidence(self, evidence: str) -> bool:
+        """把违规原句在编辑区（优先）或章节预览里高亮并滚动到可见；找到返回 True。"""
+        if not str(evidence or "").strip():
+            return False
+        for widget in (getattr(self, "content_text", None), getattr(self, "ch_preview", None)):
+            if widget is None:
+                continue
+            try:
+                text = widget.get("1.0", "end-1c")
+            except tk.TclError:
+                continue
+            indices = locate_indices(text, evidence)
+            if indices is None:
+                continue
+            start, end = indices
+            try:
+                widget.tag_configure(
+                    "lint_hit", background=UIStyle.COLORS["warning"], foreground=UIStyle.COLORS["bg_dark"]
+                )
+                widget.tag_remove("lint_hit", "1.0", tk.END)
+                widget.tag_add("lint_hit", start, end)
+                widget.see(start)
+            except tk.TclError:
+                continue
+            self._log(f"已定位违规原句：{start}-{end}")
+            return True
+        return False
+
+    def _on_lint_issue_select(self, _event=None) -> None:
+        """选中违规行：详情区展示原句/建议，并尝试在正文中定位该句。"""
+        tree = getattr(self, "ch_lint_tree", None)
+        if tree is None:
+            return
+        selection = tree.selection()
+        if not selection:
+            return
+        try:
+            index = int(selection[0])
+        except (TypeError, ValueError):
+            return
+        rows = getattr(self, "_lint_issue_rows", [])
+        if not 0 <= index < len(rows):
+            return
+        row = rows[index]
+        found = self._highlight_evidence(row.evidence)
+        missing = "" if found else "\n（未在当前编辑区/预览中找到原句，可能正文已被修改）"
+        detail = getattr(self, "ch_lint_detail", None)
+        if detail is not None:
+            lines = [f"【{row.label}】{row.message}"]
+            if row.evidence:
+                lines.append(f"原句：{row.evidence}")
+            if row.suggestion:
+                lines.append(f"建议：{row.suggestion}")
+            detail.config(text="\n".join(lines) + missing)
+
+    # ------------------------------------------------------------------ 工具推荐
+
+    def _analyze_chapter_content(self, content: str) -> str:
+        """分析章节内容，推荐适用的创作工具（文风体检由 `_update_prose_lint` 单独渲染）"""
+        recommendations = []
 
         # 战斗场景检测
         battle_keywords = ["战", "斗", "杀", "剑", "刀", "拳", "攻", "击", "斩", "劈", "刺"]
@@ -436,6 +686,7 @@ class ChapterAnalysisPanelMixin:
         self.ch_recommend.delete("1.0", tk.END)
         self.ch_recommend.insert("1.0", recommendations)
         self.ch_recommend.config(state=tk.DISABLED)
+        self._update_prose_lint(content)
 
     def _load_chapter_to_editor(self):
         """加载选中章节到编辑区"""

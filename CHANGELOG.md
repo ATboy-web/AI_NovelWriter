@@ -247,11 +247,24 @@
 - 新增 `app/application/consistency_policy.py`（阈值解析 + 带配置的检查入口）与
   `tests/test_consistency_policy.py`（17 条：默认值互校、全局键 / 题材覆盖 /
   非法值逐层回退、阈值到达规则、工具与 UI 接线守卫及异常兜底）；
-- 章节分析面板（`app/ui/panels/chapter_analysis_panel.py`）接入 W3 文风体检：
-  `_analyze_chapter_content` 优先输出「【文风体检（确定性）】」指标条与违规/建议列表
-  （`prose_check.prose_summary`，支持 `prose_lint_enabled` 关闭与题材阈值）；
-  体检失败只记日志、不影响原有工具推荐。新增 `tests/test_chapter_analysis_lint.py`
-  （3 条）与 `tests/test_prose_lint.py::TestProseSummary`（2 条）。
+- 文风体检面板完整落地（W3「指标条与违规列表」）：
+  - 新增 `app/application/prose_view.py`（展示模型，纯函数）：`MetricRow` / `IssueRow` /
+    `ProseView` + `build_prose_view` —— 6 项指标条（对话占比下限、最长句、段内最多句数、
+    AI 腔副词密度、句首过渡词密度、比喻密度）带实测值/阈值/0–1 柱宽与阈值刻度/
+    ok·warn·skip 状态（短稿明说「样本不足」）；违规行 critical 优先排序、中文规则名、
+    🔴/🟡 徽标、原句与建议；`locate_span` / `locate_index` / `locate_indices` 把原句
+    还原成字符区间与 Tk Text `行.列` 索引（精确匹配失败时按行退化，小于 4 字的行不
+    参与匹配）；开关关闭 / 空文本 / 题材覆盖均有明确状态；
+  - 改造 `app/ui/panels/chapter_analysis_panel.py`：新增文风体检区 —— 摘要行 + 6 根
+    Canvas 指标条（按状态着色的填充条 + 阈值刻度线 + 实测/阈值文本）+ `ttk.Treeview`
+    违规表（程度 · 规则 · 问题，critical/warning 语义文字色）+ 详情行；选中违规行
+    展开原句/建议并高亮、滚动到编辑区（优先）或章节预览中的原句，找不到时详情明说；
+    重新分析清理旧高亮；开关关闭清空指标条与违规表；`build_prose_view` 或渲染抛异常
+    只记日志并在摘要行降级显示，不影响章节读取与工具推荐；题材从作品 meta 读取并套
+    用 `prose_lint_genre_thresholds`；
+  - 新增 `tests/test_prose_view.py`（17 条，展示模型 100% 覆盖）与
+    `tests/test_chapter_analysis_lint.py`（16 条真实 Tk：构建/渲染/阈值覆盖/开关关闭/
+    点击定位编辑区与预览/原句失效提示/异常降级/真实旧面板适配器路径）。
 
 ### 守卫与基线（W1–W10 配套）
 

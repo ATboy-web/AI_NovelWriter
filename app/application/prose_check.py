@@ -23,7 +23,6 @@ from app.domain.prose import LintReport, prose_lint
 __all__ = [
     "lint_block_enabled",
     "lint_enabled",
-    "prose_summary",
     "review_prose_lint",
     "thresholds_for_genre",
 ]
@@ -58,11 +57,3 @@ def review_prose_lint(content: str, *, config: Any = None, genre: str = "") -> O
     if not lint_enabled(config):
         return None
     return prose_lint(content, thresholds_for_genre(config, genre) or None)
-
-
-def prose_summary(content: str, *, config: Any = None, genre: str = "") -> str:
-    """给面板展示的一段可读体检摘要（指标条 + 违规列表）；开关关闭/空文本返回空串。"""
-    report = review_prose_lint(content, config=config, genre=genre)
-    if report is None or not str(content or "").strip():
-        return ""
-    return report.format_text()

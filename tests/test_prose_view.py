@@ -45,6 +45,61 @@ BAD_NARRATIVE = "众所周知，这座城已经建了三百年。\n" + "\n".join
 
 DENSITY_TEXT = "然而他仿佛看见了什么。\n仿佛一切都慢了下来。"
 
+# 英文合格稿（660 非空白字符、对白占比 66%，逐句 ≤30 词、段 ≤4 句、无禁词）
+EN_CLEAN = "\n".join(
+    [
+        "“Are you waiting for the ferry?” the old man asked.",
+        "“Yes,” she said. “Do you know when it arrives?”",
+        "“Before dark,” he said. “It always comes before dark.”",
+        "“Where are you going?” she asked.",
+        "“Across,” the man said. “My brother lives on the other side.”",
+        "“I have never been across,” she said. “Is it very different?”",
+        "“Not very,” he said. “The houses are smaller. The wind is the same.”",
+        "“My name is Mara,” she said. “What is your name?”",
+        "“People call me the ferryman,” he said. “That is enough.”",
+        "“Do you have a boat of your own?” she asked.",
+        "“I did once,” he said. “Now I row for the village.”",
+        "“Why did you sell it?” she asked.",
+        "“I needed the money,” he said. “And the river is wide.”",
+        "She looked at the water and pulled her coat tighter.",
+        "“Will you come back?” he asked.",
+        "“I think so,” she said. “My aunt is waiting for me.”",
+    ]
+)
+
+# 英文坏稿：全知旁白 + 无对白 + 6 句墙段 + AI 副词/句首过渡词超密度（默认英文阈值）
+EN_BAD = "\n".join(
+    [
+        "The reader may wonder why the old door was locked that night.",
+        "However, nobody in the house answered the bell at all.",
+        "However, the rain kept falling on the roof without stopping.",
+        "However, the hall remained empty and cold for a long time.",
+        "However, a lamp was burning on the table in the corner.",
+        "However, she waited by the window and said nothing more.",
+        "However, she did not answer him at all.",
+        "However, the door stayed shut until dawn.",
+        "Actually, the clock struck midnight and the house grew still.",
+        "Actually, a floorboard creaked somewhere above the stairs.",
+        "Actually, the wind pushed the shutter open and then closed it.",
+        "Actually, nobody came down the hall to check on the noise.",
+        "Actually, the fire had burned low and the room felt colder.",
+        "Actually, she thought about leaving but stayed by the window.",
+        "It was like a long dark corridor without doors and without windows, and it was like a story that had "
+        "no ending because the writer kept adding more rooms and more shadows and more old pictures on the wall "
+        "like a museum of forgotten things and nobody ever stopped him.",
+        "She looked like a stranger in that room. The floor seemed like ice. The sky was like ink. "
+        "The rain sounded like drums. The house stood like a tomb. The night felt like a dream.",
+        "She said nothing and waited for the morning to come.",
+    ]
+)
+
+# 英文超长句 + 比喻超密度（短文本，只触发这两条）
+EN_LONG = (
+    "It was like a dream and it was like a song and it was like a picture and it was like a story that "
+    "never ended because the writer kept writing and writing without stopping for anyone at all in the "
+    "whole wide world. It was like that."
+)
+
 
 def _row(view: ProseView, key: str) -> MetricRow:
     return next(row for row in view.metrics if row.key == key)
@@ -206,12 +261,75 @@ class TestBuildViewStates:
         assert _row(strict, "dialog_ratio").limit_display == "下限 99%"
         assert _row(other, "dialog_ratio").status == "ok", "未命中题材回落默认阈值"
 
-    def test_english_uses_word_unit_and_summary(self):
-        view = build_prose_view("The wind blew hard through the valley. It was cold that night.")
+    def test_english_clean_corpus_all_bars_ok_with_english_units(self):
+        view = build_prose_view(EN_CLEAN)
+
+        assert view.language == "en" and view.enabled and view.has_content
+        assert view.issues == ()
+        assert "660 字符" in view.summary and "英文" in view.summary and "未发现违规" in view.summary
+        assert all(row.status == "ok" for row in view.metrics)
+        assert _row(view, "dialog_ratio").display == "66%"
+        assert _row(view, "dialog_ratio").limit_display == "下限 25%"
+        assert _row(view, "max_sentence_len").display == "10 词"
+        assert _row(view, "max_sentence_len").limit_display == "上限 30 词"
+        assert _row(view, "max_para_sentences").limit_display == "上限 4 句"
+        for key, limit in (
+            ("ai_adverb_density", "上限 8.0/千字符"),
+            ("transition_density", "上限 6.0/千字符"),
+            ("metaphor_density", "上限 15.0/千字符"),
+        ):
+            assert _row(view, key).limit_display == limit
+            assert _row(view, key).display.endswith("/千字符")
+
+    def test_english_short_text_marks_dialog_skipped_in_char_units(self):
+        view = build_prose_view("The wind blew hard through the valley.")
+
+        dialog = _row(view, "dialog_ratio")
+        assert view.language == "en"
+        assert dialog.status == "skip"
+        assert "600 字符" in dialog.hint and "样本不足（需 ≥600 字）" not in dialog.hint
+
+    def test_english_bad_manuscript_bars_and_issue_rows(self):
+        view = build_prose_view(EN_BAD)
 
         assert view.language == "en"
-        assert "英文" in view.summary
-        assert "词" in _row(view, "max_sentence_len").limit_display
+        assert "字符" in view.summary and "英文" in view.summary and "项违规" in view.summary
+        assert view.issues[0].severity == "critical"
+        assert view.issues[0].badge == "🔴 阻断" and view.issues[0].label == "全知视角出戏词"
+        codes = [row.code for row in view.issues]
+        assert codes[0] == "omniscient_narration"
+        assert {"dialog_ratio_low", "paragraph_too_dense", "ai_adverb_density_high", "transition_overuse"} <= set(codes)
+        assert all(row.severity == "warning" for row in view.issues[1:])
+
+        assert _row(view, "dialog_ratio").status == "warn"
+        assert _row(view, "dialog_ratio").limit_display == "下限 25%"
+        assert _row(view, "max_para_sentences").status == "warn"
+        assert _row(view, "max_para_sentences").limit_display == "上限 4 句"
+        assert _row(view, "ai_adverb_density").status == "warn"
+        assert _row(view, "ai_adverb_density").display.endswith("/千字符")
+        assert _row(view, "transition_density").status == "warn"
+        assert _row(view, "transition_density").limit_display == "上限 6.0/千字符"
+
+        by_code = {row.code: row for row in view.issues}
+        assert "/ 千字符" in by_code["ai_adverb_density_high"].message
+        assert "/ 千字符" in by_code["transition_overuse"].message
+        assert "However" in by_code["transition_overuse"].suggestion
+        assert "the reader may" in by_code["omniscient_narration"].message
+
+    def test_english_long_and_metaphor_rows_use_word_and_char_units(self):
+        view = build_prose_view(EN_LONG)
+
+        assert view.language == "en"
+        codes = {row.code for row in view.issues}
+        assert {"long_sentences", "metaphor_overuse"} <= codes
+        long_row = next(row for row in view.issues if row.code == "long_sentences")
+        metaphor_row = next(row for row in view.issues if row.code == "metaphor_overuse")
+        assert "超过 30 词" in long_row.message and "字" not in long_row.message
+        assert "/ 千字符" in metaphor_row.message
+        assert _row(view, "max_sentence_len").status == "warn"
+        assert _row(view, "max_sentence_len").limit_display == "上限 30 词"
+        assert _row(view, "metaphor_density").status == "warn"
+        assert _row(view, "metaphor_density").display.endswith("/千字符")
 
     def test_unknown_severity_normalized_to_warning_and_sorted_stable(self):
         """领域报告若混入未知严重度：行模型按 warning 显示；critical 排最前。"""

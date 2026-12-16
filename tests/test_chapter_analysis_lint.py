@@ -35,6 +35,58 @@ BAD_TEXT = "众所周知，这座城已经建了三百年。\n" + "\n".join(
 )
 CLEAN_TEXT = "“走吧。”她说。\n他点点头，推开了门。"
 
+EN_CLEAN = "\n".join(
+    [
+        "“Are you waiting for the ferry?” the old man asked.",
+        "“Yes,” she said. “Do you know when it arrives?”",
+        "“Before dark,” he said. “It always comes before dark.”",
+        "“Where are you going?” she asked.",
+        "“Across,” the man said. “My brother lives on the other side.”",
+        "“I have never been across,” she said. “Is it very different?”",
+        "“Not very,” he said. “The houses are smaller. The wind is the same.”",
+        "“My name is Mara,” she said. “What is your name?”",
+        "“People call me the ferryman,” he said. “That is enough.”",
+        "“Do you have a boat of your own?” she asked.",
+        "“I did once,” he said. “Now I row for the village.”",
+        "“Why did you sell it?” she asked.",
+        "“I needed the money,” he said. “And the river is wide.”",
+        "She looked at the water and pulled her coat tighter.",
+        "“Will you come back?” he asked.",
+        "“I think so,” she said. “My aunt is waiting for me.”",
+    ]
+)
+
+EN_BAD = "\n".join(
+    [
+        "The reader may wonder why the old door was locked that night.",
+        "However, nobody in the house answered the bell at all.",
+        "However, the rain kept falling on the roof without stopping.",
+        "However, the hall remained empty and cold for a long time.",
+        "However, a lamp was burning on the table in the corner.",
+        "However, she waited by the window and said nothing more.",
+        "However, she did not answer him at all.",
+        "However, the door stayed shut until dawn.",
+        "Actually, the clock struck midnight and the house grew still.",
+        "Actually, a floorboard creaked somewhere above the stairs.",
+        "Actually, the wind pushed the shutter open and then closed it.",
+        "Actually, nobody came down the hall to check on the noise.",
+        "Actually, the fire had burned low and the room felt colder.",
+        "Actually, she thought about leaving but stayed by the window.",
+        "It was like a long dark corridor without doors and without windows, and it was like a story that had "
+        "no ending because the writer kept adding more rooms and more shadows and more old pictures on the wall "
+        "like a museum of forgotten things and nobody ever stopped him.",
+        "She looked like a stranger in that room. The floor seemed like ice. The sky was like ink. "
+        "The rain sounded like drums. The house stood like a tomb. The night felt like a dream.",
+        "She said nothing and waited for the morning to come.",
+    ]
+)
+
+EN_LONG = (
+    "It was like a dream and it was like a song and it was like a picture and it was like a story that "
+    "never ended because the writer kept writing and writing without stopping for anyone at all in the "
+    "whole wide world. It was like that."
+)
+
 
 @pytest.fixture
 def root():
@@ -385,3 +437,125 @@ class TestLegacyAdapterProductionPath:
         host.ch_lint_tree.selection_set("0")
         host._on_lint_issue_select()
         assert host.ch_preview.tag_ranges("lint_hit"), "点击违规应能在预览里定位原句"
+
+
+class TestEnglishManuscriptPanel:
+    """英文稿同样走同一份面板：6 根指标条用英文阈值与单位，违规表照常逐条展示与定位。"""
+
+    def test_english_clean_chapter_bars_and_summary_use_english_units(self, root, tmp_path):
+        host = _host(root, tmp_path, content=EN_CLEAN)
+
+        _select_file(host)
+
+        view = host._lint_view
+        assert view.language == "en"
+        assert "660 字符" in host.ch_lint_summary.cget("text")
+        assert "英文" in host.ch_lint_summary.cget("text")
+        assert "未发现违规" in host.ch_lint_summary.cget("text")
+        assert host.ch_lint_tree.get_children() == ()
+        assert len(host._lint_metric_canvases) == 6
+        assert all(row.status == "ok" for row in host._lint_rendered_metrics)
+
+        rows = {row.key: row for row in host._lint_rendered_metrics}
+        assert rows["dialog_ratio"].display == "66%"
+        assert rows["dialog_ratio"].limit_display == "下限 25%"
+        assert rows["max_sentence_len"].display == "10 词"
+        assert rows["max_sentence_len"].limit_display == "上限 30 词"
+        assert rows["max_para_sentences"].limit_display == "上限 4 句"
+        assert rows["ai_adverb_density"].limit_display == "上限 8.0/千字符"
+        assert rows["transition_density"].limit_display == "上限 6.0/千字符"
+        assert rows["metaphor_density"].limit_display == "上限 15.0/千字符"
+        assert rows["ai_adverb_density"].display.endswith("/千字符")
+
+    def test_english_bad_chapter_renders_bars_violation_table_and_preview_highlight(self, root, tmp_path):
+        host = _host(root, tmp_path, content=EN_BAD)
+
+        _select_file(host)
+
+        summary = host.ch_lint_summary.cget("text")
+        assert " 字符 · " in summary and "英文" in summary
+        assert "项违规（阻断 1" in summary
+
+        rows = {row.key: row for row in host._lint_rendered_metrics}
+        assert rows["dialog_ratio"].status == "warn"
+        assert rows["dialog_ratio"].limit_display == "下限 25%"
+        assert rows["max_sentence_len"].status == "warn"
+        assert rows["max_sentence_len"].display == "50 词"
+        assert rows["max_sentence_len"].limit_display == "上限 30 词"
+        assert rows["max_para_sentences"].status == "warn"
+        assert rows["ai_adverb_density"].status == "warn"
+        assert rows["ai_adverb_density"].display.endswith("/千字符")
+        assert rows["transition_density"].status == "warn"
+        assert rows["transition_density"].limit_display == "上限 6.0/千字符"
+        assert len(host._lint_metric_canvases) == 6
+
+        table = _tree_rows(host)
+        assert table[0][0] == "🔴 阻断" and table[0][1] == "全知视角出戏词"
+        assert "the reader may" in table[0][2]
+        assert all(row[0] == "🟡 提示" for row in table[1:])
+        labels = {row[1] for row in table}
+        assert {"对话占比偏低", "段落过密", "AI腔副词偏多", "句首过渡词偏多"} <= labels
+        # 表格里的密度提示文案也用英文单位
+        by_code = {row.code: row for row in host._lint_view.issues}
+        assert "/ 千字符" in by_code["ai_adverb_density_high"].message
+        assert "/ 千字符" in by_code["transition_overuse"].message
+        assert "However / Moreover / Therefore" in by_code["transition_overuse"].suggestion
+
+        host.ch_lint_tree.selection_set("0")
+        host._on_lint_issue_select()
+
+        ranges = host.ch_preview.tag_ranges("lint_hit")
+        assert len(ranges) == 2 and "The reader may" in host.ch_preview.get(ranges[0], ranges[1])
+        detail = host.ch_lint_detail.cget("text")
+        assert "【全知视角出戏词】" in detail and "原句：" in detail and "建议：" in detail
+        assert "The reader may" in detail
+        assert any("已定位违规原句" in line for line in host.logs)
+
+    def test_english_warning_without_evidence_does_not_claim_sentence_missing(self, root, tmp_path):
+        host = _host(root, tmp_path, content=EN_BAD)
+        _select_file(host)
+
+        # 先选有原句的 critical 行产生高亮，再选没有原句的「对话占比偏低」
+        host.ch_lint_tree.selection_set("0")
+        host._on_lint_issue_select()
+        assert host.ch_preview.tag_ranges("lint_hit")
+
+        dialog_iid = next(
+            iid
+            for iid in host.ch_lint_tree.get_children()
+            if host.ch_lint_tree.item(iid, "values")[1] == "对话占比偏低"
+        )
+        host.ch_lint_tree.selection_set(dialog_iid)
+        host._on_lint_issue_select()
+
+        detail = host.ch_lint_detail.cget("text")
+        assert "【对话占比偏低】" in detail
+        assert "未在当前编辑区/预览中找到原句" not in detail
+        assert host.ch_preview.tag_ranges("lint_hit") == (), "切到无原句的违规行应清掉上一次高亮"
+
+    def test_english_long_sentence_and_metaphor_rows_show_word_and_char_units(self, root, tmp_path):
+        host = _host(root, tmp_path, content=EN_CLEAN)
+        host.content_text.insert("1.0", EN_LONG)
+
+        host._analyze_current_chapter()
+
+        by_code = {row.code: row for row in host._lint_view.issues}
+        assert {"long_sentences", "metaphor_overuse"} <= set(by_code)
+        assert "超过 30 词" in by_code["long_sentences"].message
+        assert "/ 千字符" in by_code["metaphor_overuse"].message
+        rows = {row.key: row for row in host._lint_rendered_metrics}
+        assert rows["max_sentence_len"].status == "warn"
+        assert rows["max_sentence_len"].display == "44 词"
+        assert rows["max_sentence_len"].limit_display == "上限 30 词"
+        assert rows["metaphor_density"].status == "warn"
+        assert rows["metaphor_density"].display.endswith("/千字符")
+
+        labels = [row[1] for row in _tree_rows(host)]
+        assert "超长句偏多" in labels and "比喻偏多" in labels
+        long_iid = next(
+            iid for iid in host.ch_lint_tree.get_children() if host.ch_lint_tree.item(iid, "values")[1] == "超长句偏多"
+        )
+        host.ch_lint_tree.selection_set(long_iid)
+        host._on_lint_issue_select()
+        assert host.content_text.tag_ranges("lint_hit"), "英文原句也要能在编辑区高亮定位"
+        assert "【超长句偏多】" in host.ch_lint_detail.cget("text")

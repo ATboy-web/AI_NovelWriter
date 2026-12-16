@@ -134,6 +134,9 @@ def _metric_rows(report: LintReport, config: Any, genre: str) -> List[MetricRow]
     thresholds = _merged_thresholds(report, config, genre)
     is_en = str(report.language or "").lower().startswith("en")
     char_unit = "词" if is_en else "字"
+    #: 英文稿的「字数」指非空白字符数；密度分母同理，统一显示「千字符」
+    char_label = "字符" if is_en else "字"
+    density_unit = "千字符" if is_en else "千字"
     rows: List[MetricRow] = []
 
     def upper_row(key: str, label: str, value: float, limit: float, display: str, limit_display: str) -> MetricRow:
@@ -158,7 +161,7 @@ def _metric_rows(report: LintReport, config: Any, genre: str) -> List[MetricRow]
     chars = int(metrics.get("chars", 0) or 0)
     if chars < min_chars:
         dialog_status = "skip"
-        dialog_hint = f"样本不足（需 ≥{min_chars} 字），暂不判定"
+        dialog_hint = f"样本不足（需 ≥{min_chars} {char_label}），暂不判定"
     elif dialog < dialog_min:
         dialog_status = "warn"
         dialog_hint = ""
@@ -219,8 +222,8 @@ def _metric_rows(report: LintReport, config: Any, genre: str) -> List[MetricRow]
                 label,
                 value,
                 limit,
-                f"{value:.1f}/千字",
-                f"上限 {limit:.1f}/千字",
+                f"{value:.1f}/{density_unit}",
+                f"上限 {limit:.1f}/{density_unit}",
             )
         )
     return rows
@@ -256,11 +259,12 @@ def _summary(report: LintReport, issues: List[IssueRow]) -> str:
     chars = int(metrics.get("chars", 0) or 0)
     sentences = int(metrics.get("sentence_count", 0) or 0)
     lang = _language_label(report.language)
+    char_label = "字符" if str(report.language or "").lower().startswith("en") else "字"
     if not issues:
-        return f"{chars} 字 · {sentences} 句 · {lang} · 未发现违规"
+        return f"{chars} {char_label} · {sentences} 句 · {lang} · 未发现违规"
     critical = sum(1 for row in issues if row.severity == "critical")
     warnings = len(issues) - critical
-    return f"{chars} 字 · {sentences} 句 · {lang} · {len(issues)} 项违规（阻断 {critical} / 提示 {warnings}）"
+    return f"{chars} {char_label} · {sentences} 句 · {lang} · {len(issues)} 项违规（阻断 {critical} / 提示 {warnings}）"
 
 
 def build_prose_view(content: str, *, config: Any = None, genre: str = "") -> ProseView:

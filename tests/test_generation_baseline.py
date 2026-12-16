@@ -256,7 +256,7 @@ class TestFiveAgentBaseline:
 
         # ---- 调用计划（成本基线）----
         assert ai.phases() == ["plot", "write", "review"], "自由模式一轮审校即通过，不得多调"
-        assert ai.prompt_chars() == 3011, "提示词总字符数变化必须显式更新基线（token 消耗代理指标）"
+        assert ai.prompt_chars() == 3015, "提示词总字符数变化必须显式更新基线（token 消耗代理指标）"
 
         # ---- W1 接线：账本伏笔进 Writer 上下文；情节分析出的伏笔入账 ----
         writer_system = ai.by_phase("write")[0]["system"]

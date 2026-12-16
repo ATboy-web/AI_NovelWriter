@@ -581,8 +581,13 @@ class ChapterAnalysisPanelMixin:
         if not 0 <= index < len(rows):
             return
         row = rows[index]
-        found = self._highlight_evidence(row.evidence)
-        missing = "" if found else "\n（未在当前编辑区/预览中找到原句，可能正文已被修改）"
+        self._clear_lint_highlights()
+        if row.evidence:
+            found = self._highlight_evidence(row.evidence)
+            missing = "" if found else "\n（未在当前编辑区/预览中找到原句，可能正文已被修改）"
+        else:
+            # 规则没有原句可定位（如对话占比偏低）：不把"没有证据"说成"找不到原句"
+            missing = ""
         detail = getattr(self, "ch_lint_detail", None)
         if detail is not None:
             lines = [f"【{row.label}】{row.message}"]

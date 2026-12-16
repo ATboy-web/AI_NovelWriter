@@ -285,13 +285,17 @@ class LintReport:
         }
 
     def format_text(self) -> str:
-        """渲染成人读文本（审校输入/面板用）。"""
+        """渲染成人读文本（审校输入/面板用）。英文稿的单位用「字符 / 词」。"""
         metrics = self.metrics
+        is_en = str(self.language or "").lower().startswith("en")
+        char_label = "字符" if is_en else "字数"
+        length_unit = "词" if is_en else "字"
         lines = [
             "文风体检",
             (
-                f"字数 {metrics.get('chars', 0)} / 对话占比 {metrics.get('dialog_ratio', 0):.0%}"
-                f" / 平均句长 {metrics.get('avg_sentence_len', 0)} / 最长句 {metrics.get('max_sentence_len', 0)}"
+                f"{char_label} {metrics.get('chars', 0)} / 对话占比 {metrics.get('dialog_ratio', 0):.0%}"
+                f" / 平均句长 {metrics.get('avg_sentence_len', 0)} {length_unit}"
+                f" / 最长句 {metrics.get('max_sentence_len', 0)} {length_unit}"
             ),
         ]
         for issue in self.issues:
@@ -492,6 +496,8 @@ def prose_lint(
 
     # 1) 全知视角出戏词 —— 唯一 critical：作者旁白直接打破沉浸，且可直接删改
     fold = lang == "en"
+    length_unit = "词" if fold else "字"
+    density_unit = "千字符" if fold else "千字"
     haystack = body.lower() if fold else body
     omni_terms = config.get("omniscient_terms") or ()
     omni_hits = [
@@ -537,7 +543,7 @@ def prose_lint(
                     code="long_sentences",
                     severity="warning",
                     message=(
-                        f"{len(over)}/{len(sentences)} 句超过 {sentence_max} 字（占比 {ratio:.0%}，"
+                        f"{len(over)}/{len(sentences)} 句超过 {sentence_max} {length_unit}（占比 {ratio:.0%}，"
                         f"上限 {float(config.get('long_sentence_ratio_max', 0.20)):.0%}）"
                     ),
                     evidence=longest[:40],
@@ -575,7 +581,8 @@ def prose_lint(
                 code="ai_adverb_density_high",
                 severity="warning",
                 message=(
-                    f"AI 腔副词密度 {adverb_density} / 千字（上限 {float(config.get('ai_adverb_max_per_1000', 8.0))}）"
+                    f"AI 腔副词密度 {adverb_density} / {density_unit}"
+                    f"（上限 {float(config.get('ai_adverb_max_per_1000', 8.0))}）"
                 ),
                 evidence="、".join(f"{term}×{count}" for term, count in top),
                 suggestion="删掉不承担信息的副词，改用具体动作或细节",
@@ -591,9 +598,14 @@ def prose_lint(
                 code="transition_overuse",
                 severity="warning",
                 message=(
-                    f"句首过渡词密度 {transition_density} / 千字（上限 {float(config.get('transition_max_per_1000', 6.0))}）"
+                    f"句首过渡词密度 {transition_density} / {density_unit}"
+                    f"（上限 {float(config.get('transition_max_per_1000', 6.0))}）"
                 ),
-                suggestion="删去句首的『然而/不过/因此』，让句子靠语义衔接",
+                suggestion=(
+                    "删去句首的 However / Moreover / Therefore，让句子靠语义衔接"
+                    if fold
+                    else "删去句首的『然而/不过/因此』，让句子靠语义衔接"
+                ),
                 value=transition_density,
             )
         )
@@ -613,7 +625,8 @@ def prose_lint(
                 code="metaphor_overuse",
                 severity="warning",
                 message=(
-                    f"比喻密度 {metaphor_density} / 千字（上限 {float(config.get('metaphor_max_per_1000', 12.0))}）"
+                    f"比喻密度 {metaphor_density} / {density_unit}"
+                    f"（上限 {float(config.get('metaphor_max_per_1000', 12.0))}）"
                 ),
                 evidence="、".join(f"{term}×{count}" for term, count in top),
                 suggestion="保留最新鲜的一两处比喻，其余改成直接描写",

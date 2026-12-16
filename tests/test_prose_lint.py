@@ -301,6 +301,67 @@ class TestLintRules:
         assert "transition_overuse" in report.codes()
 
 
+class TestEnglishCopyUnits:
+    """英文稿的所有展示文案用「字符 / 词 / 千字符」，不再混用中文的「字 / 千字」。"""
+
+    def test_english_format_text_uses_char_and_word_units(self):
+        report = LintReport(
+            language="en",
+            metrics={
+                "chars": 660,
+                "dialog_ratio": 0.66,
+                "avg_sentence_len": 6.2,
+                "max_sentence_len": 10,
+            },
+        )
+
+        text = report.format_text()
+
+        assert "字符 660" in text
+        assert "平均句长 6.2 词" in text and "最长句 10 词" in text
+        assert "字数 660" not in text
+
+    def test_english_density_messages_and_transition_suggestion(self):
+        report = prose_lint(
+            "However, he left. Actually, she stayed.",
+            {"transition_max_per_1000": 0.0, "ai_adverb_max_per_1000": 0.0},
+        )
+        by_code = {issue.code: issue for issue in report.issues}
+
+        assert report.language == "en"
+        assert "/ 千字符" in by_code["transition_overuse"].message
+        assert " / 千字（" not in by_code["transition_overuse"].message
+        assert "However / Moreover / Therefore" in by_code["transition_overuse"].suggestion
+        assert "/ 千字符" in by_code["ai_adverb_density_high"].message
+
+    def test_english_long_and_metaphor_messages_use_word_and_char_units(self):
+        text = (
+            "It was like a dream and it was like a song and it was like a picture and it was like a story "
+            "that never ended because the writer kept writing and writing without stopping for anyone at "
+            "all in the whole wide world. It was like that."
+        )
+        report = prose_lint(text)
+        by_code = {issue.code: issue for issue in report.issues}
+
+        assert report.language == "en"
+        assert {"long_sentences", "metaphor_overuse"} <= set(by_code)
+        assert "超过 30 词" in by_code["long_sentences"].message
+        assert "超过 30 字" not in by_code["long_sentences"].message
+        assert "/ 千字符" in by_code["metaphor_overuse"].message
+
+    def test_chinese_messages_keep_original_units_and_suggestion(self):
+        long_report = prose_lint("然而" + "这是一段没有任何标点的长句子" * 3 + "。")
+        density_report = prose_lint("然而他走了。" * 5)
+
+        long_issue = next(issue for issue in long_report.issues if issue.code == "long_sentences")
+        density_issue = next(issue for issue in density_report.issues if issue.code == "transition_overuse")
+
+        assert long_report.language == "zh" and density_report.language == "zh"
+        assert "超过 25 字" in long_issue.message
+        assert " / 千字（" in density_issue.message and "千字符" not in density_issue.message
+        assert "然而/不过/因此" in density_issue.suggestion
+
+
 class TestReportSerialization:
     def _report(self):
         issue = LintIssue(

@@ -232,6 +232,22 @@
   `tests/test_import_panel.py`（58 条：纯函数渲染、面板构建与挂载、选文件→抽取→回执、
   逐条批准/拒绝/冲突、异常路径、刷新保留选中）。
 
+### 接线收口：一致性检查进入审校输出与工具（W1/W2）
+
+- `app/generation_ui.py` 的 `_review_context` 从 `check_chapter`（只查句式与时间线
+  sanity）改为带配置的 `check_consistency`：已死角色仍行动 / 角色长期缺席 /
+  时间线倒挂 / 沉睡伏笔都进入审校报告，并带严重度图标与「建议：」；
+- `NovelAgent` 的 `check_consistency` 工具不再是只回报「内容长度」的纯桩：改为
+  调用同一入口对当前章内容真正跑完整检查；协作编排每轮审校后调用时传入
+  `chapter`；工具失败只记日志并返回说明，不影响生成主流程；
+- 阈值可配置（评审 §6.4）：`config_defaults` 新增 `consistency_max_idle` /
+  `consistency_absent_core_gap` / `consistency_absent_other_gap` 与按题材覆盖的
+  `consistency_genre_thresholds`（与文风体检的题材覆盖同口径）；`check_all`
+  新增 `core_gap` / `other_gap` 参数透传领域规则；
+- 新增 `app/application/consistency_policy.py`（阈值解析 + 带配置的检查入口）与
+  `tests/test_consistency_policy.py`（17 条：默认值互校、全局键 / 题材覆盖 /
+  非法值逐层回退、阈值到达规则、工具与 UI 接线守卫及异常兜底）。
+
 ### 守卫与基线（W1–W10 配套）
 
 - `tests/test_memory_ranking.py` 的类名 `TestKeywordWeighting` 含跨词边界 `tK`

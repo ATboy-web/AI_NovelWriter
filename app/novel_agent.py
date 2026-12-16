@@ -409,7 +409,7 @@ class NovelAgent:
             Tool(
                 "check_consistency",
                 "检查一致性",
-                lambda content="": f"一致性检查完成, 内容长度:{len(content)}",
+                lambda content="", chapter=0: self._check_consistency(content, chapter),
                 category="reviewer",
             )
         )
@@ -590,6 +590,44 @@ class NovelAgent:
         except Exception as e:  # noqa: BLE001 - 同上
             self.log(f"[MCP] 调用工具失败: {e}")
             return {"ok": False, "message": f"调用 MCP 工具失败: {e}"}
+
+    def _check_consistency(self, content: str = "", chapter: Any = 0) -> str:
+        """工具入口：对本章内容跑**真实**连续性检查（句式 + W1/W2 规则 + 伏笔），返回人读报告。
+
+        统一走 `app.application.consistency_policy.check_consistency`：阈值从配置
+        （含题材覆盖）读取，与审校输出用的是同一套判据。任何失败都只记日志并
+        返回说明 —— 它是每轮审校后的自动检查，不能把生成主流程带崩。
+        """
+        try:
+            from app.application.consistency_policy import check_consistency
+            from app.consistency import format_issues
+
+            memory = self.memory
+            novel_dir = getattr(memory, "novel_dir", None)
+            if not novel_dir:
+                return "一致性检查跳过：没有作品目录"
+            try:
+                chapter_num = int(chapter or 0)
+            except (TypeError, ValueError):
+                chapter_num = 0
+            try:
+                genre_getter = getattr(memory, "get_meta", None)
+                if chapter_num <= 0 and callable(genre_getter):
+                    chapter_num = int(genre_getter("chapter_count", 0) or 0)
+                genre = str(genre_getter("genre", "") or "") if callable(genre_getter) else ""
+            except (TypeError, ValueError):
+                genre = ""
+            result = check_consistency(
+                novel_dir,
+                chapter_num,
+                str(content or ""),
+                config=getattr(self, "config", None),
+                genre=genre,
+            )
+            return format_issues(result)
+        except Exception as ex:  # noqa: BLE001 - 自动检查失败不得影响生成
+            self.log(f"[一致性检查] 失败（忽略）：{ex}")
+            return f"一致性检查失败: {ex}"
 
     def _call_anti_slop_check(self, content: str) -> list:
         """去AI味检查：**只返回可扣分的命中**（soft 项只记日志）。

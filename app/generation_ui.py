@@ -537,9 +537,20 @@ class GenerationMixin:
             self._log(f"读取评审趋势失败: {exc}")
 
         try:
-            from app.consistency import check_chapter, format_issues
+            from app.application.consistency_policy import check_consistency
+            from app.consistency import format_issues
 
-            result = check_chapter(novel_dir, chapter_num, content)
+            agent = getattr(self, "agent", None)
+            memory = getattr(agent, "memory", None)
+            genre_getter = getattr(memory, "get_meta", None)
+            genre = str(genre_getter("genre", "") or "") if callable(genre_getter) else ""
+            result = check_consistency(
+                novel_dir,
+                chapter_num,
+                content,
+                config=getattr(agent, "config", None),
+                genre=genre,
+            )
             if result["summary"]["high"] or result["summary"]["low"]:
                 parts.append("──────── 一致性检查 ────────" + chr(10) + format_issues(result))
         except Exception as exc:  # noqa: BLE001 - 一致性是附加信息

@@ -71,6 +71,14 @@ DEFAULT_CONFIG = {
     "review_max_rounds": 3,
     # 智能体工具调用轮次上限（防失控循环；超过后终止本轮并记诊断）
     "max_tool_rounds": 30,
+    # 连续性检查阈值（W1/W2，可由 `consistency_genre_thresholds` 按题材覆盖）：
+    # `max_idle` = 伏笔沉睡超几章提示；`absent_core_gap` / `absent_other_gap` =
+    # 核心 / 其他角色连续几章未在时间线出场提示。数值与 `app.domain` 常量同源
+    # （`test_consistency_policy.py` 断言两处不漂移）。
+    "consistency_max_idle": 3,
+    "consistency_absent_core_gap": 8,
+    "consistency_absent_other_gap": 12,
+    "consistency_genre_thresholds": {},
 }
 
 #: 需要加密落盘的字段（单一来源：SecureConfig 与 config 共用，避免两处定义漂移）

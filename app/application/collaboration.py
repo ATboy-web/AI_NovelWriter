@@ -231,8 +231,8 @@ class GenerateWithCollaboration:
                 self.deps.log("[Editor] ⚠️ 审校返回的不是 JSON 对象，本轮按「评审失败」处理")
                 review = {"overall_score": None, "issues": [], "suggestions": []}
 
-            # 工具调用: 一致性检查
-            self.deps.call_tool("check_consistency", content=content[:500])
+            # 工具调用: 一致性检查（传章号：工具按配置阈值跑完整检查，见 W1/W2 接线）
+            self.deps.call_tool("check_consistency", content=content[:500], chapter=chapter_num)
 
             # 调用写作技能: 去AI味检查
             slop_issues = self.deps.call_anti_slop_check(content)

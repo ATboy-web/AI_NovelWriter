@@ -585,12 +585,17 @@ def check_all(
     text: str,
     *,
     max_idle: int = DEFAULT_MAX_IDLE,
+    core_gap: int = rules.ABSENT_CORE_GAP,
+    other_gap: int = rules.ABSENT_OTHER_GAP,
     include_rules: bool = True,
 ) -> Dict[str, Any]:
     """完整连续性检查：句式规则 + 领域规则 + 伏笔账本，一次汇总。
 
     与 `check_chapter` 的返回结构一致，额外多一个 `rules` 字段（本次命中的
     规则 id 列表，去重排序），便于诊断与面板筛选。
+
+    阈值参数（`max_idle` / `core_gap` / `other_gap`）留作显式注入；
+    从配置读取的入口见 `app.application.consistency_policy.check_consistency`。
     """
     base = check_chapter(novel_dir, chapter, text)
     characters = load_characters(novel_dir)
@@ -605,7 +610,8 @@ def check_all(
             _issue_from_rule(raw, chapter) for raw in rules.check_dead_character_active(text, characters, chapter)
         )
         extra.extend(
-            _issue_from_rule(raw, chapter) for raw in rules.check_absent_character(characters, events, chapter)
+            _issue_from_rule(raw, chapter)
+            for raw in rules.check_absent_character(characters, events, chapter, core_gap=core_gap, other_gap=other_gap)
         )
         extra.extend(_issue_from_rule(raw, chapter) for raw in rules.check_timeline_regression(events, chapter))
         extra.extend(check_dormant_foreshadow(novel_dir, chapter, max_idle=max_idle))

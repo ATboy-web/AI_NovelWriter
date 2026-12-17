@@ -18,9 +18,11 @@ from __future__ import annotations
 from typing import Any, Dict, Mapping, Optional
 
 from app.application.config_read import safe_get
-from app.domain.prose import LintReport, prose_lint
+from app.application.threshold_presets import prose_genre_preset
+from app.domain.prose import LintReport, detect_language, prose_lint, thresholds_for
 
 __all__ = [
+    "effective_prose_thresholds",
     "lint_block_enabled",
     "lint_enabled",
     "review_prose_lint",
@@ -52,8 +54,26 @@ def thresholds_for_genre(config: Any, genre: str = "") -> Dict[str, Any]:
     return dict(default) if isinstance(default, Mapping) else {}
 
 
+def effective_prose_thresholds(config: Any = None, genre: str = "", language: str = "zh") -> Dict[str, Any]:
+    """生效阈值覆盖：题材内置放宽默认 ← 用户 `prose_lint_genre_thresholds` 显式覆盖。
+
+    内置题材预设只对中文阈值做放宽；英文默认本身已更宽（对话 25% / 句长 30 词），
+    题材预设套到英文时再取一次 min/max，保证不会反而收紧。用户显式配置始终原样生效。
+    """
+    merged = prose_genre_preset(genre)
+    if merged and str(language or "").lower().startswith("en"):
+        base = thresholds_for("en")
+        if "dialog_ratio_min" in merged:
+            merged["dialog_ratio_min"] = min(merged["dialog_ratio_min"], base["dialog_ratio_min"])
+        if "sentence_max" in merged:
+            merged["sentence_max"] = max(merged["sentence_max"], base["sentence_max"])
+    merged.update(thresholds_for_genre(config, genre))
+    return merged
+
+
 def review_prose_lint(content: str, *, config: Any = None, genre: str = "") -> Optional[LintReport]:
     """审校用体检：开关关闭返回 `None`（调用方据此跳过注入与入记录）。"""
     if not lint_enabled(config):
         return None
-    return prose_lint(content, thresholds_for_genre(config, genre) or None)
+    thresholds = effective_prose_thresholds(config, genre, detect_language(content))
+    return prose_lint(content, thresholds or None)

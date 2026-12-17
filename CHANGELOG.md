@@ -144,7 +144,16 @@
 - `app/novel_agent.py`：每次调用从 `config` 现读（`__new__` 构造的测试替身缺 `config`
   时按未配置处理），对外暴露 `last_chapter_fitness`；
 - 新增 `tests/test_quality_fitness.py`（数值边界、单调性、三分支、轮次上限）、
-  `tests/test_review_policy.py`（解析与 `NovelAgent` 接线）。
+  `tests/test_review_policy.py`（解析与 `NovelAgent` 接线）；
+- 新增 `app/domain/review_dimensions.py`（**17 维评审维度配置表**，落点补齐）：
+  四组叙事轴共 17 维（情节结构 31 / 人物关系 26 / 文风表达 26 / 世界与连续性 17，
+  整数权重合计 100）：`ReviewDimension(key/label/group/weight/prompt_field/source)`；
+  当前 Reviewer 提示词真正输出的 5 项由 `prompt_field` 标记（`LEGACY_PROMPT_ORDER`），
+  其余 12 项为扩展维度并标明判据来源（`prose_lint` 句式/AI腔/比喻、`continuity`
+  设定/时间线、`foreshadow_ledger` 伏笔回收等）；`weights()` / `group_weights()` /
+  `validate_catalog()` 自检；`review_store.DIMENSIONS` 改为由该表派生（单一来源，
+  5 字段顺序与旧字面量一致）；新增 `tests/test_review_dimensions.py`（9 条，模块
+  100% 覆盖）。
 
 ### W7 世界线元数据与双序语义（`domain/lineage.py` + `domain/timeline.py`）
 
@@ -273,6 +282,21 @@
     构建/渲染/阈值覆盖/开关关闭/点击定位编辑区与预览/原句失效提示/异常降级/
     真实旧面板适配器路径/英文稿指标条与违规表）；`tests/test_prose_lint.py`
     补 4 条英文单位与建议文案回归，基线成本值随审校文案更新为 3015 字符。
+
+### 题材阈值默认分层（B6 / §6.4）
+
+- 新增 `app/application/threshold_presets.py`：题材族（叙事驱动 / 悬疑 / 都市言情）
+  的**只放宽不收紧**内置默认 —— 叙事驱动（玄幻/仙侠/奇幻/科幻/历史/军事/武侠/末日等）
+  对话下限 40%→25%、句长 25→30 字、伏笔沉睡 3→5 章、角色缺席 8/12→10/15 章；
+  悬疑 30% / 28 字、伏笔 4 章；都市言情等对话 35%；中文基准默认不变；
+- 优先级统一为：域/语言默认 → 题材内置放宽 → 全局配置键 → 用户题材表显式覆盖。
+  英文默认本身更宽（25% / 30 词），题材预设经 min/max 钳制不会收紧英文；
+  用户显式配置（哪怕调严）始终原样生效；
+- `prose_check.effective_prose_thresholds` / `prose_view._merged_thresholds` /
+  `consistency_policy.consistency_thresholds` 全部接入同一条阈值分层，审校、面板
+  与 `check_consistency` 工具效果一致；
+- 新增 `tests/test_threshold_presets.py`（13 条）：题材族匹配、只放宽契约、用户覆盖
+  优先、英文不收紧、`review_prose_lint` 与面板显示限度、伏笔沉睡端到端对比。
 
 ### 守卫与基线（W1–W10 配套）
 

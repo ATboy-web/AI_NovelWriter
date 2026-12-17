@@ -8,8 +8,8 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 153 |
-| 依赖边数 | 438 |
+| 内部模块数 | 155 |
+| 依赖边数 | 441 |
 | 其中函数内延迟导入 | 84 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -117,7 +117,7 @@
 | `application.character_progression` | ⚪`diagnostic_logger`, 🔴`parsing` |
 | `application.collaboration` | 🔴`application.phase_timer`, ⚪`diagnostic_logger`, ⚪`domain.quality` |
 | `application.config_read` | — |
-| `application.consistency_policy` | 🔴`application.config_read`, 🔴`consistency`, 🔴`domain.continuity_rules`, 🔴`domain.foreshadow` |
+| `application.consistency_policy` | 🔴`application.config_read`, 🔴`application.threshold_presets`, 🔴`consistency`, 🔴`domain.continuity_rules`, 🔴`domain.foreshadow` |
 | `application.create_branch` | ⚪`application.chapter_state`, 🔴`domain.lineage`, 🔴`storage` |
 | `application.foreshadow_ledger` | 🔴`domain.foreshadow`, 🔴`storage` |
 | `application.generate_characters` | 🔴`memory_manager`, 🔴`parsing`, 🔴`storage` |
@@ -128,10 +128,11 @@
 | `application.list_branches` | 🔴`domain`, 🔴`ports` |
 | `application.long_chapter` | 🔴`domain.prose` |
 | `application.phase_timer` | — |
-| `application.prose_check` | 🔴`application.config_read`, 🔴`domain.prose` |
+| `application.prose_check` | 🔴`application.config_read`, 🔴`application.threshold_presets`, 🔴`domain.prose` |
 | `application.prose_view` | 🔴`application.prose_check`, 🔴`domain.prose` |
 | `application.review_policy` | 🔴`application.config_read` |
 | `application.save_chapter` | 🔴`storage` |
+| `application.threshold_presets` | — |
 | `application.timeline_events` | 🔴`memory_manager`, 🔴`storage` |
 | `application.tool_governance` | 🔴`application.tool_policy` |
 | `application.tool_policy` | 🔴`application.config_read` |
@@ -160,6 +161,7 @@
 | `domain.plot` | — |
 | `domain.prose` | — |
 | `domain.quality` | — |
+| `domain.review_dimensions` | — |
 | `domain.rework` | — |
 | `domain.skill` | — |
 | `domain.style` | — |
@@ -203,7 +205,7 @@
 | `providers.registry` | 🔴`providers.anthropic`, 🔴`providers.base`, 🔴`providers.ollama`, 🔴`providers.openai_compat`, 🔴`providers.reasoning` |
 | `reader_ui` | 🔴`app`, 🔴`dialogs` |
 | `reading_manager` | 🔴`config` |
-| `review_store` | 🔴`storage`, ⚪`writing_presets` |
+| `review_store` | 🔴`domain.review_dimensions`, 🔴`storage`, ⚪`writing_presets` |
 | `rework` | 🔴`domain.rework`, ⚪`parsing`, ⚪`review_store`, 🔴`storage`, 🔴`text_stats`, ⚪`writing_presets` |
 | `scene_detector` | — |
 | `secure_config` | 🔴`config_defaults`, 🔴`storage` |

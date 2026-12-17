@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import Any, Dict, Mapping
 
 from app.application.config_read import safe_get
+from app.application.threshold_presets import continuity_genre_preset
 from app.consistency import check_all
 from app.domain.continuity_rules import ABSENT_CORE_GAP, ABSENT_OTHER_GAP
 from app.domain.foreshadow import DEFAULT_MAX_IDLE
@@ -79,11 +80,16 @@ def _apply_overrides(target: Dict[str, int], overrides: Any) -> None:
 
 
 def consistency_thresholds(config: Any = None, genre: str = "") -> Dict[str, int]:
-    """解析最终阈值：域默认值 → 全局配置键 → 题材覆盖（或 `default` 覆盖）。"""
-    resolved: Dict[str, int] = {}
+    """解析最终阈值：域默认值 → 题材内置放宽 → 全局配置键 → 用户题材覆盖。
+
+    用户显式配置（无论全局键还是题材表）始终优先于题材内置默认；
+    未配置时按题材放宽默认，避免把叙事驱动型好稿判坏（B6 / §6.4）。
+    """
+    resolved: Dict[str, int] = dict(DEFAULT_THRESHOLDS)
+    _apply_overrides(resolved, continuity_genre_preset(genre))
     for key, default in DEFAULT_THRESHOLDS.items():
-        raw = safe_get(config, _CONFIG_KEYS[key], default)
-        resolved[key] = _as_bounded_int(raw, default, _MINIMUMS[key])
+        raw = safe_get(config, _CONFIG_KEYS[key], resolved[key])
+        resolved[key] = _as_bounded_int(raw, resolved[key], _MINIMUMS[key])
 
     overrides = safe_get(config, "consistency_genre_thresholds", {})
     if not isinstance(overrides, Mapping):

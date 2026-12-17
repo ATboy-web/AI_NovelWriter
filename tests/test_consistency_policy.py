@@ -95,8 +95,8 @@ class TestThresholdPolicy:
         assert consistency_thresholds(config, "玄幻") == {
             "max_idle": 8,
             "absent_core_gap": 10,
-            "absent_other_gap": ABSENT_OTHER_GAP,
-        }, "题材表只覆盖它给出的键，其余保留全局值"
+            "absent_other_gap": 15,
+        }, "题材表只覆盖它给出的键；其余保留玄幻内置放宽默认 15（不是裸默认 12）"
         assert consistency_thresholds(config, "都市")["max_idle"] == 6, "未命中题材走 default 表"
         assert consistency_thresholds(config, "")["absent_other_gap"] == 20, "题材为空也走 default 表"
         assert (
@@ -107,10 +107,12 @@ class TestThresholdPolicy:
     def test_bad_genre_table_shapes_are_ignored(self):
         assert consistency_thresholds({"consistency_genre_thresholds": "坏"}) == DEFAULT_THRESHOLDS
         assert consistency_thresholds({"consistency_genre_thresholds": {"default": "坏"}}) == DEFAULT_THRESHOLDS
-        assert consistency_thresholds({"consistency_genre_thresholds": {"玄幻": "坏"}}, "玄幻") == DEFAULT_THRESHOLDS
-        # 覆盖表里的非法值不覆盖已有层
+        narrative = consistency_thresholds(None, "玄幻")
+        assert narrative == {"max_idle": 5, "absent_core_gap": 10, "absent_other_gap": 15}
+        assert consistency_thresholds({"consistency_genre_thresholds": {"玄幻": "坏"}}, "玄幻") == narrative
+        # 覆盖表里的非法值不覆盖已有层（保留题材内置放宽默认）
         config = {"consistency_genre_thresholds": {"玄幻": {"max_idle": -3, "absent_core_gap": True}}}
-        assert consistency_thresholds(config, "玄幻") == DEFAULT_THRESHOLDS
+        assert consistency_thresholds(config, "玄幻") == narrative
 
 
 # ====================================================================== 进入 check_all

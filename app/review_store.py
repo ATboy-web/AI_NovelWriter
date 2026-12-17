@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from loguru import logger
 
+from .domain.review_dimensions import prompt_dimension_labels
 from .storage import atomic_write_json
 
 __all__ = [
@@ -55,14 +56,10 @@ __all__ = [
     "format_trend",
 ]
 
-#: 六维度字段名 → 中文名。与 `_reviewer_evaluate` 的输出 JSON 一一对应。
-DIMENSIONS: Dict[str, str] = {
-    "character_consistency": "角色一致性",
-    "plot_logic": "情节逻辑",
-    "writing_quality": "文笔质量",
-    "emotional_impact": "情感冲击",
-    "pacing": "叙事节奏",
-}
+#: 当前 Reviewer 提示词实际输出并落盘的 5 个维度（字段名 → 中文名）。
+#: 单一来源是 `app.domain.review_dimensions.REVIEW_DIMENSIONS`（W6 的 17 维配置表）：
+#: 其余 12 个扩展维度暂不进入提示词，因此这里只取 `prompt_field` 非空的 5 项。
+DIMENSIONS: Dict[str, str] = prompt_dimension_labels()
 
 #: 分数合法区间。超出即视为 AI 返回异常（不是"给高了"，是"格式错"）。
 _SCORE_MIN, _SCORE_MAX = 0, 100

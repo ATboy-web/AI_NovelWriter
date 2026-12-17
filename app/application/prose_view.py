@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.application.prose_check import lint_enabled, review_prose_lint, thresholds_for_genre
+from app.application.prose_check import effective_prose_thresholds, lint_enabled, review_prose_lint
 from app.domain.prose import LintReport, thresholds_for
 
 __all__ = [
@@ -125,7 +125,7 @@ def _language_label(language: str) -> str:
 
 def _merged_thresholds(report: LintReport, config: Any, genre: str) -> Dict[str, Any]:
     thresholds = thresholds_for(report.language)
-    thresholds.update(thresholds_for_genre(config, genre))
+    thresholds.update(effective_prose_thresholds(config, genre, report.language))
     return thresholds
 
 

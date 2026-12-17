@@ -119,8 +119,12 @@ def _bar(value: float, limit: float) -> Tuple[float, Optional[float]]:
     return round(_clamp01(float(value) / scale), 4), round(_clamp01(float(limit) / scale), 4)
 
 
+def _is_english(language: str) -> bool:
+    return str(language or "").lower().startswith("en")
+
+
 def _language_label(language: str) -> str:
-    return "英文" if str(language or "").lower().startswith("en") else "中文"
+    return "英文" if _is_english(language) else "中文"
 
 
 def _merged_thresholds(report: LintReport, config: Any, genre: str) -> Dict[str, Any]:
@@ -132,7 +136,7 @@ def _merged_thresholds(report: LintReport, config: Any, genre: str) -> Dict[str,
 def _metric_rows(report: LintReport, config: Any, genre: str) -> List[MetricRow]:
     metrics = report.metrics or {}
     thresholds = _merged_thresholds(report, config, genre)
-    is_en = str(report.language or "").lower().startswith("en")
+    is_en = _is_english(report.language)
     char_unit = "词" if is_en else "字"
     #: 英文稿的「字数」指非空白字符数；密度分母同理，统一显示「千字符」
     char_label = "字符" if is_en else "字"
@@ -262,7 +266,7 @@ def _summary(report: LintReport, issues: List[IssueRow]) -> str:
     chars = int(metrics.get("chars", 0) or 0)
     sentences = int(metrics.get("sentence_count", 0) or 0)
     lang = _language_label(report.language)
-    char_label = "字符" if str(report.language or "").lower().startswith("en") else "字"
+    char_label = "字符" if _is_english(report.language) else "字"
     if not issues:
         return f"{chars} {char_label} · {sentences} 句 · {lang} · 未发现违规"
     critical = sum(1 for row in issues if row.severity == "critical")

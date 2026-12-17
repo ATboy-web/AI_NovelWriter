@@ -1135,12 +1135,8 @@ class ShellMixin:
             if usage_text:
                 text = f"{text} | {usage_text}"
             self.status_indicator.config(text=f"● {text}", fg=UIStyle.COLORS["success_text"])
-            if hasattr(self, "ai_status_label"):
-                self.ai_status_label.config(text=text, fg=UIStyle.COLORS["success_text"])
         else:
             self.status_indicator.config(text="● 未配置 AI", fg=UIStyle.COLORS["warning_text"])
-            if hasattr(self, "ai_status_label"):
-                self.ai_status_label.config(text="未连接 AI", fg=UIStyle.COLORS["warning_text"])
 
     def _check_ready(self, silent=False) -> bool:
         """检查是否就绪"""

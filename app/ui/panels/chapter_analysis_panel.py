@@ -3,12 +3,28 @@
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
+from typing import Iterable
 
 from app import dialogs
+from app.application.chapter_files import (
+    file_size_kb,
+    import_chapter_paths,
+    parse_chapter_number,
+    read_chapter_text,
+)
 from app.application.prose_view import ProseView, build_prose_view, locate_indices
 from app.ui_style import UIStyle
 
 from . import ui_kit
+
+
+def _set_readonly_text(widget: tk.Text, text: str) -> None:
+    """把只读 Text 控件内容整体替换成 `text`（统一处理 state 切换，避免漏恢复）。"""
+    widget.config(state=tk.NORMAL)
+    widget.delete("1.0", tk.END)
+    widget.insert("1.0", text)
+    widget.config(state=tk.DISABLED)
+
 
 #: 指标条画布尺寸（与面板其它行高协调；过宽会把标签挤出可视区）
 LINT_BAR_WIDTH = 190
@@ -224,21 +240,32 @@ class ChapterAnalysisPanelMixin:
         self.ch_lint_detail.pack(fill=tk.X)
 
     def _refresh_chapter_files(self):
-        """刷新章节文件列表"""
+        """刷新章节文件列表（缺失/不可读目录静默显示为空，不抛异常）。"""
         self.ch_file_listbox.delete(0, tk.END)
         if not self.current_novel_dir:
             return
 
         chapters_dir = self.current_novel_dir / "chapters"
-        if not chapters_dir.exists():
+        if not chapters_dir.is_dir():
             return
 
-        chapter_files = sorted(chapters_dir.glob("chapter_*.txt"))
-        for f in chapter_files:
-            size = f.stat().st_size
-            size_kb = size / 1024
-            name = f.stem.replace("chapter_", "第") + "章"
-            self.ch_file_listbox.insert(tk.END, f"{name} ({size_kb:.1f}KB)")
+        for chapter_file in sorted(chapters_dir.glob("chapter_*.txt")):
+            name = chapter_file.stem.replace("chapter_", "第") + "章"
+            self.ch_file_listbox.insert(tk.END, f"{name} ({file_size_kb(chapter_file):.1f}KB)")
+
+    def _import_chapter_paths(self, source_paths: Iterable[str | Path]) -> int:
+        """把一批文本文件按「现有最大章号 + 1」开始写入 `chapters/`，返回成功数量。
+
+        文件选择与文件夹选择共用这一条路径：UTF-8 → GBK 回退、原子写、单文件失败
+        只记日志不中断整批（与原行为一致，但不再重复两份实现、也不再覆盖缺口后的章）。
+        """
+        if not self.current_novel_dir:
+            return 0
+        return import_chapter_paths(
+            self.current_novel_dir / "chapters",
+            source_paths,
+            on_error=self._log,
+        )
 
     def _import_chapter_files(self):
         """从任意文件夹导入章节文件"""
@@ -253,36 +280,7 @@ class ChapterAnalysisPanelMixin:
         if not file_paths:
             return
 
-        chapters_dir = self.current_novel_dir / "chapters"
-        chapters_dir.mkdir(exist_ok=True)
-
-        # 获取当前最大章节号
-        existing = sorted(chapters_dir.glob("chapter_*.txt"))
-        next_num = len(existing) + 1
-
-        imported = 0
-        for src in file_paths:
-            src_path = Path(src)
-            # 读取源文件
-            try:
-                with open(src_path, "r", encoding="utf-8") as f:
-                    content = f.read()
-            except UnicodeDecodeError:
-                try:
-                    with open(src_path, "r", encoding="gbk") as f:
-                        content = f.read()
-                except (OSError, UnicodeDecodeError):
-                    self._log(f"无法读取文件: {src_path.name}")
-                    continue
-
-            # 保存到章节目录
-            dest = chapters_dir / f"chapter_{next_num:04d}.txt"
-            with open(dest, "w", encoding="utf-8") as f:
-                f.write(content)
-
-            next_num += 1
-            imported += 1
-
+        imported = self._import_chapter_paths(file_paths)
         self._refresh_chapter_files()
         self._log(f"成功导入 {imported} 个章节文件")
         dialogs.showinfo("成功", f"已导入 {imported} 个章节文件")
@@ -290,124 +288,102 @@ class ChapterAnalysisPanelMixin:
     def _browse_chapter_folder(self):
         """选择文件夹浏览章节"""
         folder_path = filedialog.askdirectory(title="选择包含章节文件的文件夹")
-
         if not folder_path:
             return
 
         folder = Path(folder_path)
-
-        # 扫描文件夹中的文本文件
-        text_files = []
-        for ext in ["*.txt", "*.md"]:
-            text_files.extend(folder.glob(ext))
-
+        text_files = sorted(chapter_file for pattern in ("*.txt", "*.md") for chapter_file in folder.glob(pattern))
         if not text_files:
             dialogs.showinfo("提示", "该文件夹中没有找到文本文件")
             return
 
-        # 显示找到的文件
-        text_files = sorted(text_files)
-
-        # 创建选择对话框
+        C = UIStyle.COLORS
         dialog = tk.Toplevel(self.root)
         dialog.title(f"选择章节 - {folder.name}")
-        dialog.geometry("500x400")
+        dialog.geometry("520x420")
+        dialog.configure(bg=C["bg_dark"])
         dialog.transient(self.root)
         dialog.grab_set()
 
-        tk.Label(dialog, text=f"找到 {len(text_files)} 个文本文件:", font=UIStyle.font("body_bold")).pack(pady=10)
+        ui_kit.hint(
+            dialog,
+            f"找到 {len(text_files)} 个文本文件（可多选）：",
+            bg=C["bg_dark"],
+        ).pack(anchor=tk.W, padx=ui_kit.SPACE["md"], pady=(ui_kit.SPACE["md"], ui_kit.SPACE["xs"]))
 
-        # 文件列表（可多选）
-        listbox = tk.Listbox(dialog, selectmode=tk.MULTIPLE, font=UIStyle.font("label"))
-        listbox.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        list_holder = tk.Frame(dialog, bg=C["bg_dark"], highlightbackground=C["border"], highlightthickness=1, bd=0)
+        list_holder.pack(fill=tk.BOTH, expand=True, padx=ui_kit.SPACE["md"], pady=ui_kit.SPACE["xs"])
+        listbox = tk.Listbox(
+            list_holder,
+            selectmode=tk.MULTIPLE,
+            font=UIStyle.font("label"),
+            bg=C["bg_dark"],
+            fg=C["text_secondary"],
+            selectbackground=C["accent"],
+            selectforeground=C["text_inverse"],
+            activestyle="none",
+            relief=tk.FLAT,
+            bd=0,
+            highlightthickness=0,
+            exportselection=False,
+        )
+        list_scroll = ttk.Scrollbar(
+            list_holder, orient=tk.VERTICAL, command=listbox.yview, style="Dark.Vertical.TScrollbar"
+        )
+        listbox.configure(yscrollcommand=list_scroll.set)
+        list_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=4, pady=4)
 
-        for f in text_files:
-            size_kb = f.stat().st_size / 1024
-            listbox.insert(tk.END, f"{f.name} ({size_kb:.1f}KB)")
+        for chapter_file in text_files:
+            listbox.insert(tk.END, f"{chapter_file.name} ({file_size_kb(chapter_file):.1f}KB)")
 
-        def import_selected():
+        def import_selected() -> None:
             selected = listbox.curselection()
             if not selected:
                 dialogs.showwarning("提示", "请选择要导入的文件")
                 return
-
             if not self.current_novel_dir:
                 dialogs.showwarning("提示", "请先新建或打开小说")
                 dialog.destroy()
                 return
 
-            chapters_dir = self.current_novel_dir / "chapters"
-            chapters_dir.mkdir(exist_ok=True)
-
-            existing = sorted(chapters_dir.glob("chapter_*.txt"))
-            next_num = len(existing) + 1
-
-            imported = 0
-            for idx in selected:
-                src_path = text_files[idx]
-                try:
-                    with open(src_path, "r", encoding="utf-8") as f:
-                        content = f.read()
-                except UnicodeDecodeError:
-                    try:
-                        with open(src_path, "r", encoding="gbk") as f:
-                            content = f.read()
-                    except Exception:
-                        continue
-
-                dest = chapters_dir / f"chapter_{next_num:04d}.txt"
-                with open(dest, "w", encoding="utf-8") as f:
-                    f.write(content)
-
-                next_num += 1
-                imported += 1
-
+            paths = [text_files[index] for index in selected if index < len(text_files)]
+            imported = self._import_chapter_paths(paths)
             self._refresh_chapter_files()
             self._log(f"从文件夹导入 {imported} 个章节文件")
             dialogs.showinfo("成功", f"已导入 {imported} 个章节文件")
             dialog.destroy()
 
-        btn_frame = tk.Frame(dialog)
-        btn_frame.pack(pady=10)
-        tk.Button(btn_frame, text="全选", command=lambda: listbox.select_set(0, tk.END)).pack(side=tk.LEFT, padx=5)
-        tk.Button(btn_frame, text="导入选中", command=import_selected, bg="#10b981", fg="white").pack(
-            side=tk.LEFT, padx=5
+        btn_frame = tk.Frame(dialog, bg=C["bg_dark"])
+        btn_frame.pack(fill=tk.X, padx=ui_kit.SPACE["md"], pady=ui_kit.SPACE["md"])
+        ui_kit.button(btn_frame, "全选", lambda: listbox.select_set(0, tk.END), kind="secondary", padx=10).pack(
+            side=tk.LEFT
         )
-        tk.Button(btn_frame, text="取消", command=dialog.destroy).pack(side=tk.LEFT, padx=5)
+        ui_kit.button(btn_frame, "取消", dialog.destroy, kind="ghost", padx=10).pack(side=tk.RIGHT)
+        ui_kit.button(btn_frame, "导入选中", import_selected, kind="primary", padx=12).pack(
+            side=tk.RIGHT, padx=(0, ui_kit.SPACE["sm"])
+        )
 
     def _on_chapter_file_select(self, event=None):
-        """章节文件选中"""
-        sel = self.ch_file_listbox.curselection()
-        if not sel or not self.current_novel_dir:
+        """章节文件选中：预览前 500 字 → 工具推荐 → 文风体检。"""
+        selection = self.ch_file_listbox.curselection()
+        if not selection or not self.current_novel_dir:
             return
 
-        chapters_dir = self.current_novel_dir / "chapters"
-        chapter_files = sorted(chapters_dir.glob("chapter_*.txt"))
-        idx = sel[0]
+        chapter_files = sorted((self.current_novel_dir / "chapters").glob("chapter_*.txt"))
+        index = selection[0]
+        if not 0 <= index < len(chapter_files):
+            return
 
-        if idx < len(chapter_files):
-            filepath = chapter_files[idx]
-            try:
-                with open(filepath, "r", encoding="utf-8") as f:
-                    content = f.read()
-
-                # 显示预览（前500字）
-                preview = content[:500] + ("..." if len(content) > 500 else "")
-                self.ch_preview.config(state=tk.NORMAL)
-                self.ch_preview.delete("1.0", tk.END)
-                self.ch_preview.insert("1.0", preview)
-                self.ch_preview.config(state=tk.DISABLED)
-
-                # 智能分析并推荐
-                recommendations = self._analyze_chapter_content(content)
-                self.ch_recommend.config(state=tk.NORMAL)
-                self.ch_recommend.delete("1.0", tk.END)
-                self.ch_recommend.insert("1.0", recommendations)
-                self.ch_recommend.config(state=tk.DISABLED)
-                self._update_prose_lint(content)
-
-            except Exception as e:
-                self._log(f"读取章节失败: {e}")
+        try:
+            content = read_chapter_text(chapter_files[index])
+            preview = content[:500] + ("..." if len(content) > 500 else "")
+            _set_readonly_text(self.ch_preview, preview)
+            recommendations = self._analyze_chapter_content(content)
+            _set_readonly_text(self.ch_recommend, recommendations)
+            self._update_prose_lint(content)
+        except (OSError, UnicodeDecodeError) as exc:
+            self._log(f"读取章节失败: {exc}")
 
     # ------------------------------------------------------------------ W3 文风体检
 
@@ -655,13 +631,14 @@ class ChapterAnalysisPanelMixin:
             recommendations.append("【元素库 → 修炼体系】可参考「修炼体系」元素丰富设定。")
 
         # 登场/退场检测
-        entrance_keywords = ["登场", "出场", "降临", "出现", "走来", "降临", "离开", "消失", "死去"]
+        entrance_keywords = ["登场", "出场", "降临", "出现", "走来", "离开", "消失", "死去"]
         entrance_count = sum(1 for kw in entrance_keywords if kw in content)
         if entrance_count >= 2:
             recommendations.append("【桥段库 → 角色登场/退场】检测到角色出场或离场，可使用对应桥段模板。")
 
         # 对话检测
-        dialogue_count = content.count('"') + content.count('"') + content.count("「") + content.count("」")
+        # 中文正文常见弯引号 / 直角引号，与 ASCII 直引号一并统计（每对算 2 个字符）
+        dialogue_count = sum(content.count(mark) for mark in ('"', "“", "”", "「", "」"))
         if dialogue_count >= 10:
             recommendations.append("【对话推演】本章对话较多，可使用「情景对话推演」继续扩展对话。")
 
@@ -722,38 +699,34 @@ class ChapterAnalysisPanelMixin:
             return
 
         recommendations = self._analyze_chapter_content(content)
-        self.ch_recommend.config(state=tk.NORMAL)
-        self.ch_recommend.delete("1.0", tk.END)
-        self.ch_recommend.insert("1.0", recommendations)
-        self.ch_recommend.config(state=tk.DISABLED)
+        _set_readonly_text(self.ch_recommend, recommendations)
         self._update_prose_lint(content)
 
     def _load_chapter_to_editor(self):
-        """加载选中章节到编辑区"""
-        sel = self.ch_file_listbox.curselection()
-        if not sel or not self.current_novel_dir:
+        """加载选中章节到编辑区（UTF-8 → GBK 回退；文件异常只记日志）。"""
+        selection = self.ch_file_listbox.curselection()
+        if not selection or not self.current_novel_dir:
             dialogs.showinfo("提示", "请先选择一个章节文件")
             return
 
-        chapters_dir = self.current_novel_dir / "chapters"
-        chapter_files = sorted(chapters_dir.glob("chapter_*.txt"))
-        idx = sel[0]
+        chapter_files = sorted((self.current_novel_dir / "chapters").glob("chapter_*.txt"))
+        index = selection[0]
+        if not 0 <= index < len(chapter_files):
+            return
 
-        if idx < len(chapter_files):
-            filepath = chapter_files[idx]
-            try:
-                with open(filepath, "r", encoding="utf-8") as f:
-                    content = f.read()
+        filepath = chapter_files[index]
+        try:
+            content = read_chapter_text(filepath)
+            self.content_text.delete("1.0", tk.END)
+            self.content_text.insert("1.0", content)
+            self.word_count_var.set(str(len(content)))
 
-                self.content_text.delete("1.0", tk.END)
-                self.content_text.insert("1.0", content)
-                self.word_count_var.set(str(len(content)))
-
-                # 更新当前章节号
-                chapter_num = int(filepath.stem.split("_")[1])
+            chapter_num = parse_chapter_number(filepath)
+            if chapter_num is None:
+                self._log(f"已加载章节文件到编辑区（文件名无章号）: {filepath.name}")
+            else:
                 self.current_chapter = chapter_num
                 self.chapter_title_var.set(f"第{chapter_num}章")
-
                 self._log(f"已加载第{chapter_num}章到编辑区")
-            except Exception as e:
-                self._log(f"加载章节失败: {e}")
+        except Exception as exc:  # noqa: BLE001 - UI 兜底：读盘/控件异常都不能炸主窗口
+            self._log(f"加载章节失败: {exc}")

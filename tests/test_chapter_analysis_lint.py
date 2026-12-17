@@ -29,6 +29,7 @@ if str(_REPO_ROOT) not in sys.path:
 import _tk_harness  # noqa: E402
 
 import app.ui.panels.chapter_analysis_panel as chapter_analysis_panel  # noqa: E402
+from app.application import chapter_files  # noqa: E402
 from app.ui.panels.chapter_analysis_panel import ChapterAnalysisPanelMixin  # noqa: E402
 from app.ui_style import UIStyle  # noqa: E402
 
@@ -607,3 +608,101 @@ class TestWorkbenchLayoutPolish:
         texts = [str(w.cget("text")) for w in self._walk(host.tool_content_frame) if isinstance(w, tk.Label)]
         assert "还没有打开作品" in texts
         assert any("先新建或打开一部小说" in text for text in texts)
+
+
+class TestChapterImportRobustness:
+    def test_next_chapter_number_uses_max_suffix_not_count(self, tmp_path):
+        chapters = tmp_path / "chapters"
+        chapters.mkdir()
+        (chapters / "chapter_0001.txt").write_text("一", encoding="utf-8")
+        (chapters / "chapter_0003.txt").write_text("三", encoding="utf-8")
+        (chapters / "chapter_notes.txt").write_text("非标准命名", encoding="utf-8")
+
+        assert chapter_files.next_chapter_number(chapters) == 4, "有缺口时不能按文件个数算成 0003"
+        assert chapter_files.parse_chapter_number(chapters / "chapter_0003.txt") == 3
+        assert chapter_files.parse_chapter_number(chapters / "chapter_notes.txt") is None
+        assert chapter_files.next_chapter_number(tmp_path / "不存在") == 1
+
+    def test_read_text_fallback_and_size_helpers(self, tmp_path):
+        utf8_file = tmp_path / "utf8.txt"
+        utf8_file.write_text("中文内容", encoding="utf-8")
+        gbk_file = tmp_path / "gbk.txt"
+        gbk_file.write_bytes("旧编码内容".encode("gbk"))
+        bad_file = tmp_path / "bad.txt"
+        bad_file.write_bytes(b"\xff\xff")
+
+        assert chapter_files.read_chapter_text(utf8_file) == "中文内容"
+        assert chapter_files.read_chapter_text(gbk_file) == "旧编码内容"
+        with pytest.raises(UnicodeDecodeError):
+            chapter_files.read_chapter_text(bad_file)
+        assert chapter_files.file_size_kb(utf8_file) > 0
+        assert chapter_files.file_size_kb(tmp_path / "不存在") == 0.0
+
+    def test_callbackless_import_and_glob_failure_are_safe(self, tmp_path, monkeypatch):
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        assert chapter_files.import_chapter_paths(empty, [tmp_path / "missing.txt"]) == 0
+
+        def denied(_self, _pattern):
+            raise OSError("目录不可读")
+
+        monkeypatch.setattr(chapter_files.Path, "glob", denied)
+        assert chapter_files.next_chapter_number(empty) == 1
+
+    def test_import_uses_gap_safe_numbers_and_gbk_fallback(self, root, tmp_path):
+        host = _host(root, tmp_path)
+        host.current_novel_dir.mkdir(parents=True, exist_ok=True)
+        chapters = host.current_novel_dir / "chapters"
+        (chapters / "chapter_0003.txt").write_text("旧三", encoding="utf-8")
+        gbk_source = tmp_path / "旧稿.txt"
+        gbk_source.write_bytes("中文导入".encode("gbk"))
+
+        imported = host._import_chapter_paths([gbk_source, tmp_path / "不存在.txt"])
+
+        assert imported == 1
+        assert (chapters / "chapter_0004.txt").read_text(encoding="utf-8") == "中文导入"
+        assert (chapters / "chapter_0003.txt").read_text(encoding="utf-8") == "旧三", "缺口后的既有章节不得被覆盖"
+        assert any("无法读取文件" in line for line in host.logs)
+        host._refresh_chapter_files()
+        assert host.ch_file_listbox.size() == 3
+
+    def test_import_write_failure_skips_file_without_aborting_batch(self, root, tmp_path, monkeypatch):
+        host = _host(root, tmp_path)
+        source_a = tmp_path / "a.txt"
+        source_b = tmp_path / "b.txt"
+        source_a.write_text("甲", encoding="utf-8")
+        source_b.write_text("乙", encoding="utf-8")
+        real_write = chapter_files.atomic_write_text
+        calls: list[Path] = []
+
+        def flaky(dest, text, *args, **kwargs):
+            calls.append(Path(dest))
+            if len(calls) == 1:
+                raise OSError("磁盘满")
+            return real_write(dest, text, *args, **kwargs)
+
+        monkeypatch.setattr(chapter_files, "atomic_write_text", flaky)
+
+        assert host._import_chapter_paths([source_a, source_b]) == 1
+        assert any("保存章节失败" in line for line in host.logs)
+        assert (host.current_novel_dir / "chapters" / "chapter_0002.txt").read_text(encoding="utf-8") == "乙"
+
+    def test_load_chapter_without_numeric_suffix_does_not_crash(self, root, tmp_path):
+        host = _host(root, tmp_path)
+        weird = host.current_novel_dir / "chapters" / "chapter_draft.txt"
+        weird.write_text("草稿正文", encoding="utf-8")
+        host._refresh_chapter_files()
+        host.ch_file_listbox.selection_set(1)
+
+        host._load_chapter_to_editor()
+
+        assert host.content_text.get("1.0", "end-1c") == "草稿正文"
+        assert any("文件名无章号" in line for line in host.logs)
+
+
+class TestRecommendationQuoteDetection:
+    def test_curly_and_corner_quotes_are_counted_as_dialogue(self):
+        content = "“甲”" * 3 + "「乙」" * 2
+        text = ChapterAnalysisPanelMixin._analyze_chapter_content(object(), content)
+
+        assert "【对话推演】" in text, "中文弯引号/直角引号应和 ASCII 直引号一样计入对白"

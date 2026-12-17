@@ -42,7 +42,6 @@ ALLOWED_RAW_WRITES: tuple[tuple[str, str, str], ...] = (
     ("toolkit_ui.py", "cover_preview.html", "生成封面预览"),
     ("toolkit_ui.py", "prompt_file.write_text(", "导出提示词"),
     ("skill_library_panel.py", "target.write_text(", "导出改写指令给用户"),
-    ("chapter_analysis_panel.py", "open(dest,", "导出章节分析报告"),
     ("batch_ops_panel.py", "dest.write_text(", "批量复制章节到新作品（目标是新文件）"),
     ("usage_tracker.py", "open(path,", "导出用量 CSV"),
     ("semantic_candidates.py", "target.write_text(", "导出候选清单"),

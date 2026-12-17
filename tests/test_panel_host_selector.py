@@ -211,6 +211,24 @@ class TestBuildLayoutRow:
         expected = {spec.title: spec.key for spec in registry.all_panels()}
         assert host._title_to_key == expected
 
+    def test_visible_description_filters_only_generated_legacy_note(self):
+        class _Spec:
+            def __init__(self, description=""):
+                self.description = description
+
+        visible = host_module._visible_description
+
+        assert (
+            visible(_Spec("连接外部 MCP 服务器并把它们的工具接入本应用"))
+            == "连接外部 MCP 服务器并把它们的工具接入本应用"
+        )
+        assert visible(_Spec("  带空白的说明  ")) == "带空白的说明"
+        assert visible(_Spec("v2 面板 FooMixin.build() 迁移而来")) == ""
+        assert visible(_Spec("本面板从旧版迁移而来，保留手写说明")) == "本面板从旧版迁移而来，保留手写说明"
+        assert visible(_Spec(None)) == ""
+        assert visible(_Spec("")) == ""
+        assert visible(object()) == ""
+
     def test_option_menu_configured(self, patched_tk):
         """`OptionMenu` 的字体/底色要设好，否则在深色主题里是白底黑字。"""
         _host()._build_layout_row(MagicMock(spec=tk.Misc))

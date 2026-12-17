@@ -8,8 +8,8 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 155 |
-| 依赖边数 | 445 |
+| 内部模块数 | 156 |
+| 依赖边数 | 447 |
 | 其中函数内延迟导入 | 86 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -54,7 +54,7 @@
 
 | 模块 | 被引用次数 |
 |---|---|
-| `storage` | 38 |
+| `storage` | 39 |
 | `app` | 36 |
 | `dialogs` | 30 |
 | `async_runner` | 28 |
@@ -113,6 +113,7 @@
 | `ai_settings_ui` | 🔴`app`, ⚪`ai_client`, ⚪`async_runner`, 🔴`config`, 🔴`dialogs`, 🔴`providers` |
 | `application` | — |
 | `application.build_context` | ⚪`application.chapter_state`, ⚪`application.foreshadow_ledger`, 🔴`domain.plot`, ⚪`skill_library`, 🔴`token_estimator`, ⚪`writing_presets`, ⚪`writing_skills` |
+| `application.chapter_files` | 🔴`storage` |
 | `application.chapter_state` | 🔴`domain.chapter_state`, 🔴`storage` |
 | `application.character_progression` | ⚪`diagnostic_logger`, 🔴`parsing` |
 | `application.collaboration` | 🔴`application.phase_timer`, ⚪`diagnostic_logger`, ⚪`domain.quality` |
@@ -228,7 +229,7 @@
 | `ui.panels.batch_ops_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`ui_style` |
 | `ui.panels.biography_panel` | 🔴`async_runner`, 🔴`biography`, 🔴`events`, 🔴`timeline_store`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
 | `ui.panels.bridges_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
-| `ui.panels.chapter_analysis_panel` | 🔴`app`, 🔴`application.prose_view`, 🔴`dialogs`, 🔴`ui.panels`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
+| `ui.panels.chapter_analysis_panel` | 🔴`app`, 🔴`application.chapter_files`, 🔴`application.prose_view`, 🔴`dialogs`, 🔴`ui.panels`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
 | `ui.panels.descriptions_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `ui.panels.dialogue_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
 | `ui.panels.elements_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |

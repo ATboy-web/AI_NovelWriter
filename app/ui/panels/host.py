@@ -55,6 +55,61 @@ from .layout import MAX_RATIO, MIN_PANE_WIDTH, MIN_RATIO, MODE_SINGLE, MODE_SPLI
 __all__ = ["PanelHost"]
 
 
+def _visible_description(spec: Any) -> str:
+    """面向用户的面板说明；迁移适配器自动生成的开发信息不展示。
+
+    旧判据用 `"迁移而来" not in description`：只要用户文案里恰好出现这四个字
+    也会被隐藏。这里只在「v2 面板 <模块>.<方法>() 迁移而来」这一自动生成格式
+    上过滤，手写说明即便提到迁移也会照常显示。
+    """
+    text = str(getattr(spec, "description", "") or "").strip()
+    if text.startswith("v2 面板 ") and "迁移而来" in text:
+        return ""
+    return text
+
+
+def _chip_radio(
+    parent: Any,
+    *,
+    text: str,
+    variable: Any,
+    value: str,
+    command: Any,
+    font: Any,
+    normal_bg: str,
+    fg: str,
+    selected_bg: str,
+    active_bg: str,
+    active_fg: str,
+    padx: int,
+    pady: int,
+) -> Any:
+    """无圆点分段胶囊（仍由 Radiobutton 承载 variable / value 语义）。
+
+    选择器导航与布局行共用一份样式定义，避免两处 padding/indicator 参数漂移。
+    """
+    return tk.Radiobutton(
+        parent,
+        text=text,
+        variable=variable,
+        value=value,
+        command=command,
+        font=font,
+        bg=normal_bg,
+        fg=fg,
+        selectcolor=selected_bg,
+        activebackground=active_bg,
+        activeforeground=active_fg,
+        indicatoron=False,
+        relief=tk.FLAT,
+        bd=0,
+        highlightthickness=0,
+        cursor="hand2",
+        padx=padx,
+        pady=pady,
+    )
+
+
 class PanelHost:
     """面板容器与生命周期的唯一管理者。
 
@@ -157,28 +212,23 @@ class PanelHost:
                 anchor=tk.W,
             ).pack(side=tk.LEFT)
             for spec in specs:
-                tk.Radiobutton(
+                # 用 `functools.partial` 而不是 `lambda k=spec.key:` ——
+                # 默认参数捕获写法 mypy 无法推断 lambda 的类型（advisory 报错），
+                # 且 partial 的意图（"绑定这个 key"）比默认参数更直白。
+                _chip_radio(
                     row,
                     text=spec.title,
                     variable=self.select_var,
                     value=spec.key,
+                    command=partial(self.select, spec.key),
                     font=UIStyle.font("label"),
-                    bg=C["bg_light"],
+                    normal_bg=C["bg_light"],
                     fg=C["text_inverse"],
-                    selectcolor=C["accent"],
-                    activebackground=C["accent_hover"],
-                    activeforeground=C["text_inverse"],
-                    indicatoron=False,
-                    relief=tk.FLAT,
-                    bd=0,
-                    highlightthickness=0,
-                    cursor="hand2",
+                    selected_bg=C["accent"],
+                    active_bg=C["accent_hover"],
+                    active_fg=C["text_inverse"],
                     padx=10,
                     pady=4,
-                    # 用 `functools.partial` 而不是 `lambda k=spec.key:` ——
-                    # 默认参数捕获写法 mypy 无法推断 lambda 的类型（advisory 报错），
-                    # 且 partial 的意图（"绑定这个 key"）比默认参数更直白。
-                    command=partial(self.select, spec.key),
                 ).pack(side=tk.LEFT, padx=(0, 4))
         self._build_layout_row(parent)
         return parent
@@ -215,25 +265,20 @@ class PanelHost:
 
         self._mode_var = tk.StringVar(value=self._layout.mode)
         for mode, text in ((MODE_SINGLE, "单栏"), (MODE_SPLIT, "分栏")):
-            tk.Radiobutton(
+            _chip_radio(
                 row,
                 text=text,
                 variable=self._mode_var,
                 value=mode,
+                command=partial(self.set_layout_mode, mode),
                 font=UIStyle.font("caption"),
-                bg=C["bg_medium"],
+                normal_bg=C["bg_medium"],
                 fg=C["text_secondary"],
-                selectcolor=C["accent_bg"],
-                activebackground=C["hover"],
-                activeforeground=C["text_primary"],
-                indicatoron=False,
-                relief=tk.FLAT,
-                bd=0,
-                highlightthickness=0,
-                cursor="hand2",
+                selected_bg=C["accent_bg"],
+                active_bg=C["hover"],
+                active_fg=C["text_primary"],
                 padx=8,
                 pady=2,
-                command=partial(self.set_layout_mode, mode),
             ).pack(side=tk.LEFT, padx=(0, 4))
 
         tk.Label(
@@ -398,8 +443,8 @@ class PanelHost:
             font=UIStyle.font("subtitle_bold"),
         ).pack(side=tk.LEFT)
 
-        description = str(getattr(spec, "description", "") or "")
-        if description and "迁移而来" not in description:
+        description = _visible_description(spec)
+        if description:
             tk.Label(
                 title_box,
                 text=description,

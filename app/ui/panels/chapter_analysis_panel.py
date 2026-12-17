@@ -8,8 +8,10 @@ from app import dialogs
 from app.application.prose_view import ProseView, build_prose_view, locate_indices
 from app.ui_style import UIStyle
 
+from . import ui_kit
+
 #: 指标条画布尺寸（与面板其它行高协调；过宽会把标签挤出可视区）
-LINT_BAR_WIDTH = 180
+LINT_BAR_WIDTH = 190
 LINT_BAR_HEIGHT = 9
 
 
@@ -17,203 +19,209 @@ class ChapterAnalysisPanelMixin:
     """章节分析面板混入 - 提供章节浏览、分析和智能推荐功能"""
 
     def _build_chapter_analysis_tool(self):
-        """章节文件浏览+智能推荐"""
+        """章节工作台：左侧章节 / 预览 / 推荐，右侧确定性文风体检；整页可滚动。"""
         C = UIStyle.COLORS
         f = self.tool_content_frame
-
-        tk.Label(
-            f,
-            text="章节文件分析 - 浏览章节并推荐适用工具",
-            font=UIStyle.font("default_bold"),
-            bg=C["bg_dark"],
-            fg=C["text_primary"],
-        ).pack(anchor=tk.W, pady=5)
+        bg = C["bg_dark"]
 
         if not self.current_novel_dir:
-            tk.Label(
-                f, text="请先新建或打开小说", font=UIStyle.font("system"), bg=C["bg_dark"], fg=C["text_muted"]
-            ).pack(pady=20)
+            page = tk.Frame(f, bg=bg)
+            page.pack(fill=tk.BOTH, expand=True, padx=ui_kit.SPACE["xl"], pady=ui_kit.SPACE["xl"])
+            ui_kit.empty_state(
+                page,
+                "还没有打开作品",
+                "先新建或打开一部小说，再回到这里选择章节、查看预览与确定性文风体检。",
+                glyph="◫",
+                bg=bg,
+            ).pack(fill=tk.BOTH, expand=True)
             return
 
-        # 章节文件列表
-        list_frame = tk.Frame(f, bg=C["bg_dark"])
-        list_frame.pack(fill=tk.X, pady=5)
+        scroll = ui_kit.scrollable(f, bg=bg)
+        scroll["frame"].pack(fill=tk.BOTH, expand=True)
+        page = tk.Frame(scroll["inner"], bg=bg)
+        page.pack(fill=tk.BOTH, expand=True, padx=ui_kit.SPACE["md"], pady=ui_kit.SPACE["sm"])
 
-        tk.Label(
-            list_frame, text="章节文件:", font=UIStyle.font("label_bold"), bg=C["bg_dark"], fg=C["accent_light"]
-        ).pack(anchor=tk.W)
+        # ---- 工具条：宿主外壳已有分类/标题，这里只保留"怎么用"一句 + 两个动作 ----
+        header = tk.Frame(page, bg=bg)
+        header.pack(fill=tk.X, pady=(0, ui_kit.SPACE["sm"]))
+        ui_kit.hint(
+            header,
+            "选一章看预览与文风体检，或分析编辑区当前章节；确定性规则，不消耗 token。",
+            bg=bg,
+        ).pack(side=tk.LEFT)
+        actions = tk.Frame(header, bg=bg)
+        actions.pack(side=tk.RIGHT)
+        ui_kit.button(actions, "加载到编辑区", self._load_chapter_to_editor, kind="secondary", padx=10, pady=4).pack(
+            side=tk.LEFT, padx=(0, ui_kit.SPACE["sm"])
+        )
+        ui_kit.button(actions, "分析当前章节", self._analyze_chapter_editor, kind="primary", padx=12, pady=4).pack(
+            side=tk.LEFT
+        )
 
+        # ---- 双栏工作区：左 3（章节 / 预览 / 推荐），右 7（文风体检）----
+        body = tk.Frame(page, bg=bg)
+        body.pack(fill=tk.BOTH, expand=True)
+        body.grid_columnconfigure(0, weight=3, minsize=250, uniform="workbench")
+        body.grid_columnconfigure(1, weight=7, minsize=420, uniform="workbench")
+        body.grid_rowconfigure(0, weight=1)
+        left = tk.Frame(body, bg=bg)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, ui_kit.SPACE["md"]))
+        right = tk.Frame(body, bg=bg)
+        right.grid(row=0, column=1, sticky="nsew")
+
+        # ---- 左栏 · 章节文件 ----
+        files_card = ui_kit.card(left, "章节文件", "选择一章查看", pad=ui_kit.SPACE["sm"])
+        files_card["frame"].pack(fill=tk.X, pady=(0, ui_kit.SPACE["sm"]))
+        files_body = files_card["body"]
+        list_holder = tk.Frame(
+            files_body,
+            bg=C["bg_dark"],
+            highlightbackground=C["border"],
+            highlightthickness=1,
+            bd=0,
+        )
+        list_holder.pack(fill=tk.X)
         self.ch_file_listbox = tk.Listbox(
-            list_frame,
-            bg=C["bg_card"],
+            list_holder,
+            bg=C["bg_dark"],
             fg=C["text_secondary"],
             font=UIStyle.font("label"),
-            height=8,
+            height=4,
             selectbackground=C["accent"],
+            selectforeground=C["text_inverse"],
+            activestyle="none",
             relief=tk.FLAT,
+            bd=0,
+            highlightthickness=0,
+            exportselection=False,
         )
-        self.ch_file_listbox.pack(fill=tk.X, pady=3)
+        file_scroll = ttk.Scrollbar(
+            list_holder, orient=tk.VERTICAL, command=self.ch_file_listbox.yview, style="Dark.Vertical.TScrollbar"
+        )
+        self.ch_file_listbox.configure(yscrollcommand=file_scroll.set)
+        file_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.ch_file_listbox.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4, pady=4)
         self.ch_file_listbox.bind("<<ListboxSelect>>", self._on_chapter_file_select)
-
-        # 刷新章节列表
         self._refresh_chapter_files()
 
-        # 章节内容预览
-        tk.Label(f, text="章节内容预览:", font=UIStyle.font("label_bold"), bg=C["bg_dark"], fg=C["accent_light"]).pack(
-            anchor=tk.W, pady=(10, 3)
-        )
+        file_buttons = tk.Frame(files_body, bg=C["bg_card"])
+        file_buttons.pack(fill=tk.X, pady=(ui_kit.SPACE["sm"], 0))
+        for text, command in (
+            ("刷新", self._refresh_chapter_files),
+            ("导入", self._import_chapter_files),
+            ("选文件夹", self._browse_chapter_folder),
+        ):
+            ui_kit.button(file_buttons, text, command, kind="ghost", padx=6, pady=2).pack(side=tk.LEFT, padx=(0, 4))
 
+        # ---- 左栏 · 内容预览 ----
+        preview_card = ui_kit.card(left, "内容预览", "前 500 字", pad=ui_kit.SPACE["sm"])
+        preview_card["frame"].pack(fill=tk.X, pady=(0, ui_kit.SPACE["sm"]))
         self.ch_preview = tk.Text(
-            f,
-            height=6,
+            preview_card["body"],
+            height=3,
+            width=1,
             wrap=tk.WORD,
             font=UIStyle.font("label"),
-            bg=C["bg_card"],
+            bg=C["bg_dark"],
             fg=C["text_primary"],
             relief=tk.FLAT,
             padx=10,
-            pady=10,
+            pady=8,
             state=tk.DISABLED,
+            highlightthickness=0,
+            spacing1=2,
         )
-        self.ch_preview.pack(fill=tk.X, pady=3)
+        self.ch_preview.pack(fill=tk.X)
 
-        # ---- W3 文风体检：指标条 + 违规列表（点击定位原句）----
-        lint_header = tk.Frame(f, bg=C["bg_dark"])
-        lint_header.pack(fill=tk.X, pady=(10, 0))
-        tk.Label(
-            lint_header,
-            text="文风体检（确定性）",
-            font=UIStyle.font("label_bold"),
+        # ---- 左栏 · 工具推荐（占满剩余高度）----
+        rec_card = ui_kit.card(left, "工具推荐", "按本章特征推荐", pad=ui_kit.SPACE["sm"])
+        rec_card["frame"].pack(fill=tk.BOTH, expand=True)
+        self.ch_recommend = tk.Text(
+            rec_card["body"],
+            height=3,
+            width=1,
+            wrap=tk.WORD,
+            font=UIStyle.font("label"),
             bg=C["bg_dark"],
-            fg=C["accent_light"],
-        ).pack(side=tk.LEFT)
+            fg=C["text_secondary"],
+            relief=tk.FLAT,
+            padx=10,
+            pady=8,
+            state=tk.DISABLED,
+            highlightthickness=0,
+            spacing1=2,
+        )
+        self.ch_recommend.pack(fill=tk.BOTH, expand=True)
+
+        # ---- 右栏 · 文风体检（指标条 + 违规列表 + 详情定位）----
+        lint_card = ui_kit.card(right, "文风体检", "确定性规则 · 零 token", pad=ui_kit.SPACE["sm"])
+        lint_card["frame"].pack(fill=tk.BOTH, expand=True)
+        lint_body = lint_card["body"]
+
         self.ch_lint_summary = tk.Label(
-            lint_header,
+            lint_body,
             text="选择章节或点击「分析当前章节」查看",
-            font=UIStyle.font("caption"),
-            bg=C["bg_dark"],
+            font=UIStyle.font("body"),
+            bg=C["bg_card"],
             fg=C["text_muted"],
             anchor=tk.W,
+            justify=tk.LEFT,
+            wraplength=640,
         )
-        self.ch_lint_summary.pack(side=tk.LEFT, padx=(8, 0))
+        self.ch_lint_summary.pack(fill=tk.X, pady=(0, ui_kit.SPACE["sm"]))
 
-        self.ch_lint_metrics = tk.Frame(f, bg=C["bg_dark"])
-        self.ch_lint_metrics.pack(fill=tk.X, pady=(4, 0))
+        self.ch_lint_metrics = tk.Frame(lint_body, bg=C["bg_card"])
+        self.ch_lint_metrics.pack(fill=tk.X, pady=(0, ui_kit.SPACE["sm"]))
         self._lint_metric_canvases = []
         self._lint_rendered_metrics = []
         self._lint_issue_rows = []
 
-        lint_tree_holder = tk.Frame(f, bg=C["bg_dark"])
-        lint_tree_holder.pack(fill=tk.X, pady=(4, 0))
+        tree_holder = tk.Frame(lint_body, bg=C["bg_card"])
+        tree_holder.pack(fill=tk.X)
         self.ch_lint_tree = ttk.Treeview(
-            lint_tree_holder,
+            tree_holder,
             columns=("severity", "rule", "message"),
             show="headings",
-            height=4,
+            height=2,
             selectmode="browse",
             style="Panel.Treeview",
         )
         for column, heading, width, stretch in (
-            ("severity", "程度", 78, False),
-            ("rule", "规则", 128, False),
-            ("message", "问题", 420, True),
+            ("severity", "程度", 82, False),
+            ("rule", "规则", 126, False),
+            ("message", "问题", 300, True),
         ):
             self.ch_lint_tree.heading(column, text=heading)
             self.ch_lint_tree.column(column, width=width, anchor=tk.W, stretch=stretch)
-        lint_scroll = ttk.Scrollbar(lint_tree_holder, orient=tk.VERTICAL, command=self.ch_lint_tree.yview)
+        lint_scroll = ttk.Scrollbar(
+            tree_holder, orient=tk.VERTICAL, command=self.ch_lint_tree.yview, style="Dark.Vertical.TScrollbar"
+        )
         self.ch_lint_tree.configure(yscrollcommand=lint_scroll.set)
         self.ch_lint_tree.pack(side=tk.LEFT, fill=tk.X, expand=True)
         lint_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.ch_lint_tree.bind("<<TreeviewSelect>>", self._on_lint_issue_select)
 
+        detail_holder = tk.Frame(
+            lint_body,
+            bg=C["bg_dark"],
+            highlightbackground=C["border"],
+            highlightthickness=1,
+            bd=0,
+        )
+        detail_holder.pack(fill=tk.X, pady=(ui_kit.SPACE["sm"], 0))
         self.ch_lint_detail = tk.Label(
-            f,
+            detail_holder,
             text="选择一条违规可定位到原句",
             font=UIStyle.font("caption"),
             bg=C["bg_dark"],
             fg=C["text_muted"],
             anchor=tk.W,
             justify=tk.LEFT,
-            wraplength=760,
+            wraplength=640,
+            padx=10,
+            pady=4,
         )
-        self.ch_lint_detail.pack(fill=tk.X, pady=(2, 0))
-
-        # 智能推荐区
-        tk.Label(
-            f,
-            text="智能推荐 - 本章适用的创作工具:",
-            font=UIStyle.font("label_bold"),
-            bg=C["bg_dark"],
-            fg=C["accent_light"],
-        ).pack(anchor=tk.W, pady=(10, 3))
-
-        self.ch_recommend = tk.Text(
-            f,
-            height=10,
-            wrap=tk.WORD,
-            font=UIStyle.font("label"),
-            bg=C["bg_card"],
-            fg=C["text_primary"],
-            relief=tk.FLAT,
-            padx=10,
-            pady=10,
-            state=tk.DISABLED,
-        )
-        self.ch_recommend.pack(fill=tk.BOTH, expand=True, pady=3)
-
-        # 操作按钮
-        btn_frame = tk.Frame(f, bg=C["bg_dark"])
-        btn_frame.pack(fill=tk.X, pady=5)
-        tk.Button(
-            btn_frame,
-            text="刷新列表",
-            font=UIStyle.font("label"),
-            bg=C["bg_light"],
-            fg=C["text_primary"],
-            relief=tk.FLAT,
-            padx=10,
-            command=self._refresh_chapter_files,
-        ).pack(side=tk.LEFT, padx=5)
-        tk.Button(
-            btn_frame,
-            text="导入章节文件",
-            font=UIStyle.font("label"),
-            bg=C["warning"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            command=self._import_chapter_files,
-        ).pack(side=tk.LEFT, padx=5)
-        tk.Button(
-            btn_frame,
-            text="选择文件夹",
-            font=UIStyle.font("label"),
-            bg=C["bg_light"],
-            fg=C["text_primary"],
-            relief=tk.FLAT,
-            padx=10,
-            command=self._browse_chapter_folder,
-        ).pack(side=tk.LEFT, padx=5)
-        tk.Button(
-            btn_frame,
-            text="分析当前章节",
-            font=UIStyle.font("label"),
-            bg=C["accent"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            command=self._analyze_current_chapter,
-        ).pack(side=tk.LEFT, padx=5)
-        tk.Button(
-            btn_frame,
-            text="加载到编辑区",
-            font=UIStyle.font("label"),
-            bg=C["success"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            command=self._load_chapter_to_editor,
-        ).pack(side=tk.RIGHT, padx=5)
+        self.ch_lint_detail.pack(fill=tk.X)
 
     def _refresh_chapter_files(self):
         """刷新章节文件列表"""
@@ -438,7 +446,13 @@ class ChapterAnalysisPanelMixin:
         if summary is None:
             return
         C = UIStyle.COLORS
-        summary.config(text=view.summary, fg=C["text_muted"])
+        if view.issues:
+            summary_fg = C["warning_text"]
+        elif view.enabled and view.has_content:
+            summary_fg = C["success_text"]
+        else:
+            summary_fg = C["text_muted"]
+        summary.config(text=view.summary, fg=summary_fg)
         self._clear_lint_highlights()
         self._render_lint_metrics(view)
         self._render_lint_issues(view)
@@ -471,16 +485,17 @@ class ChapterAnalysisPanelMixin:
                 "skip": C["text_muted"],
                 "info": C["accent"],
             }
+            marks = {"ok": "●", "warn": "▲", "skip": "○", "info": "◇"}
             for row in view.metrics:
-                line = tk.Frame(frame, bg=C["bg_dark"])
+                line = tk.Frame(frame, bg=C["bg_card"])
                 line.pack(fill=tk.X, pady=1)
                 tk.Label(
                     line,
                     text=row.label,
                     width=10,
                     anchor=tk.W,
-                    font=UIStyle.font("caption"),
-                    bg=C["bg_dark"],
+                    font=UIStyle.font("label"),
+                    bg=C["bg_card"],
                     fg=C["text_secondary"],
                 ).pack(side=tk.LEFT)
                 canvas = tk.Canvas(
@@ -491,27 +506,42 @@ class ChapterAnalysisPanelMixin:
                     highlightthickness=0,
                     bd=0,
                 )
-                canvas.pack(side=tk.LEFT, padx=(4, 6))
+                canvas.pack(side=tk.LEFT, padx=(2, 8))
+                # 轨道 + 实测填充 + 阈值刻度：空值也能看清"上限在哪"
+                canvas.create_rectangle(
+                    0, 1, LINT_BAR_WIDTH, LINT_BAR_HEIGHT - 1, fill=C["bg_dark"], outline=C["border"]
+                )
                 if row.bar_ratio > 0:
                     canvas.create_rectangle(
-                        0,
-                        0,
-                        int(LINT_BAR_WIDTH * row.bar_ratio),
-                        LINT_BAR_HEIGHT,
+                        1,
+                        2,
+                        max(2, int((LINT_BAR_WIDTH - 2) * row.bar_ratio)),
+                        LINT_BAR_HEIGHT - 2,
                         fill=fill_colors.get(row.status, C["accent"]),
                         outline="",
                     )
                 if row.limit_ratio is not None:
-                    x = int(LINT_BAR_WIDTH * row.limit_ratio)
+                    x = int((LINT_BAR_WIDTH - 2) * row.limit_ratio) + 1
                     canvas.create_line(x, 0, x, LINT_BAR_HEIGHT, fill=C["text_primary"], width=1)
-                text = f"{row.display} · {row.limit_display}" + (f" · {row.hint}" if row.hint else "")
+                mark = marks.get(row.status, "●")
+                value_text = f"{mark} {row.display} · {row.limit_display}"
                 tk.Label(
                     line,
-                    text=text,
-                    font=UIStyle.font("caption"),
-                    bg=C["bg_dark"],
-                    fg=C["warning_text"] if row.status == "warn" else C["text_secondary"],
+                    text=value_text,
+                    font=UIStyle.font("label"),
+                    bg=C["bg_card"],
+                    fg=C["warning_text"] if row.status == "warn" else C["text_primary"],
+                    anchor=tk.W,
                 ).pack(side=tk.LEFT)
+                if row.hint:
+                    tk.Label(
+                        line,
+                        text=f"· {row.hint}",
+                        font=UIStyle.font("caption"),
+                        bg=C["bg_card"],
+                        fg=C["text_muted"],
+                        anchor=tk.W,
+                    ).pack(side=tk.LEFT, padx=(4, 0))
                 canvases.append(canvas)
                 rendered.append(row)
         self._lint_metric_canvases = canvases
@@ -679,8 +709,13 @@ class ChapterAnalysisPanelMixin:
 
         return "\n\n".join(recommendations)
 
-    def _analyze_current_chapter(self):
-        """分析当前编辑区的章节"""
+    def _analyze_chapter_editor(self):
+        """分析当前编辑区的章节，并渲染工具推荐 + 文风体检。
+
+        方法名必须与 `WritingSkillsPanelMixin._analyze_current_chapter` 区分开：
+        后者在 `NovelWriterApp` 的 MRO 里更靠前，同名会被它截胡（点击本章按钮
+        只会跑写作技能分析并报错缺 `_analysis_text`）。
+        """
         content = self.content_text.get("1.0", tk.END).strip()
         if not content:
             dialogs.showinfo("提示", "编辑区没有内容")

@@ -14,7 +14,6 @@ from loguru import logger
 
 from app import UIStyle, __version__, dialogs
 from app.async_runner import safe_after
-from app.theme_system import SEMANTIC_STATES
 from app.ui_scroll import bind_wheel_to_tree
 
 
@@ -25,100 +24,109 @@ class ShellMixin:
         """创建主界面 - 深色主题美化版"""
         C = UIStyle.COLORS
 
-        # ===== 顶部标题栏 =====
-        header = tk.Frame(self.root, bg=C["accent"], height=50)
+        from app.ui.panels import ui_kit
+
+        # ===== 顶部应用栏（v3.5 视觉重排）=====
+        # 由"整条高饱和大色块 + 重复标题"改为低噪应用栏：品牌徽标 + 主操作（新建/打开）
+        # + 次级工具动作 + 右侧状态胶囊。主色只留给真正的主动作。
+        header = tk.Frame(
+            self.root,
+            bg=C["bg_medium"],
+            height=56,
+            highlightbackground=C["border"],
+            highlightthickness=1,
+        )
         header.pack(fill=tk.X)
         header.pack_propagate(False)
 
-        # Logo和标题
-        title_frame = tk.Frame(header, bg=C["accent"])
-        title_frame.pack(side=tk.LEFT, padx=20, fill=tk.Y)
+        title_frame = tk.Frame(header, bg=C["bg_medium"])
+        title_frame.pack(side=tk.LEFT, fill=tk.Y, padx=18)
 
-        tk.Label(title_frame, text="AI", font=UIStyle.font("logo"), bg=C["accent"], fg="white").pack(side=tk.LEFT)
         tk.Label(
-            title_frame, text=" 小说创作工坊", font=UIStyle.font("heading_plain"), bg=C["accent"], fg="white"
-        ).pack(side=tk.LEFT, padx=(5, 0))
+            title_frame,
+            text="AI",
+            font=UIStyle.font("mono_small_bold"),
+            bg=C["accent"],
+            fg=C["text_inverse"],
+            padx=8,
+            pady=4,
+        ).pack(side=tk.LEFT, pady=16)
+        tk.Label(
+            title_frame,
+            text="小说创作工坊",
+            font=UIStyle.font("heading"),
+            bg=C["bg_medium"],
+            fg=C["text_primary"],
+        ).pack(side=tk.LEFT, padx=(10, 0))
+        tk.Label(
+            title_frame,
+            text=f"v{__version__}",
+            font=UIStyle.font("caption"),
+            bg=C["bg_medium"],
+            fg=C["text_muted"],
+        ).pack(side=tk.LEFT, padx=(6, 0), pady=(18, 0))
 
-        # 顶部按钮
-        btn_frame = tk.Frame(header, bg=C["accent"])
-        btn_frame.pack(side=tk.RIGHT, padx=20, fill=tk.Y)
+        header_right = tk.Frame(header, bg=C["bg_medium"])
+        header_right.pack(side=tk.RIGHT, fill=tk.Y, padx=16)
 
-        for text, cmd in [
-            ("新建", self._new_novel),
-            ("打开", self._open_novel),
-            ("导出", self._export_txt),
-            ("格式转换", self._show_format_converter),
-            ("插入图片", self._insert_image),
-            ("云端同步", self._cloud_sync),
-            ("设置", self._show_settings),
-        ]:
-            tk.Button(
-                btn_frame,
-                text=text,
-                font=UIStyle.font("body"),
-                bg=C["accent_hover"],
-                fg="white",
-                relief=tk.FLAT,
-                padx=15,
-                pady=5,
-                cursor="hand2",
-                activebackground=C["accent_light"],
-                command=cmd,
-            ).pack(side=tk.LEFT, padx=3)
-
-        # 状态指示
         self.status_indicator = tk.Label(
-            btn_frame, text="未配置", font=UIStyle.font("label"), bg=C["accent"], fg="#ffd700"
+            header_right,
+            text="● 未配置",
+            font=UIStyle.font("caption_bold"),
+            bg=C["bg_light"],
+            fg=C["warning_text"],
+            padx=10,
+            pady=4,
         )
-        self.status_indicator.pack(side=tk.RIGHT, padx=10)
+        self.status_indicator.pack(side=tk.RIGHT, pady=16, padx=(10, 0))
+
+        nav_frame = tk.Frame(header_right, bg=C["bg_medium"])
+        nav_frame.pack(side=tk.RIGHT)
+        for text, cmd, kind in (
+            ("新建", self._new_novel, "primary"),
+            ("打开", self._open_novel, "secondary"),
+            ("导出", self._export_txt, "ghost"),
+            ("格式转换", self._show_format_converter, "ghost"),
+            ("插入图片", self._insert_image, "ghost"),
+            ("云端同步", self._cloud_sync, "ghost"),
+            ("设置", self._show_settings, "secondary"),
+        ):
+            button = ui_kit.button(nav_frame, text, cmd, kind=kind, padx=10, pady=5)
+            button.pack(side=tk.LEFT, padx=2, pady=15)
 
         # ===== 主内容区 - 三栏布局 =====
         main_container = tk.Frame(self.root, bg=C["bg_dark"])
         main_container.pack(fill=tk.BOTH, expand=True)
 
-        # 快速操作工具栏 (顶部)
-        toolbar = tk.Frame(main_container, bg=C["bg_medium"], height=48)
+        # 工作台快捷条：去掉与顶部重复的产品名，只保留"当前在做什么"+ 唯一高频动作
+        toolbar = tk.Frame(main_container, bg=C["bg_dark"], height=44)
         toolbar.pack(fill=tk.X, padx=0, pady=0)
         toolbar.pack_propagate(False)
 
-        # 工具栏左侧 - 标题
         tk.Label(
-            toolbar, text="AI小说创作工坊", font=UIStyle.font("title"), bg=C["bg_medium"], fg=C["accent_light"]
-        ).pack(side=tk.LEFT, padx=15)
+            toolbar,
+            text="写作工作台",
+            font=UIStyle.font("subtitle_bold"),
+            bg=C["bg_dark"],
+            fg=C["text_primary"],
+        ).pack(side=tk.LEFT, padx=(18, 8))
+        tk.Label(
+            toolbar,
+            text="章节、设定、审校与工具，一处完成",
+            font=UIStyle.font("caption"),
+            bg=C["bg_dark"],
+            fg=C["text_muted"],
+        ).pack(side=tk.LEFT)
 
-        # 工具栏中间 - 快速操作按钮
-        quick_btn_frame = tk.Frame(toolbar, bg=C["bg_medium"])
-        quick_btn_frame.pack(side=tk.LEFT, padx=20)
-
-        for text, cmd, color in [
-            # 「新建小说」「打开小说」已从本工具栏移除：顶部 header 与「文件」菜单
-            # 各有一个，同一功能三处入口只会让工具栏变长、不增加可达性。
-            # 这里只保留**唯一不重复**的高频动作。
-            ("续写新章", lambda: self._continue_novel(), C["success"]),
-        ]:
-            btn = tk.Button(
-                quick_btn_frame,
-                text=text,
-                font=UIStyle.font("label"),
-                bg=color,
-                fg="white" if color == C["accent"] else C["text_primary"],
-                relief=tk.FLAT,
-                padx=12,
-                pady=4,
-                cursor="hand2",
-                activebackground=C["accent_hover"],
-                command=cmd,
-            )
-            btn.pack(side=tk.LEFT, padx=3)
-
-        # 工具栏右侧 - 状态信息
-        status_frame = tk.Frame(toolbar, bg=C["bg_medium"])
-        status_frame.pack(side=tk.RIGHT, padx=15)
-
-        self.ai_status_label = tk.Label(
-            status_frame, text="未连接AI", font=UIStyle.font("label"), bg=C["bg_medium"], fg=C["warning_text"]
+        self._continue_toolbar_btn = ui_kit.button(
+            toolbar,
+            "✍ 续写新章",
+            lambda: self._continue_novel(),
+            kind="primary",
+            padx=12,
+            pady=4,
         )
-        self.ai_status_label.pack(side=tk.RIGHT, padx=10)
+        self._continue_toolbar_btn.pack(side=tk.RIGHT, padx=18, pady=8)
 
         # 左侧面板 - 可滚动 (280px)
         left_container = tk.Frame(main_container, bg=C["bg_dark"], width=280)
@@ -127,7 +135,9 @@ class ShellMixin:
 
         # 左侧滚动画布
         left_canvas = tk.Canvas(left_container, bg=C["bg_medium"], highlightthickness=0, bd=0, width=280)
-        left_scrollbar = tk.Scrollbar(left_container, orient=tk.VERTICAL, command=left_canvas.yview)
+        left_scrollbar = ttk.Scrollbar(
+            left_container, orient=tk.VERTICAL, command=left_canvas.yview, style="Dark.Vertical.TScrollbar"
+        )
         left_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         left_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         left_canvas.configure(yscrollcommand=left_scrollbar.set)
@@ -149,17 +159,41 @@ class ShellMixin:
         left_canvas.bind("<MouseWheel>", on_left_scroll)
         left_scrollbar.bind("<MouseWheel>", on_left_scroll)
 
-        # 左侧 - 小说信息卡片
-        info_card = tk.Frame(left_panel, bg=C["bg_card"], padx=15, pady=15)
-        info_card.pack(fill=tk.X, padx=10, pady=10)
+        # 左侧 - 小说信息卡片（眉题 + 标题 + 三行元信息；细边框卡片代替裸块）
+        info_card = tk.Frame(
+            left_panel,
+            bg=C["bg_card"],
+            highlightbackground=C["border"],
+            highlightthickness=1,
+            bd=0,
+        )
+        info_card.pack(fill=tk.X, padx=10, pady=(10, 8))
+        info_body = tk.Frame(info_card, bg=C["bg_card"])
+        info_body.pack(fill=tk.X, padx=14, pady=12)
+
+        tk.Label(
+            info_body,
+            text="当前作品",
+            font=UIStyle.font("caption_bold"),
+            bg=C["bg_card"],
+            fg=C["accent_text"],
+        ).pack(anchor=tk.W)
 
         self.title_var = tk.StringVar(value="未创建小说")
         tk.Label(
-            info_card, textvariable=self.title_var, font=UIStyle.font("title"), bg=C["bg_card"], fg=C["text_primary"]
-        ).pack(anchor=tk.W)
+            info_body,
+            textvariable=self.title_var,
+            font=UIStyle.font("title"),
+            bg=C["bg_card"],
+            fg=C["text_primary"],
+            anchor=tk.W,
+            justify=tk.LEFT,
+            wraplength=220,
+        ).pack(anchor=tk.W, pady=(4, 0))
 
-        info_grid = tk.Frame(info_card, bg=C["bg_card"])
-        info_grid.pack(fill=tk.X, pady=(10, 0))
+        info_grid = tk.Frame(info_body, bg=C["bg_card"])
+        info_grid.pack(fill=tk.X, pady=(8, 0))
+        info_grid.grid_columnconfigure(1, weight=1)
 
         self.genre_var = tk.StringVar(value="-")
         self.chapter_var = tk.StringVar(value="0/0")
@@ -168,191 +202,171 @@ class ShellMixin:
         for i, (label, var) in enumerate(
             [("类型", self.genre_var), ("进度", self.chapter_var), ("字数", self.word_count_var)]
         ):
-            tk.Label(info_grid, text=label, font=UIStyle.font("label"), bg=C["bg_card"], fg=C["text_muted"]).grid(
-                row=i, column=0, sticky=tk.W, pady=2
-            )
             tk.Label(
-                info_grid, textvariable=var, font=UIStyle.font("label"), bg=C["bg_card"], fg=C["text_secondary"]
-            ).grid(row=i, column=1, sticky=tk.W, padx=(10, 0), pady=2)
+                info_grid,
+                text=label,
+                font=UIStyle.font("caption"),
+                bg=C["bg_card"],
+                fg=C["text_muted"],
+                width=4,
+                anchor=tk.W,
+            ).grid(row=i, column=0, sticky=tk.W, pady=2)
+            tk.Label(
+                info_grid,
+                textvariable=var,
+                font=UIStyle.font("label"),
+                bg=C["bg_card"],
+                fg=C["text_secondary"],
+                anchor=tk.W,
+            ).grid(row=i, column=1, sticky=tk.W, padx=(6, 0), pady=2)
 
-        # 左侧 - 模式切换
-        mode_frame = tk.Frame(left_panel, bg=C["bg_medium"], padx=10, pady=5)
-        mode_frame.pack(fill=tk.X, padx=10)
+        # 左侧 - 创作模式（主动作唯一高亮；其余工具按钮收为中性表面，消除彩虹堆叠）
+        mode_frame = tk.Frame(
+            left_panel,
+            bg=C["bg_medium"],
+            highlightbackground=C["border"],
+            highlightthickness=1,
+            bd=0,
+        )
+        mode_frame.pack(fill=tk.X, padx=10, pady=(0, 8))
+        mode_body = tk.Frame(mode_frame, bg=C["bg_medium"])
+        mode_body.pack(fill=tk.X, padx=12, pady=10)
 
         tk.Label(
-            mode_frame, text="创作模式", font=UIStyle.font("body_bold"), bg=C["bg_medium"], fg=C["accent_light"]
-        ).pack(anchor=tk.W, pady=(0, 5))
+            mode_body,
+            text="创作模式",
+            font=UIStyle.font("caption_bold"),
+            bg=C["bg_medium"],
+            fg=C["accent_text"],
+        ).pack(anchor=tk.W, pady=(0, 6))
 
         # 自动创作 + 停止 同一行
-        btn_row = tk.Frame(mode_frame, bg=C["bg_medium"])
+        btn_row = tk.Frame(mode_body, bg=C["bg_medium"])
         btn_row.pack(fill=tk.X, pady=2)
 
-        self.auto_btn = tk.Button(
-            btn_row,
-            text="自动创作",
-            font=UIStyle.font("body"),
-            bg=C["accent"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            activebackground=C["accent_hover"],
-            command=self._auto_generate,
-        )
-        self.auto_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 2))
+        self.auto_btn = ui_kit.button(btn_row, "自动创作", self._auto_generate, kind="primary", padx=10, pady=6)
+        self.auto_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
-        self.stop_btn = tk.Button(
-            btn_row,
-            text="停止",
-            font=UIStyle.font("body"),
-            bg=C["error"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            activebackground=SEMANTIC_STATES["error"]["active"],
-            command=self._stop_generate,
-        )
+        self.stop_btn = ui_kit.button(btn_row, "停止", self._stop_generate, kind="danger", padx=10, pady=6)
         self.stop_btn.pack(side=tk.RIGHT)
 
         # AI辅助写作按钮
-        self.assist_btn = tk.Button(
-            mode_frame,
-            text="AI辅助写作 (F11)",
-            font=UIStyle.font("body"),
-            bg=C["bg_light"],
-            fg=C["text_primary"],
+        self.assist_btn = ui_kit.button(
+            mode_body,
+            "✦ AI辅助写作 (F11)",
+            self._open_fullscreen_writer,
+            kind="secondary",
+            padx=10,
+            pady=6,
+        )
+        self.assist_btn.pack(fill=tk.X, pady=(6, 2))
+
+        # 续写按钮（次级强调：accent_bg 深底 + accent_light 文字，不抢主动作）
+        self.continue_btn = tk.Button(
+            mode_body,
+            text="✍ 续写新章",
+            font=UIStyle.font("body_bold"),
+            bg=C["accent_bg"],
+            fg=C["accent_light"],
             relief=tk.FLAT,
+            bd=0,
             padx=10,
             pady=6,
             cursor="hand2",
             activebackground=C["hover"],
-            command=self._open_fullscreen_writer,
-        )
-        self.assist_btn.pack(fill=tk.X, pady=2)
-
-        # 续写按钮
-        self.continue_btn = tk.Button(
-            mode_frame,
-            text="续写新章",
-            font=UIStyle.font("body"),
-            bg=C["success"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            activebackground=SEMANTIC_STATES["success"]["active"],
+            activeforeground=C["accent_light"],
+            highlightthickness=0,
             command=self._continue_novel,
         )
         self.continue_btn.pack(fill=tk.X, pady=2)
 
-        # 重新创作按钮
-        regen_row = tk.Frame(mode_frame, bg=C["bg_medium"])
+        # 重新创作按钮（中性表面 + 语义文字色，避免红黄大色块）
+        regen_row = tk.Frame(mode_body, bg=C["bg_medium"])
         regen_row.pack(fill=tk.X, pady=2)
 
         self.regen_chapter_btn = tk.Button(
             regen_row,
             text="重新创作本章",
-            font=UIStyle.font("label"),
-            bg=C["warning"],
-            fg="white",
+            font=UIStyle.font("caption"),
+            bg=C["bg_light"],
+            fg=C["text_secondary"],
             relief=tk.FLAT,
-            padx=8,
+            bd=0,
+            padx=6,
             pady=4,
             cursor="hand2",
-            activebackground=SEMANTIC_STATES["warning"]["active"],
+            highlightthickness=0,
+            activebackground=C["hover"],
+            activeforeground=C["text_primary"],
             command=self._regen_current_chapter,
         )
-        self.regen_chapter_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 2))
+        self.regen_chapter_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
         self.regen_all_btn = tk.Button(
             regen_row,
-            text="全部重新创作",
-            font=UIStyle.font("label"),
-            bg=C["error"],
-            fg="white",
+            text="全部重写",
+            font=UIStyle.font("caption"),
+            bg=C["bg_light"],
+            fg=C["error_text"],
             relief=tk.FLAT,
-            padx=8,
+            bd=0,
+            padx=6,
             pady=4,
             cursor="hand2",
-            activebackground=SEMANTIC_STATES["error"]["active"],
+            highlightthickness=0,
+            activebackground=C["hover"],
+            activeforeground=C["error_text"],
             command=self._regen_all_chapters,
         )
         self.regen_all_btn.pack(side=tk.RIGHT)
 
-        # 章节回顾按钮
-        self.review_btn = tk.Button(
-            mode_frame,
-            text="章节回顾 (F12)",
-            font=UIStyle.font("body"),
-            bg=C["info"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            command=self._chapter_review,
-        )
-        self.review_btn.pack(fill=tk.X, pady=2)
+        # 辅助工具（2×2 等宽网格，降低纵向占用）
+        tool_grid = tk.Frame(mode_body, bg=C["bg_medium"])
+        tool_grid.pack(fill=tk.X, pady=(6, 0))
+        for col in range(2):
+            tool_grid.grid_columnconfigure(col, weight=1)
 
-        self.cover_btn = tk.Button(
-            mode_frame,
-            text="生成封面",
-            font=UIStyle.font("body"),
-            bg=C["accent"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            command=self._generate_cover,
+        self.review_btn = ui_kit.button(
+            tool_grid, "◎ 章节回顾 (F12)", self._chapter_review, kind="secondary", padx=6, pady=4
         )
-        self.cover_btn.pack(fill=tk.X, pady=2)
+        self.review_btn.grid(row=0, column=0, sticky="ew", padx=(0, 2), pady=2)
 
-        self.timeline_btn = tk.Button(
-            mode_frame,
-            text="世界线/时间线",
-            font=UIStyle.font("body"),
-            bg=C["warning"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            command=self._open_timeline,
+        self.cover_btn = ui_kit.button(tool_grid, "▣ 生成封面", self._generate_cover, kind="secondary", padx=6, pady=4)
+        self.cover_btn.grid(row=0, column=1, sticky="ew", padx=(2, 0), pady=2)
+
+        self.timeline_btn = ui_kit.button(
+            tool_grid, "⌁ 世界线/时间线", self._open_timeline, kind="secondary", padx=6, pady=4
         )
-        self.timeline_btn.pack(fill=tk.X, pady=2)
+        self.timeline_btn.grid(row=1, column=0, sticky="ew", padx=(0, 2), pady=2)
 
-        self.extend_btn = tk.Button(
-            mode_frame,
-            text="续写小说",
-            font=UIStyle.font("body"),
-            bg=C["success"],
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            command=self._extend_novel,
+        self.extend_btn = ui_kit.button(tool_grid, "＋ 续写小说", self._extend_novel, kind="secondary", padx=6, pady=4)
+        self.extend_btn.grid(row=1, column=1, sticky="ew", padx=(2, 0), pady=2)
+
+        # 左侧 - 创作流程（卡片化 + 分节标题）
+        agent_frame = tk.Frame(
+            left_panel,
+            bg=C["bg_medium"],
+            highlightbackground=C["border"],
+            highlightthickness=1,
+            bd=0,
         )
-        self.extend_btn.pack(fill=tk.X, pady=2)
-
-        # 左侧 - 智能体步骤
-        agent_frame = tk.Frame(left_panel, bg=C["bg_medium"], padx=10, pady=5)
-        agent_frame.pack(fill=tk.X, padx=10, pady=(10, 0))
+        agent_frame.pack(fill=tk.X, padx=10, pady=(0, 8))
+        agent_body = tk.Frame(agent_frame, bg=C["bg_medium"])
+        agent_body.pack(fill=tk.X, padx=12, pady=10)
 
         tk.Label(
-            agent_frame, text="创作流程", font=UIStyle.font("body_bold"), bg=C["bg_medium"], fg=C["accent_light"]
-        ).pack(anchor=tk.W, pady=(0, 5))
+            agent_body,
+            text="创作流程",
+            font=UIStyle.font("caption_bold"),
+            bg=C["bg_medium"],
+            fg=C["accent_text"],
+        ).pack(anchor=tk.W, pady=(0, 4))
 
         # 基础步骤
         basic_label = tk.Label(
-            agent_frame, text="基础设置", font=UIStyle.font("caption"), bg=C["bg_medium"], fg=C["text_muted"]
+            agent_body, text="基础设置", font=UIStyle.font("caption"), bg=C["bg_medium"], fg=C["text_muted"]
         )
-        basic_label.pack(anchor=tk.W, pady=(0, 2))
+        basic_label.pack(anchor=tk.W, pady=(2, 2))
 
         basic_steps = [
             ("1. 世界观设定", self._gen_settings),
@@ -362,24 +376,27 @@ class ShellMixin:
 
         for text, cmd in basic_steps:
             btn = tk.Button(
-                agent_frame,
+                agent_body,
                 text=text,
                 font=UIStyle.font("label"),
-                bg=C["bg_light"],
+                bg=C["bg_medium"],
                 fg=C["text_secondary"],
                 relief=tk.FLAT,
-                padx=8,
+                bd=0,
+                padx=6,
                 pady=4,
                 cursor="hand2",
                 anchor=tk.W,
                 activebackground=C["hover"],
+                activeforeground=C["text_primary"],
+                highlightthickness=0,
                 command=cmd,
             )
             btn.pack(fill=tk.X, pady=1)
 
         # 创作步骤
         write_label = tk.Label(
-            agent_frame, text="章节创作", font=UIStyle.font("caption"), bg=C["bg_medium"], fg=C["text_muted"]
+            agent_body, text="章节创作", font=UIStyle.font("caption"), bg=C["bg_medium"], fg=C["text_muted"]
         )
         write_label.pack(anchor=tk.W, pady=(8, 2))
 
@@ -392,24 +409,27 @@ class ShellMixin:
 
         for text, cmd in write_steps:
             btn = tk.Button(
-                agent_frame,
+                agent_body,
                 text=text,
                 font=UIStyle.font("label"),
-                bg=C["bg_light"],
+                bg=C["bg_medium"],
                 fg=C["text_secondary"],
                 relief=tk.FLAT,
-                padx=8,
+                bd=0,
+                padx=6,
                 pady=4,
                 cursor="hand2",
                 anchor=tk.W,
                 activebackground=C["hover"],
+                activeforeground=C["text_primary"],
+                highlightthickness=0,
                 command=cmd,
             )
             btn.pack(fill=tk.X, pady=1)
 
         # 导入与分析
         import_label = tk.Label(
-            agent_frame, text="导入分析", font=UIStyle.font("caption"), bg=C["bg_medium"], fg=C["text_muted"]
+            agent_body, text="导入分析", font=UIStyle.font("caption"), bg=C["bg_medium"], fg=C["text_muted"]
         )
         import_label.pack(anchor=tk.W, pady=(8, 2))
 
@@ -420,17 +440,20 @@ class ShellMixin:
 
         for text, cmd in import_steps:
             btn = tk.Button(
-                agent_frame,
+                agent_body,
                 text=text,
                 font=UIStyle.font("label"),
                 bg=C["accent_bg"],
                 fg=C["accent_light"],
                 relief=tk.FLAT,
-                padx=8,
+                bd=0,
+                padx=6,
                 pady=4,
                 cursor="hand2",
                 anchor=tk.W,
                 activebackground=C["hover"],
+                activeforeground=C["accent_light"],
+                highlightthickness=0,
                 command=cmd,
             )
             btn.pack(fill=tk.X, pady=1)
@@ -520,7 +543,7 @@ class ShellMixin:
             highlightthickness=0,
             borderwidth=0,
         )
-        scrollbar = tk.Scrollbar(list_frame, command=self.outline_list.yview)
+        scrollbar = ttk.Scrollbar(list_frame, command=self.outline_list.yview, style="Dark.Vertical.TScrollbar")
         self.outline_list.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.outline_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -673,7 +696,7 @@ class ShellMixin:
             undo=True,
         )
 
-        content_scrollbar = tk.Scrollbar(text_frame, command=self.content_text.yview)
+        content_scrollbar = ttk.Scrollbar(text_frame, command=self.content_text.yview, style="Dark.Vertical.TScrollbar")
         self.content_text.configure(yscrollcommand=content_scrollbar.set)
         content_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.content_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -733,7 +756,9 @@ class ShellMixin:
 
         # 角色信息滚动显示
         char_canvas = tk.Canvas(char_frame, bg=C["bg_medium"], highlightthickness=0, bd=0)
-        char_scrollbar = tk.Scrollbar(char_frame, orient=tk.VERTICAL, command=char_canvas.yview)
+        char_scrollbar = ttk.Scrollbar(
+            char_frame, orient=tk.VERTICAL, command=char_canvas.yview, style="Dark.Vertical.TScrollbar"
+        )
         char_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         char_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         char_canvas.configure(yscrollcommand=char_scrollbar.set)
@@ -1109,13 +1134,13 @@ class ShellMixin:
             usage_text = self._usage_status_text()
             if usage_text:
                 text = f"{text} | {usage_text}"
-            self.status_indicator.config(text=text, fg="#10b981")
+            self.status_indicator.config(text=f"● {text}", fg=UIStyle.COLORS["success_text"])
             if hasattr(self, "ai_status_label"):
-                self.ai_status_label.config(text=text, fg=UIStyle.COLORS.get("success", "#10b981"))
+                self.ai_status_label.config(text=text, fg=UIStyle.COLORS["success_text"])
         else:
-            self.status_indicator.config(text="未配置AI", fg="#ffd700")
+            self.status_indicator.config(text="● 未配置 AI", fg=UIStyle.COLORS["warning_text"])
             if hasattr(self, "ai_status_label"):
-                self.ai_status_label.config(text="未连接AI", fg=UIStyle.COLORS["warning_text"])
+                self.ai_status_label.config(text="未连接 AI", fg=UIStyle.COLORS["warning_text"])
 
     def _check_ready(self, silent=False) -> bool:
         """检查是否就绪"""

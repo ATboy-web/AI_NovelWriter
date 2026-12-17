@@ -141,16 +141,19 @@ class PanelHost:
         from app import UIStyle  # 延迟导入：避免 app 包初始化期间的循环引用
 
         C = UIStyle.COLORS
+        # 选择器是工作台的"一级导航"：把原始圆点单选钮改成无边框分段胶囊（仍用
+        # Radiobutton 承载 StringVar 绑定，避免另造一套选中状态）。分类标签退为
+        # 低对比眉题，面板名成为扫一眼可点的主对象 —— 不改注册表与命令绑定。
         for category, specs in registry.grouped():
             row = tk.Frame(parent, bg=C["bg_dark"])
-            row.pack(fill=tk.X, pady=1)
+            row.pack(fill=tk.X, pady=2)
             tk.Label(
                 row,
                 text=category,
-                font=UIStyle.font("label_bold"),
+                font=UIStyle.font("caption_bold"),
                 bg=C["bg_dark"],
-                fg=C["accent_light"],
-                width=7,
+                fg=C["accent_text"],
+                width=8,
                 anchor=tk.W,
             ).pack(side=tk.LEFT)
             for spec in specs:
@@ -160,15 +163,23 @@ class PanelHost:
                     variable=self.select_var,
                     value=spec.key,
                     font=UIStyle.font("label"),
-                    bg=C["bg_dark"],
-                    fg=C["text_secondary"],
+                    bg=C["bg_light"],
+                    fg=C["text_inverse"],
                     selectcolor=C["accent"],
-                    activebackground=C["bg_dark"],
+                    activebackground=C["accent_hover"],
+                    activeforeground=C["text_inverse"],
+                    indicatoron=False,
+                    relief=tk.FLAT,
+                    bd=0,
+                    highlightthickness=0,
+                    cursor="hand2",
+                    padx=10,
+                    pady=4,
                     # 用 `functools.partial` 而不是 `lambda k=spec.key:` ——
                     # 默认参数捕获写法 mypy 无法推断 lambda 的类型（advisory 报错），
                     # 且 partial 的意图（"绑定这个 key"）比默认参数更直白。
                     command=partial(self.select, spec.key),
-                ).pack(side=tk.LEFT, padx=6)
+                ).pack(side=tk.LEFT, padx=(0, 4))
         self._build_layout_row(parent)
         return parent
 
@@ -191,14 +202,14 @@ class PanelHost:
 
         C = UIStyle.COLORS
         row = tk.Frame(parent, bg=C["bg_dark"])
-        row.pack(fill=tk.X, pady=1)
+        row.pack(fill=tk.X, pady=2)
         tk.Label(
             row,
             text="布局",
-            font=UIStyle.font("label_bold"),
+            font=UIStyle.font("caption_bold"),
             bg=C["bg_dark"],
-            fg=C["accent_light"],
-            width=7,
+            fg=C["text_muted"],
+            width=8,
             anchor=tk.W,
         ).pack(side=tk.LEFT)
 
@@ -209,18 +220,26 @@ class PanelHost:
                 text=text,
                 variable=self._mode_var,
                 value=mode,
-                font=UIStyle.font("label"),
-                bg=C["bg_dark"],
+                font=UIStyle.font("caption"),
+                bg=C["bg_medium"],
                 fg=C["text_secondary"],
-                selectcolor=C["accent"],
-                activebackground=C["bg_dark"],
+                selectcolor=C["accent_bg"],
+                activebackground=C["hover"],
+                activeforeground=C["text_primary"],
+                indicatoron=False,
+                relief=tk.FLAT,
+                bd=0,
+                highlightthickness=0,
+                cursor="hand2",
+                padx=8,
+                pady=2,
                 command=partial(self.set_layout_mode, mode),
-            ).pack(side=tk.LEFT, padx=6)
+            ).pack(side=tk.LEFT, padx=(0, 4))
 
         tk.Label(
             row,
             text="右栏",
-            font=UIStyle.font("label"),
+            font=UIStyle.font("caption"),
             bg=C["bg_dark"],
             fg=C["text_muted"],
         ).pack(side=tk.LEFT, padx=(ui_kit.SPACE["md"], ui_kit.SPACE["xs"]))
@@ -231,13 +250,13 @@ class PanelHost:
         option.config(
             font=UIStyle.font("label"),
             bg=C["bg_light"],
-            fg=C["text_secondary"],
+            fg=C["text_primary"],
             activebackground=C["bg_hover"],
             highlightthickness=0,
             bd=0,
             anchor=tk.W,
         )
-        option["menu"].config(font=UIStyle.font("label"), bg=C["bg_light"], fg=C["text_secondary"])
+        option["menu"].config(font=UIStyle.font("label"), bg=C["bg_light"], fg=C["text_primary"])
         option.pack(side=tk.LEFT)
         self._sync_secondary_widget()
         return row
@@ -349,39 +368,76 @@ class PanelHost:
         from . import ui_kit
 
         ui_kit.apply_widget_theme(frame)
-        bg = UIStyle.COLORS["bg_dark"]
+        C = UIStyle.COLORS
+        bg = C["bg_dark"]
 
-        crumbs = tk.Frame(frame, bg=bg)
+        # 面板页眉：从"一行小字面包屑"升级为有层级的标题带 —— 分类眉题 / 面板名 /
+        # 说明 / 右侧低频动作。仍是 frame 的第 1 个子控件（外壳三段结构不变）。
+        crumbs = tk.Frame(frame, bg=C["bg_medium"], highlightbackground=C["border"], highlightthickness=1)
         crumbs.pack(fill=tk.X, padx=ui_kit.SPACE["md"], pady=(ui_kit.SPACE["sm"], 0))
+        title_box = tk.Frame(crumbs, bg=C["bg_medium"])
+        title_box.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=ui_kit.SPACE["md"], pady=ui_kit.SPACE["sm"])
+
+        eyebrow = tk.Frame(title_box, bg=C["bg_medium"])
+        eyebrow.pack(fill=tk.X)
         tk.Label(
-            crumbs,
+            eyebrow,
             text=spec.category,
-            bg=bg,
-            fg=UIStyle.COLORS["text_muted"],
-            font=UIStyle.font("caption"),
+            bg=C["bg_medium"],
+            fg=C["accent_text"],
+            font=UIStyle.font("caption_bold"),
         ).pack(side=tk.LEFT)
-        tk.Label(crumbs, text="›", bg=bg, fg=UIStyle.COLORS["border_light"], font=UIStyle.font("caption")).pack(
+        tk.Label(eyebrow, text="·", bg=C["bg_medium"], fg=C["text_muted"], font=UIStyle.font("caption")).pack(
             side=tk.LEFT, padx=ui_kit.SPACE["xs"]
         )
         tk.Label(
-            crumbs,
+            eyebrow,
             text=spec.title,
-            bg=bg,
-            fg=UIStyle.COLORS["text_secondary"],
-            font=UIStyle.font("label_bold"),
+            bg=C["bg_medium"],
+            fg=C["text_primary"],
+            font=UIStyle.font("subtitle_bold"),
         ).pack(side=tk.LEFT)
-        ui_kit.button(crumbs, "刷新 (F5)", lambda: self.refresh(), kind="ghost", padx=ui_kit.SPACE["sm"]).pack(
-            side=tk.RIGHT
-        )
+
+        description = str(getattr(spec, "description", "") or "")
+        if description and "迁移而来" not in description:
+            tk.Label(
+                title_box,
+                text=description,
+                bg=C["bg_medium"],
+                fg=C["text_muted"],
+                font=UIStyle.font("caption"),
+                anchor=tk.W,
+                justify=tk.LEFT,
+                wraplength=760,
+            ).pack(fill=tk.X, pady=(2, 0))
+
         # 独立窗口 / 收回：两种形态各显示相反的那个动作，位置固定在刷新按钮左侧
         if popout:
             ui_kit.button(
-                crumbs, "收回面板", partial(self.pop_in, spec.key), kind="ghost", padx=ui_kit.SPACE["sm"]
-            ).pack(side=tk.RIGHT, padx=(0, ui_kit.SPACE["xs"]))
+                crumbs,
+                "收回面板",
+                partial(self.pop_in, spec.key),
+                kind="ghost",
+                padx=ui_kit.SPACE["sm"],
+                pady=ui_kit.SPACE["xs"],
+            ).pack(side=tk.RIGHT, padx=(0, ui_kit.SPACE["md"]), pady=ui_kit.SPACE["sm"])
         else:
             ui_kit.button(
-                crumbs, "独立窗口", partial(self.pop_out, spec.key), kind="ghost", padx=ui_kit.SPACE["sm"]
-            ).pack(side=tk.RIGHT, padx=(0, ui_kit.SPACE["xs"]))
+                crumbs,
+                "独立窗口",
+                partial(self.pop_out, spec.key),
+                kind="ghost",
+                padx=ui_kit.SPACE["sm"],
+                pady=ui_kit.SPACE["xs"],
+            ).pack(side=tk.RIGHT, padx=(0, ui_kit.SPACE["sm"]), pady=ui_kit.SPACE["sm"])
+        ui_kit.button(
+            crumbs,
+            "刷新 (F5)",
+            lambda: self.refresh(),
+            kind="ghost",
+            padx=ui_kit.SPACE["sm"],
+            pady=ui_kit.SPACE["xs"],
+        ).pack(side=tk.RIGHT, pady=ui_kit.SPACE["sm"])
 
         content = tk.Frame(frame, bg=bg)
         content.pack(fill=tk.BOTH, expand=True, padx=ui_kit.SPACE["md"], pady=(ui_kit.SPACE["sm"], 0))

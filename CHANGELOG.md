@@ -305,6 +305,32 @@
 - 新增 `tests/test_threshold_presets.py`（13 条）：题材族匹配、只放宽契约、用户覆盖
   优先、英文不收紧、`review_prose_lint` 与面板显示限度、伏笔沉睡端到端对比。
 
+### 工作台视觉优化（2026-12-17）
+
+设计方向：**冷静的写作工作台** —— 一个主色只给主动作、三级表面（画布 / 应用栏 / 卡片）、
+细边框代替大色块，不改业务流程与三主题令牌体系。详见 `docs/UI_REDESIGN_20261217.md`。
+
+- 应用栏（`app/shell_ui.py`）：顶栏改 `bg_medium` 细边应用栏，`AI` 徽标 + 标题 + 版本，
+  操作分 primary / secondary / ghost 三级，状态改为胶囊并走 `*_text` 对比色；删除第二行
+  重复产品名，改为「写作工作台」+ `✍ 续写新章`；左栏信息 / 创作模式 / 创作流程卡片化，
+  10+ 个彩虹按钮收敛为中性表面（仅「自动创作」主高亮、「停止」危险填充），辅助工具
+  改为 2×2 网格；主可视区滚动条切到 `Dark.Vertical.TScrollbar`；
+- 工具导航（`app/ui/panels/host.py`）：21 个面板的圆点单选钮矩阵改为分段胶囊
+  （`indicatoron=False`，仍用 `Radiobutton` + `StringVar` + `partial(self.select, key)`，
+  注册表/命令契约不变）；布局行收为小 chip；面板外壳升级为页眉卡（分类眉题 · 面板名 ·
+  可选说明 · 右侧独立窗口 / 刷新），保持「页眉 / 内容 / 状态栏」三段结构；
+- 章节工作台（`app/ui/panels/chapter_analysis_panel.py`）：整页 `ui_kit.scrollable()` +
+  `3:7` 双栏卡片（章节文件 / 内容预览 / 工具推荐 · 文风体检），900p 窗口下不再裁切；
+  指标条改为「轨道 + 实测填充 + 阈值刻度」三层画法，状态图标 `● ▲ ○ ◇` 与提示分行；
+  最长句仅在触发「超长句占比」规则时才算 `warn`，孤立单句超限降为 `info`，与摘要
+  不再自相矛盾；空态改为「还没有打开作品」+ 下一步指引；
+- 修复编辑器分析按钮被同名方法截胡：`_analyze_current_chapter` 在 `NovelWriterApp`
+  MRO 中被 `WritingSkillsPanelMixin` 优先命中（生产点击报缺 `_analysis_text`），面板侧
+  更名为 `_analyze_chapter_editor` 并加全仓唯一性/混合继承测试；
+- 新增/更新守卫：`tests/test_chapter_analysis_lint.py` 增加卡片表面与滚动容器、
+  方法唯一性、空态 3 条；`tests/test_prose_view.py` 等同步最长句语义；实拍见
+  `docs/ui_review/20261217_after_workbench.png` 与 `20261217_after_chapters_lint.png`。
+
 ### 守卫与基线（W1–W10 配套）
 
 - `tests/test_memory_ranking.py` 的类名 `TestKeywordWeighting` 含跨词边界 `tK`

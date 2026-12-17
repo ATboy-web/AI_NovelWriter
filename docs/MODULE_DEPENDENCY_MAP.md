@@ -9,8 +9,8 @@
 | 指标 | 值 |
 |---|---|
 | 内部模块数 | 155 |
-| 依赖边数 | 442 |
-| 其中函数内延迟导入 | 84 |
+| 依赖边数 | 445 |
+| 其中函数内延迟导入 | 86 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -59,10 +59,10 @@
 | `dialogs` | 30 |
 | `async_runner` | 28 |
 | `ui_style` | 21 |
-| `ui.panels` | 15 |
+| `ui.panels` | 17 |
+| `ui.panels.ui_kit` | 14 |
 | `events` | 13 |
 | `ui.panels.base` | 12 |
-| `ui.panels.ui_kit` | 12 |
 | `parsing` | 11 |
 | `diagnostic_logger` | 8 |
 | `config` | 7 |
@@ -210,7 +210,7 @@
 | `scene_detector` | — |
 | `secure_config` | 🔴`config_defaults`, 🔴`storage` |
 | `semantic_candidates` | ⚪`parsing`, ⚪`text_stats` |
-| `shell_ui` | 🔴`app`, ⚪`ai_client`, 🔴`async_runner`, ⚪`diagnostic_logger`, 🔴`dialogs`, ⚪`performance_monitor`, 🔴`theme_system`, 🔴`ui_scroll` |
+| `shell_ui` | 🔴`app`, ⚪`ai_client`, 🔴`async_runner`, ⚪`diagnostic_logger`, 🔴`dialogs`, ⚪`performance_monitor`, ⚪`ui.panels`, ⚪`ui.panels.ui_kit`, 🔴`ui_scroll` |
 | `skill_library` | 🔴`domain.skill`, ⚪`plugin_system`, 🔴`storage`, 🔴`token_estimator` |
 | `storage` | — |
 | `style_dna` | 🔴`domain.style`, 🔴`storage`, ⚪`text_stats` |
@@ -228,7 +228,7 @@
 | `ui.panels.batch_ops_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`ui_style` |
 | `ui.panels.biography_panel` | 🔴`async_runner`, 🔴`biography`, 🔴`events`, 🔴`timeline_store`, 🔴`ui.panels`, 🔴`ui.panels.base`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
 | `ui.panels.bridges_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
-| `ui.panels.chapter_analysis_panel` | 🔴`app`, 🔴`application.prose_view`, 🔴`dialogs`, 🔴`ui_style` |
+| `ui.panels.chapter_analysis_panel` | 🔴`app`, 🔴`application.prose_view`, 🔴`dialogs`, 🔴`ui.panels`, 🔴`ui.panels.ui_kit`, 🔴`ui_style` |
 | `ui.panels.descriptions_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `ui.panels.dialogue_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`novel_toolkit` |
 | `ui.panels.elements_panel` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |

@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.application.prose_check import effective_prose_thresholds, lint_enabled, review_prose_lint
@@ -185,16 +185,19 @@ def _metric_rows(report: LintReport, config: Any, genre: str) -> List[MetricRow]
 
     sentence_max = int(thresholds.get("sentence_max", 0) or 0)
     max_sentence = int(metrics.get("max_sentence_len", 0) or 0)
-    rows.append(
-        upper_row(
-            "max_sentence_len",
-            "最长句",
-            max_sentence,
-            sentence_max,
-            f"{max_sentence} {char_unit}",
-            f"上限 {sentence_max} {char_unit}",
-        )
+    max_row = upper_row(
+        "max_sentence_len",
+        "最长句",
+        max_sentence,
+        sentence_max,
+        f"{max_sentence} {char_unit}",
+        f"上限 {sentence_max} {char_unit}",
     )
+    # 规则判的是「超长句占比 > 20%」而非单句超限：孤立一个长句不应标黄成警告，
+    # 否则摘要写「未发现违规」而指标条发黄，读者会以为体检自相矛盾；降为 info。
+    if max_row.status == "warn" and not any(issue.code == "long_sentences" for issue in report.issues):
+        max_row = replace(max_row, status="info", hint="单句超限，未达占比")
+    rows.append(max_row)
 
     para_max = int(thresholds.get("para_max", 0) or 0)
     max_para = int(metrics.get("max_para_sentences", 0) or 0)

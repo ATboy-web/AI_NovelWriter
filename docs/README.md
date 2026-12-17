@@ -14,6 +14,7 @@
 | [API.md](API.md) | 后端 API 文档 |
 | [UI_DESIGN.md](UI_DESIGN.md) | UI 设计（v3.0 历史布局方案） |
 | [THEME_SYSTEM.md](THEME_SYSTEM.md) | 主题系统（v3.4：三主题切换与跨端令牌） |
+| [UI_REDESIGN_20261217.md](UI_REDESIGN_20261217.md) | 工作台视觉优化：应用栏 / 侧栏 / 面板页眉 / 章节工作台（含实拍） |
 | [ui_review/](ui_review/) | 界面改造前后对照截图（同窗口尺寸，含改造前后各 4 张） |
 | [development-roadmap.md](development-roadmap.md) | 开发路线图 |
 

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import gc
+import re
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -253,11 +254,11 @@ class TestFileSelectionRendering:
 
 
 class TestIssueSelectionAndLocation:
-    def test_analyze_current_chapter_then_click_issue_highlights_editor(self, root, tmp_path):
+    def test_analyze_chapter_editor_then_click_issue_highlights_editor(self, root, tmp_path):
         host = _host(root, tmp_path, content=CLEAN_TEXT)
         host.content_text.insert("1.0", BAD_TEXT)
 
-        host._analyze_current_chapter()
+        host._analyze_chapter_editor()
 
         assert host.ch_lint_tree.get_children(), "分析编辑区后应有违规行"
         assert "项违规" in host.ch_lint_summary.cget("text")
@@ -291,7 +292,7 @@ class TestIssueSelectionAndLocation:
     def test_click_issue_with_missing_sentence_explains_in_detail(self, root, tmp_path):
         host = _host(root, tmp_path, content=CLEAN_TEXT)
         host.content_text.insert("1.0", BAD_TEXT)
-        host._analyze_current_chapter()
+        host._analyze_chapter_editor()
         host.ch_lint_tree.selection_set("0")
         host._on_lint_issue_select()
         assert host.content_text.tag_ranges("lint_hit")
@@ -317,14 +318,14 @@ class TestIssueSelectionAndLocation:
     def test_reanalyze_clears_previous_editor_highlight(self, root, tmp_path):
         host = _host(root, tmp_path, content=CLEAN_TEXT)
         host.content_text.insert("1.0", BAD_TEXT)
-        host._analyze_current_chapter()
+        host._analyze_chapter_editor()
         host.ch_lint_tree.selection_set("0")
         host._on_lint_issue_select()
         assert host.content_text.tag_ranges("lint_hit")
 
         host.content_text.delete("1.0", tk.END)
         host.content_text.insert("1.0", CLEAN_TEXT)
-        host._analyze_current_chapter()
+        host._analyze_chapter_editor()
 
         assert host.content_text.tag_ranges("lint_hit") == ()
         assert host.ch_lint_tree.get_children() == ()
@@ -336,7 +337,7 @@ class TestThresholdsAndDegradation:
         host = _host(root, tmp_path, content=CLEAN_TEXT, config=config, memory=_Memory("悬疑"))
         host.content_text.insert("1.0", "风从山口灌进来吹得檐下铁马乱响。\n他推开木门走进屋里。")
 
-        host._analyze_current_chapter()
+        host._analyze_chapter_editor()
 
         rows = {row.key: row for row in host._lint_rendered_metrics}
         assert rows["max_sentence_len"].limit == 5
@@ -355,7 +356,7 @@ class TestThresholdsAndDegradation:
         host = _host(root, tmp_path, content=CLEAN_TEXT, memory=_Memory(fail=True))
         host.content_text.insert("1.0", BAD_TEXT)
 
-        host._analyze_current_chapter()
+        host._analyze_chapter_editor()
 
         assert host._lint_view.metrics[1].limit == 25
         assert host.ch_lint_tree.get_children(), "题材读取失败不应让体检停摆"
@@ -483,7 +484,7 @@ class TestEnglishManuscriptPanel:
         rows = {row.key: row for row in host._lint_rendered_metrics}
         assert rows["dialog_ratio"].status == "warn"
         assert rows["dialog_ratio"].limit_display == "下限 25%"
-        assert rows["max_sentence_len"].status == "warn"
+        assert rows["max_sentence_len"].status == "info", "孤立的单句超限只做提示，不是违规警告"
         assert rows["max_sentence_len"].display == "50 词"
         assert rows["max_sentence_len"].limit_display == "上限 30 词"
         assert rows["max_para_sentences"].status == "warn"
@@ -541,7 +542,7 @@ class TestEnglishManuscriptPanel:
         host = _host(root, tmp_path, content=EN_CLEAN)
         host.content_text.insert("1.0", EN_LONG)
 
-        host._analyze_current_chapter()
+        host._analyze_chapter_editor()
 
         by_code = {row.code: row for row in host._lint_view.issues}
         assert {"long_sentences", "metaphor_overuse"} <= set(by_code)
@@ -563,3 +564,46 @@ class TestEnglishManuscriptPanel:
         host._on_lint_issue_select()
         assert host.content_text.tag_ranges("lint_hit"), "英文原句也要能在编辑区高亮定位"
         assert "【超长句偏多】" in host.ch_lint_detail.cget("text")
+
+
+class TestWorkbenchLayoutPolish:
+    def _walk(self, widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from self._walk(child)
+
+    def test_metric_card_surface_and_scrollable_host(self, root, tmp_path):
+        host = _host(root, tmp_path)
+
+        assert str(host.ch_lint_metrics.master.cget("bg")) == UIStyle.COLORS["bg_card"]
+        assert str(host.ch_lint_summary.master.cget("bg")) == UIStyle.COLORS["bg_card"]
+        canvases = [w for w in self._walk(host.tool_content_frame) if isinstance(w, tk.Canvas)]
+        assert canvases, "章节工作台应包在可滚动容器中（小窗口不被裁掉）"
+
+    def test_editor_analysis_method_name_is_unique_across_mixins(self):
+        """面板的「分析当前章节」不能被 MRO 里更靠前的写作技能同名方法截胡。"""
+        from app.ui.panels.chapter_analysis_panel import ChapterAnalysisPanelMixin
+        from app.writing_skills_panel import WritingSkillsPanelMixin
+
+        class _Mixed(WritingSkillsPanelMixin, ChapterAnalysisPanelMixin):
+            pass
+
+        assert hasattr(ChapterAnalysisPanelMixin, "_analyze_chapter_editor")
+        assert not hasattr(ChapterAnalysisPanelMixin, "_analyze_current_chapter")
+        assert _Mixed._analyze_chapter_editor is ChapterAnalysisPanelMixin._analyze_chapter_editor
+        assert _Mixed._analyze_current_chapter is WritingSkillsPanelMixin._analyze_current_chapter
+
+        app_dir = Path(__file__).resolve().parent.parent / "app"
+        definitions = [
+            path.name
+            for path in app_dir.rglob("*.py")
+            if re.search(r"^\s+def _analyze_chapter_editor\b", path.read_text(encoding="utf-8"), re.M)
+        ]
+        assert definitions == ["chapter_analysis_panel.py"]
+
+    def test_empty_novel_shows_friendly_empty_state(self, root):
+        host = _AnalysisHost(root, None)
+
+        texts = [str(w.cget("text")) for w in self._walk(host.tool_content_frame) if isinstance(w, tk.Label)]
+        assert "还没有打开作品" in texts
+        assert any("先新建或打开一部小说" in text for text in texts)

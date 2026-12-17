@@ -13,6 +13,7 @@ from app.application.chapter_files import (
     read_chapter_text,
 )
 from app.application.prose_view import ProseView, build_prose_view, locate_indices
+from app.domain.chapter_recommendations import recommend_chapter_tools
 from app.ui_style import UIStyle
 
 from . import ui_kit
@@ -606,85 +607,8 @@ class ChapterAnalysisPanelMixin:
     # ------------------------------------------------------------------ 工具推荐
 
     def _analyze_chapter_content(self, content: str) -> str:
-        """分析章节内容，推荐适用的创作工具（文风体检由 `_update_prose_lint` 单独渲染）"""
-        recommendations = []
-
-        # 战斗场景检测
-        battle_keywords = ["战", "斗", "杀", "剑", "刀", "拳", "攻", "击", "斩", "劈", "刺"]
-        battle_count = sum(1 for kw in battle_keywords if kw in content)
-        if battle_count >= 3:
-            recommendations.append("【桥段库 → 角色对战】检测到战斗场景，可使用「角色对战」桥段模板优化战斗描写。")
-            recommendations.append("【描写库 → 战斗场景】建议使用「战斗场景」描写增强画面感。")
-
-        # 情感场景检测
-        emotion_keywords = ["爱", "恨", "泪", "笑", "心", "情", "思念", "牵挂", "拥抱", "吻"]
-        emotion_count = sum(1 for kw in emotion_keywords if kw in content)
-        if emotion_count >= 3:
-            recommendations.append("【桥段库 → 情侣互动】检测到情感描写，可使用「情侣互动」「情侣对话」模板。")
-            recommendations.append("【描写库 → 情感心理】建议使用「情感心理」描写增强感染力。")
-
-        # 修炼/突破检测
-        cultivate_keywords = ["修炼", "突破", "境界", "灵气", "丹田", "功法", "渡劫", "元婴"]
-        cultivate_count = sum(1 for kw in cultivate_keywords if kw in content)
-        if cultivate_count >= 2:
-            recommendations.append("【桥段库 → 角色修炼】检测到修炼场景，可使用「角色修炼」桥段模板。")
-            recommendations.append("【元素库 → 修炼体系】可参考「修炼体系」元素丰富设定。")
-
-        # 登场/退场检测
-        entrance_keywords = ["登场", "出场", "降临", "出现", "走来", "离开", "消失", "死去"]
-        entrance_count = sum(1 for kw in entrance_keywords if kw in content)
-        if entrance_count >= 2:
-            recommendations.append("【桥段库 → 角色登场/退场】检测到角色出场或离场，可使用对应桥段模板。")
-
-        # 对话检测
-        # 中文正文常见弯引号 / 直角引号，与 ASCII 直引号一并统计（每对算 2 个字符）
-        dialogue_count = sum(content.count(mark) for mark in ('"', "“", "”", "「", "」"))
-        if dialogue_count >= 10:
-            recommendations.append("【对话推演】本章对话较多，可使用「情景对话推演」继续扩展对话。")
-
-        # 描写场景检测
-        scene_keywords = ["山", "水", "城", "宫", "殿", "天空", "大地", "森林", "海洋", "星空"]
-        scene_count = sum(1 for kw in scene_keywords if kw in content)
-        if scene_count >= 3:
-            recommendations.append(
-                "【描写库 → 自然景观/建筑描写】检测到场景描写，可使用「自然景观」或「建筑描写」增强氛围。"
-            )
-
-        # 角色外貌检测
-        appearance_keywords = ["容貌", "美貌", "英俊", "潇洒", "绝美", "倾城", "飘逸", "冷峻"]
-        appearance_count = sum(1 for kw in appearance_keywords if kw in content)
-        if appearance_count >= 2:
-            recommendations.append("【描写库 → 人物外貌】检测到外貌描写，可使用「人物外貌」描写模板。")
-
-        # 追逐检测
-        chase_keywords = ["追", "逃", "跑", "奔", "闪", "躲", "避"]
-        chase_count = sum(1 for kw in chase_keywords if kw in content)
-        if chase_count >= 3:
-            recommendations.append("【桥段库 → 角色追逐】检测到追逐场景，可使用「角色追逐」桥段模板。")
-
-        # 风格建议
-        word_count = len(content)
-        if word_count < 1500:
-            recommendations.append(
-                "【风格转换】本章较短（{0}字），可使用「AI扩写」或「风格转换」丰富内容。".format(word_count)
-            )
-        elif word_count > 5000:
-            recommendations.append(
-                "【智能改编】本章较长（{0}字），可使用「AI简写」精简或「智能改编」优化节奏。".format(word_count)
-            )
-
-        # 热点改编建议
-        if "搞笑" in content or "幽默" in content or "哈哈" in content:
-            recommendations.append("【热点改编】本章有幽默元素，可使用「热点改编→冷笑话」增加笑点。")
-
-        if not recommendations:
-            recommendations.append("本章暂无明显特征，可尝试使用以下工具：")
-            recommendations.append("• 风格转换 - 调整文风")
-            recommendations.append("• AI润色 - 优化语言表达")
-            recommendations.append("• 描写库 - 增加细节描写")
-            recommendations.append("• 桥段库 - 添加经典桥段")
-
-        return "\n\n".join(recommendations)
+        """分析章节内容，推荐适用的创作工具（规则/阈值见 `domain.chapter_recommendations`）。"""
+        return recommend_chapter_tools(content)
 
     def _analyze_chapter_editor(self):
         """分析当前编辑区的章节，并渲染工具推荐 + 文风体检。

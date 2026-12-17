@@ -322,6 +322,16 @@
     令牌 + `ui_kit` 按钮，去掉硬编码 `#10b981` 与默认白底控件；
   - 对白统计改为同时识别 ASCII 直引号与中文弯/直角引号（原代码重复写了两遍 `content.count('"')`，
     中文引号全漏计）；去掉登场关键词里重复的「降临」；
+- 章节工具推荐规则下沉领域层：新增 `app/domain/chapter_recommendations.py`，把原本内联在
+  `_analyze_chapter_content` 里的战斗/情感/修炼/登场/对白/场景/外貌/追逐/篇幅/热点/兜底
+  规则全部抽为模块常量（`*_KEYWORDS` / `*_MIN_HITS` / `*_RECOMMENDATIONS` /
+  `SHORT_CHAPTER_THRESHOLD` / `LONG_CHAPTER_THRESHOLD` 等），并提供纯函数
+  `recommend_chapter_tools(content)` 保持原顺序与文案逐字一致；面板方法只做委托；
+  新增 `tests/test_chapter_recommendations.py`（100% 覆盖，逐条验证差一不触发/刚好触发、
+  规则顺序、篇幅边界与中文引号口径）；
+- 缺口目录抽查守卫：新增 `tests/test_chapter_files_gaps.py`，参数化 6 组缺口/连续/空目录
+  校验 `next_chapter_number()`，并对 4 组目录执行真实导入后逐字节比对旧章内容未变；
+  实测 A(1,3)→新 0004/0005、B(2,7)→0008/0009、C(1,4,9)→0010/0011、D(空)→0001/0002；
 - 面板宿主（`app/ui/panels/host.py`）：抽出 `_chip_radio()` 统一样式（消除选择器/布局行两段
   重复参数）；说明过滤收敛为 `_visible_description()`，只隐藏迁移适配器自动生成的
   「v2 面板 … 迁移而来」开发信息，不再误伤手写说明里含「迁移而来」的面板；

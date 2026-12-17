@@ -24,6 +24,7 @@ from app.events import (
     TOPIC_CHAPTER_SAVED,
     TOPIC_CHARACTER_CHANGED,
     TOPIC_CONFIG_CHANGED,
+    TOPIC_FORESHADOW_CHANGED,
     TOPIC_NOVEL_CLOSED,
     TOPIC_NOVEL_OPENED,
     TOPIC_OUTLINE_CHANGED,
@@ -352,7 +353,7 @@ class TestTopicConstants:
         assert not missing, f"这些主题没有进 ALL_TOPICS：{missing}"
 
     def test_roadmap_topics_are_all_present(self):
-        """ROADMAP §2.3 表格里的 9 个主题必须一个不少（联动链路都挂在它们上）。"""
+        """ROADMAP §2.3 的 9 个主题一个不少，加上 W1 的伏笔账本变更主题。"""
         assert set(ALL_TOPICS) == {
             TOPIC_NOVEL_OPENED,
             TOPIC_NOVEL_CLOSED,
@@ -360,6 +361,7 @@ class TestTopicConstants:
             TOPIC_OUTLINE_CHANGED,
             TOPIC_CHARACTER_CHANGED,
             TOPIC_TIMELINE_CHANGED,
+            TOPIC_FORESHADOW_CHANGED,
             TOPIC_BIOGRAPHY_GENERATED,
             TOPIC_AI_USAGE,
             TOPIC_CONFIG_CHANGED,

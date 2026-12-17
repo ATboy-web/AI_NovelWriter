@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import gc
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -101,6 +102,9 @@ def root():
             window.destroy()
         except tk.TclError:
             pass
+        # 根销毁后立即在主线程回收 Tcl 对象环：否则延迟 GC 可能恰好在后面
+        # 并发测试的工作线程里触发，Windows 上表现为原生崩溃（0x80000003）。
+        gc.collect()
 
 
 class _Memory:

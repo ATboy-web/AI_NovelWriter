@@ -51,12 +51,14 @@ from app.domain.foreshadow import (
     normalize_text,
     validate_item,
 )
+from app.events import TOPIC_FORESHADOW_CHANGED
 from app.storage import atomic_write_json
 
 __all__ = [
     "LEDGER_REL",
     "LEDGER_VERSION",
     "ForeshadowLedger",
+    "foreshadow_notifier",
     "ledger_path",
 ]
 
@@ -73,6 +75,28 @@ Notifier = Callable[[str, ForeshadowItem], None]
 def ledger_path(novel_dir: Union[str, Path]) -> Path:
     """作品目录 → 账本文件路径。只做路径拼接，不碰磁盘。"""
     return Path(novel_dir) / LEDGER_REL
+
+
+def foreshadow_notifier(sink: Any, novel_dir: Any = None) -> Optional[Notifier]:
+    """把账本变更（`added / resolved / abandoned`）桥接成领域事件 `foreshadow.changed`（W1）。
+
+    `sink` 只需有 `publish(topic, payload)`（`MemoryManager.set_event_sink` 注入的
+    `EventSink` 即是）；缺失/形状不对返回 `None`，与「没有订阅者」同义。
+    本函数不加锁、不吞异常：`ForeshadowLedger._emit` 已统一隔离订阅方故障，
+    事件发布失败绝不能把已落盘的伏笔变更变成失败。
+    """
+    publish = getattr(sink, "publish", None)
+    if not callable(publish):
+        return None
+    target = str(novel_dir or "")
+
+    def _notify(event: str, item: ForeshadowItem) -> None:
+        publish(
+            TOPIC_FORESHADOW_CHANGED,
+            {"event": event, "item": item.as_dict(), "novel_dir": target},
+        )
+
+    return _notify
 
 
 class ForeshadowLedger:

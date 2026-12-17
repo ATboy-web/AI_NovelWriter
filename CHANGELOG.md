@@ -72,8 +72,15 @@
 - 三处接入：`build_context` 的「未回收伏笔」段优先读账本，无账本/账本无 open 条目时
   回退原摘要关键词；`writing_stages` 的 PlotDesigner 输出里 `foreshadowing` 自动入账
   （入账失败不影响主流程）；`consistency.check_all` 新增沉睡伏笔检查（默认 `max_idle=3`）；
+- 变更事件发布（W1 要求「写后发布事件供面板刷新」）：`events/bus.py` 新增领域主题
+  `TOPIC_FORESHADOW_CHANGED = "foreshadow.changed"`（进 `ALL_TOPICS` 与包导出）；
+  `foreshadow_ledger.foreshadow_notifier(sink, novel_dir)` 把账本 `added / resolved /
+  abandoned` 桥接成 `{event, item, novel_dir}` 事件（sink 缺失/无 `publish` 返回
+  `None`；发布异常由 `_emit` 吞掉，不影响已落盘变更）；`AnalyzePlot._record_foreshadowing`
+  自动把 `memory.event_sink` 接给账本，生产事件链路与 `EventSink` 打通；
 - 新增 `tests/test_foreshadow_ledger.py`：纯函数穷举、损坏降级、幂等、`context_block`
-  预算、上下文优先与回退、PlotDesigner 入账接线。
+  预算、上下文优先与回退、PlotDesigner 入账接线、事件桥（真实 `EventBus` 收到
+  4 次状态变更、无 sink/发布异常隔离）；`tests/test_event_bus.py` 主题集合同步更新。
 
 ### W2 连续性规则引擎：稳定 rule_id + 严重级 + 证据 + 建议（`domain/continuity_rules.py`）
 
@@ -314,7 +321,12 @@
 - `docs/MODULE_DEPENDENCY_MAP.md` 由 `scripts/module_graph.py` 重算；
 - 面板文档同步为 **21 面板 / 5 分组**（`app/ui/__init__.py`、`app/panels/__init__.py`、
   `docs/PACKAGING_AND_PANEL_PLAYBOOK.md`、`docs/SKILL_LIBRARY.md` 等），新增
-  `docs/IMPORT_BOOK.md` 并登记进 `docs/README.md`。
+  `docs/IMPORT_BOOK.md` 并登记进 `docs/README.md`；
+- 全量测试稳定性（Windows）：`test_memory_index_merge.py::test_concurrent_saves_keep_every_key`
+  的 8 线程并发 `json.dumps` 偶发原生崩溃（`0x80000003`，栈顶 `Garbage-collecting`
+  → `json/encoder`）：此前 Tk 等用例留下的循环垃圾若延迟 GC 恰好落到工作线程，
+  CPython 在工作线程析构主线程对象而出错；起线程前主线程 `gc.collect()`，并在
+  `test_chapter_analysis_lint.py` 根窗口销毁后立即回收 Tcl 对象环。
 
 ## v3.4.2 (2026-12-04)
 

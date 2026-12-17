@@ -9,7 +9,7 @@
 | 指标 | 值 |
 |---|---|
 | 内部模块数 | 155 |
-| 依赖边数 | 441 |
+| 依赖边数 | 442 |
 | 其中函数内延迟导入 | 84 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -60,7 +60,7 @@
 | `async_runner` | 28 |
 | `ui_style` | 21 |
 | `ui.panels` | 15 |
-| `events` | 12 |
+| `events` | 13 |
 | `ui.panels.base` | 12 |
 | `ui.panels.ui_kit` | 12 |
 | `parsing` | 11 |
@@ -119,7 +119,7 @@
 | `application.config_read` | — |
 | `application.consistency_policy` | 🔴`application.config_read`, 🔴`application.threshold_presets`, 🔴`consistency`, 🔴`domain.continuity_rules`, 🔴`domain.foreshadow` |
 | `application.create_branch` | ⚪`application.chapter_state`, 🔴`domain.lineage`, 🔴`storage` |
-| `application.foreshadow_ledger` | 🔴`domain.foreshadow`, 🔴`storage` |
+| `application.foreshadow_ledger` | 🔴`domain.foreshadow`, 🔴`events`, 🔴`storage` |
 | `application.generate_characters` | 🔴`memory_manager`, 🔴`parsing`, 🔴`storage` |
 | `application.generation_tree` | 🔴`domain.lineage`, 🔴`ports` |
 | `application.import_book` | 🔴`parsing`, ⚪`reading_manager`, 🔴`storage` |

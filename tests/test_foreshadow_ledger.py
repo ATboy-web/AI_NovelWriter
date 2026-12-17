@@ -591,6 +591,50 @@ class TestBuildContextForeshadow:
         assert "后文才埋的线索" in text, "章号未知时应列出全部 open 条目"
 
 
+class TestForeshadowNotifier:
+    """W1 事件发布桥：账本变更 → `foreshadow.changed`（经注入的 sink，无 sink 为 None）。"""
+
+    def test_publishes_each_transition_to_event_bus(self, tmp_path):
+        from app.application.foreshadow_ledger import ForeshadowLedger, foreshadow_notifier
+        from app.events import TOPIC_FORESHADOW_CHANGED, EventBus
+
+        seen: list[tuple[str, dict]] = []
+        bus = EventBus(root=None)
+        bus.subscribe(TOPIC_FORESHADOW_CHANGED, lambda topic, payload: seen.append((topic, payload)))
+        ledger = ForeshadowLedger(tmp_path, notify=foreshadow_notifier(bus.sink(), tmp_path))
+
+        item = ledger.add("古井的钥匙", 2, importance="major", tags=["主线"])
+        ledger.resolve(item.id, 5)
+        other = ledger.add("旧信", 3)
+        ledger.abandon(other.id, "砍线")
+
+        assert [topic for topic, _ in seen] == [TOPIC_FORESHADOW_CHANGED] * 4
+        assert [payload["event"] for _, payload in seen] == ["added", "resolved", "added", "abandoned"]
+        assert seen[0][1]["item"]["text"] == "古井的钥匙"
+        assert seen[0][1]["item"]["importance"] == "major"
+        assert seen[1][1]["item"]["status"] == "resolved"
+        assert seen[3][1]["item"]["status"] == "abandoned"
+        assert all(payload["novel_dir"] == str(tmp_path) for _, payload in seen)
+
+    def test_unusable_sink_yields_none_and_publish_failure_is_swallowed(self, tmp_path):
+        from app.application.foreshadow_ledger import ForeshadowLedger, foreshadow_notifier
+
+        class _NoPublish:
+            publish = 1
+
+        class _BoomSink:
+            def publish(self, *_a, **_kw):
+                raise RuntimeError("订阅方离线")
+
+        assert foreshadow_notifier(None, tmp_path) is None
+        assert foreshadow_notifier(object(), tmp_path) is None
+        assert foreshadow_notifier(_NoPublish(), tmp_path) is None
+
+        ledger = ForeshadowLedger(tmp_path, notify=foreshadow_notifier(_BoomSink(), tmp_path))
+        item = ledger.add("发布失败的线索", 1)
+        assert item.status == "open" and len(ledger) == 1, "事件发布失败不得影响账本写入"
+
+
 class TestAnalyzePlotRecordsForeshadow:
     def _deps(self, novel_dir, ai_response):
         from app.application.writing_stages import StageDeps
@@ -630,6 +674,31 @@ class TestAnalyzePlotRecordsForeshadow:
         ledger = ForeshadowLedger.open(tmp_path)
         assert [i.text for i in ledger.all()] == ["门后的影子", "玉佩裂纹"]
         assert all(i.planted_chapter == 3 for i in ledger.all())
+
+    def test_design_output_publishes_foreshadow_changed_event(self, tmp_path):
+        from app.application.writing_stages import AnalyzePlot
+        from app.events import TOPIC_FORESHADOW_CHANGED
+
+        class _Sink:
+            def __init__(self):
+                self.events = []
+
+            def publish(self, topic, payload=None):
+                self.events.append((topic, payload))
+
+        sink = _Sink()
+        deps = self._deps(
+            tmp_path,
+            json.dumps({"type": "writing", "foreshadowing": ["门后的影子", "玉佩裂纹"], "beats": []}),
+        )
+        deps.memory.event_sink = sink
+
+        AnalyzePlot(deps).execute(3, "第三章", "一段足够长的大纲内容，用来触发 AI 分支。")
+
+        assert len(sink.events) == 2
+        assert {topic for topic, _payload in sink.events} == {TOPIC_FORESHADOW_CHANGED}
+        assert all(payload["event"] == "added" and payload["novel_dir"] == str(tmp_path) for _, payload in sink.events)
+        assert [payload["item"]["text"] for _, payload in sink.events] == ["门后的影子", "玉佩裂纹"]
 
     def test_ledger_failure_is_swallowed(self, tmp_path, monkeypatch):
         from app.application import foreshadow_ledger as mod

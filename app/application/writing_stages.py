@@ -135,9 +135,14 @@ class AnalyzePlot:
             entries = analysis.get("foreshadowing") or []
             if not isinstance(entries, (list, tuple)) or not entries:
                 return
-            from app.application.foreshadow_ledger import ForeshadowLedger
+            from app.application.foreshadow_ledger import ForeshadowLedger, foreshadow_notifier
 
-            ledger = ForeshadowLedger.open(getattr(self.deps.memory, "novel_dir", None))
+            memory = self.deps.memory
+            novel_dir = getattr(memory, "novel_dir", None)
+            ledger = ForeshadowLedger.open(
+                novel_dir,
+                notify=foreshadow_notifier(getattr(memory, "event_sink", None), novel_dir),
+            )
             if ledger is None:
                 return
             ledger.add_many(chapter_num, entries)

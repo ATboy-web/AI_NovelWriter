@@ -12,6 +12,7 @@ W5 改成"读盘 → 三路合并（dict 递归 / 带 id 的 list 按 id / 数�
 
 from __future__ import annotations
 
+import gc
 import json
 import threading
 from pathlib import Path
@@ -275,6 +276,10 @@ class TestTwoInstanceSafety:
         assert set(on_disk) == {"chapter_00001", "chapter_00002"}
 
     def test_concurrent_saves_keep_every_key(self, tmp_path):
+        # Windows 实测：前面的 Tk 等用例留下的循环垃圾若恰好在工作线程里触发 GC，
+        # CPython 可能在 json.dumps 中发生原生崩溃（0x80000003）。起线程前在主线程
+        # 先回收干净，避免把主线程对象的析构拖进并发工作线程。
+        gc.collect()
         managers = [MemoryManager(tmp_path) for _ in range(8)]
         errors: list[BaseException] = []
 

@@ -54,6 +54,7 @@ __all__ = [
     "TOPIC_CHAPTER_SAVED",
     "TOPIC_CHARACTER_CHANGED",
     "TOPIC_CONFIG_CHANGED",
+    "TOPIC_FORESHADOW_CHANGED",
     "TOPIC_NOVEL_CLOSED",
     "TOPIC_NOVEL_OPENED",
     "TOPIC_OUTLINE_CHANGED",
@@ -75,6 +76,8 @@ TOPIC_OUTLINE_CHANGED = "outline.changed"
 TOPIC_CHARACTER_CHANGED = "character.changed"
 #: 时间线事件追加（`memory_manager.add_event` 之后）
 TOPIC_TIMELINE_CHANGED = "timeline.changed"
+#: 伏笔账本变更（W1：added / resolved / abandoned；`foreshadow_ledger` 写盘后发布）
+TOPIC_FORESHADOW_CHANGED = "foreshadow.changed"
 #: 传记生成完成
 TOPIC_BIOGRAPHY_GENERATED = "biography.generated"
 #: 一次 AI 调用落了用量记录
@@ -90,6 +93,7 @@ ALL_TOPICS: tuple[str, ...] = (
     TOPIC_OUTLINE_CHANGED,
     TOPIC_CHARACTER_CHANGED,
     TOPIC_TIMELINE_CHANGED,
+    TOPIC_FORESHADOW_CHANGED,
     TOPIC_BIOGRAPHY_GENERATED,
     TOPIC_AI_USAGE,
     TOPIC_CONFIG_CHANGED,

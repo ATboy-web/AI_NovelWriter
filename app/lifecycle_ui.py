@@ -1283,28 +1283,42 @@ class NovelLifecycleMixin:
         notebook.add(img_frame, text="文生图")
 
         ttk.Label(img_frame, text="文生图后端:").pack(anchor=tk.W, padx=20, pady=(15, 3))
-        img_provider_var = tk.StringVar(value=self.config.get("img_provider", "comfyui"))
+        # 全模态化：auto（跟随当前 AI 服务商）+ 所有已内置服务商 + 本地 ComfyUI/SD API + disabled
+        from app.image_generator import DISABLED_PROVIDER, IMAGE_BACKENDS
+        from app.providers.registry import default_registry
+
+        provider_keys = list(default_registry().keys())
+        img_provider_values = ["auto", *provider_keys, *IMAGE_BACKENDS.keys(), DISABLED_PROVIDER]
+        img_provider_var = tk.StringVar(value=self.config.get("img_provider", "auto"))
         ttk.Combobox(
             img_frame,
             textvariable=img_provider_var,
-            values=["comfyui", "sdapi", "disabled"],
+            values=img_provider_values,
             state="readonly",
             width=50,
         ).pack(padx=20, pady=3)
 
-        ttk.Label(img_frame, text="API地址:").pack(anchor=tk.W, padx=20, pady=(10, 3))
+        ttk.Label(img_frame, text="API地址（留空 = 所选服务商默认地址）:").pack(anchor=tk.W, padx=20, pady=(10, 3))
         img_base_entry = ttk.Entry(img_frame, width=52)
-        img_base_entry.insert(0, self.config.get("img_api_base", "http://127.0.0.1:8188"))
+        img_base_entry.insert(0, self.config.get("img_api_base", ""))
         img_base_entry.pack(padx=20, pady=3)
 
-        ttk.Label(img_frame, text="ComfyUI默认端口: 8188, SD WebUI默认端口: 7860").pack(
-            anchor=tk.W, padx=20, pady=(3, 10)
-        )
+        ttk.Label(
+            img_frame,
+            text="auto 跟随「AI 服务商」的 base/key/model；本地后端端口：ComfyUI 8188、SD WebUI 7860",
+        ).pack(anchor=tk.W, padx=20, pady=(3, 10))
 
-        ttk.Label(img_frame, text="模型文件名:").pack(anchor=tk.W, padx=20, pady=(5, 3))
+        ttk.Label(img_frame, text="生图模型（留空 = 服务商默认生图模型）:").pack(anchor=tk.W, padx=20, pady=(5, 3))
         img_model_entry = ttk.Entry(img_frame, width=52)
-        img_model_entry.insert(0, self.config.get("img_model", "sd_xl_base_1.0.safetensors"))
+        img_model_entry.insert(0, self.config.get("img_model", ""))
         img_model_entry.pack(padx=20, pady=3)
+
+        ttk.Label(img_frame, text="图片 API Key（留空 = auto/当前服务商复用 AI 配置的 Key）:").pack(
+            anchor=tk.W, padx=20, pady=(10, 3)
+        )
+        img_api_key_entry = ttk.Entry(img_frame, width=52, show="*")
+        img_api_key_entry.insert(0, self.config.get("img_api_key", ""))
+        img_api_key_entry.pack(padx=20, pady=3)
 
         # 尺寸：审计发现 `img_width` / `img_height` 原先既**不可编辑**也**不被读取**
         # （`ImageGenerator.generate` 的默认值写死 1024）—— 属"声明了但完全无效"的配置项。
@@ -1328,7 +1342,13 @@ class NovelLifecycleMixin:
 
         ttk.Label(
             img_frame,
-            text="支持的后端:\n- ComfyUI: 本地部署的ComfyUI，需启动API模式\n- SD API: Stable Diffusion WebUI的API模式\n- Disabled: 不使用文生图",
+            text=(
+                "支持的后端:\n"
+                "- auto（默认）: 跟随当前 AI 服务商；所有内置服务商均已按全模态开启文生图\n"
+                "- 服务商 key: 直接使用该服务商的文生图端点（如 openai / qwen / glm / claude …）\n"
+                "- ComfyUI / SD API: 本地部署的绘图后端（需启动 API 模式）\n"
+                "- disabled: 不使用文生图"
+            ),
             justify=tk.LEFT,
         ).pack(anchor=tk.W, padx=20, pady=10)
 
@@ -1595,6 +1615,7 @@ class NovelLifecycleMixin:
                 self.config.set("img_provider", img_provider_var.get())
                 self.config.set("img_api_base", img_base_entry.get().strip())
                 self.config.set("img_model", img_model_entry.get().strip())
+                self.config.set("img_api_key", img_api_key_entry.get().strip())
                 # 尺寸：与 `ImageGenerator._dimension` 的读取端配套。
                 # 8 的倍数是 SD 系后端的硬要求（不满足会生成失败或出怪图），
                 # 所以在入口就拦住并明确报错，而不是让它到生成时才失败。

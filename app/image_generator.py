@@ -39,18 +39,55 @@ except ImportError:
 import httpx
 
 from .config import AppConfig
+from .providers.base import AuthStyle, ProviderSpec
 
 __all__ = [
+    "AUTO_PROVIDER",
     "IMAGE_BACKENDS",
     "ImageBackend",
     "ImageGenResult",
     "ImageGenerator",
     "parse_comfyui_models",
+    "parse_image_payload",
     "parse_sdapi_models",
 ]
 
 #: 未配置/明确关闭时使用的占位值。单独提出是因为它在"读配置"与"写配置"两端都要用。
 DISABLED_PROVIDER = "disabled"
+
+#: 「跟随当前 AI 服务商」：现在所有 AI 服务商都按全模态配置，默认直接复用它们生图。
+AUTO_PROVIDER = "auto"
+
+
+def parse_image_payload(data: Any) -> tuple[str, str, str]:
+    """解析文生图响应，返回 `(kind, value, error)`：kind 为 `b64` 或 `url`。
+
+    兼容 OpenAI 风格 `{"data": [{"b64_json": ...} | {"url": ...}]}` 与部分兼容网关的
+    `{"images": ["<base64>", ...]}`；形状不符时给出可读错误而不是 KeyError/TypeError。
+    """
+    if not isinstance(data, dict):
+        return "", "", f"响应不是 JSON 对象（{type(data).__name__}）"
+    entries = data.get("data")
+    if isinstance(entries, list) and entries:
+        first = entries[0]
+        if not isinstance(first, dict):
+            return "", "", "data[0] 不是对象"
+        b64 = first.get("b64_json")
+        if isinstance(b64, str) and b64.strip():
+            return "b64", b64.strip(), ""
+        url = first.get("url")
+        if isinstance(url, str) and url.strip():
+            return "url", url.strip(), ""
+        return "", "", "data[0] 缺少 b64_json / url"
+    images = data.get("images")
+    if isinstance(images, list) and images and isinstance(images[0], str) and images[0].strip():
+        return "b64", images[0].strip(), ""
+    err = data.get("error")
+    if isinstance(err, dict):
+        return "", "", str(err.get("message") or err.get("detail") or err)
+    if isinstance(err, str) and err:
+        return "", "", err
+    return "", "", "响应缺少 data / images 字段"
 
 
 # ============================================================ 解析（纯函数，可单测）
@@ -211,44 +248,103 @@ class ImageGenerator:
     # ------------------------------------------------------------ 配置读取
 
     def provider(self) -> str:
-        return str(self.config.get("img_provider", "comfyui") or DISABLED_PROVIDER)
+        """当前生效的图片后端/服务商。
+
+        `auto`（新默认）= 跟随「AI 服务商」配置：所有内置 AI 服务商都按全模态声明了
+        文生图能力，模型设置页不再要求用户另配 ComfyUI / SD API 才能生成插图。
+        为兼容既有调用方：键缺失时仍按 `comfyui` 处理，空串/`disabled` 视为未启用。
+        """
+        raw = str(self.config.get("img_provider", "comfyui") or DISABLED_PROVIDER).strip()
+        if raw == AUTO_PROVIDER:
+            current = str(self.config.get("api_provider", "ollama") or "ollama").strip()
+            return current or "ollama"
+        return raw
 
     def is_configured(self) -> bool:
-        """是否启用了文生图（旧语义：不是 `disabled` 即认为"配置过"）。
+        """是否启用了文生图（不是 `disabled` 即认为"配置过"）。
 
-        注意它**只反映配置意愿**，不代表后端真的可用 —— 要判断可用性请用 `check_backend()`。
-        旧实现把这两件事混为一谈，于是状态栏会显示「+ 文生图」而实际连不上后端。
+        它只反映配置意愿，不代表后端真的可用 —— 判断请用 `check_backend()`。
         """
         return self.provider() != DISABLED_PROVIDER
 
     def backend(self) -> Optional[ImageBackend]:
+        """本地的 ComfyUI / SD API 后端；AI 服务商（全模态生图）返回 None。"""
         return IMAGE_BACKENDS.get(self.provider())
 
+    def provider_spec(self) -> Optional[ProviderSpec]:
+        """当 `img_provider` 指向某个 AI 服务商时返回其 ProviderSpec（未知返回 None）。"""
+        key = self.provider()
+        try:
+            from .providers.registry import default_registry
+
+            reg = default_registry()
+            return reg.get(key) if key in reg else None
+        except Exception:  # noqa: BLE001 - 能力读取失败按"不是 AI 服务商"处理
+            return None
+
+    def _image_provider_spec(self) -> Optional[ProviderSpec]:
+        """仅当未命中本地图像后端时，才把 provider 解释为 AI 服务商。"""
+        if self.backend() is not None:
+            return None
+        return self.provider_spec()
+
     def base_url(self) -> str:
-        """生效的后端地址：配置优先，否则用该后端的默认地址。"""
+        """生效的后端地址：显式配置优先，否则本地后端默认 / AI 服务商 base。"""
         configured = str(self.config.get("img_api_base", "") or "").strip()
         if configured:
             return configured.rstrip("/")
+        spec = self._image_provider_spec()
+        if spec is not None:
+            current = str(self.config.get("api_provider", "") or "").strip()
+            if current == spec.key:
+                api_base = str(self.config.get("api_base", "") or "").strip()
+                if api_base:
+                    return api_base.rstrip("/")
+            return spec.base_url
         backend = self.backend()
         return backend.default_base if backend else ""
 
     def model_name(self) -> str:
-        backend = self.backend()
+        """生图模型：显式 `img_model` 优先；AI 服务商回退到其内置 image_model / 当前模型。"""
+        spec = self._image_provider_spec()
         configured = str(self.config.get("img_model", "") or "").strip()
+        if spec is not None:
+            if configured:
+                return configured
+            fallback = ""
+            if str(self.config.get("api_provider", "") or "").strip() == spec.key:
+                fallback = str(self.config.get("model", "") or "").strip()
+            return spec.resolved_image_model(fallback)
         if configured:
             return configured
+        backend = self.backend()
         return "sd_xl_base_1.0.safetensors" if backend and backend.key == "comfyui" else ""
 
     def _headers(self) -> Dict[str, str]:
-        """按 `img_api_key` 组装鉴权头。
-
-        ❗ 这是审计发现的缺口：`img_api_key` 一直被声明为**敏感字段**（会被加密落盘），
-        但全仓**没有任何读取点** ⇒ 需要鉴权的远端/自建端点（常见的做法是
-        在 SD/ComfyUI 前面套一层带 Bearer 的反代）根本用不了。
-        没有 key 时不加头，保持本地直连的旧行为。
-        """
+        """本地图像后端的鉴权头（`img_api_key`，可选 Bearer）。"""
         key = str(self.config.get("img_api_key", "") or "").strip()
         return {"Authorization": f"Bearer {key}"} if key else {}
+
+    def _api_key(self, spec: ProviderSpec) -> str:
+        """AI 服务商生图的 API Key：`img_api_key` 优先；否则复用当前 AI 服务商的 `api_key`。"""
+        key = str(self.config.get("img_api_key", "") or "").strip()
+        if key:
+            return key
+        if str(self.config.get("api_provider", "") or "").strip() == spec.key:
+            return str(self.config.get("api_key", "") or "").strip()
+        return ""
+
+    def _provider_headers(self, spec: ProviderSpec) -> Dict[str, str]:
+        """按服务商 `auth` 样式组装生图请求头（bearer / x-api-key / 默认头）。"""
+        headers = {str(k): str(v) for k, v in spec.default_headers.items()}
+        key = self._api_key(spec)
+        if key:
+            if spec.auth == AuthStyle.X_API_KEY:
+                headers["x-api-key"] = key
+            elif spec.auth == AuthStyle.BEARER:
+                headers["Authorization"] = f"Bearer {key}"
+        headers.setdefault("Content-Type", "application/json")
+        return headers
 
     def _dimension(self, explicit: int | None, key: str, default: int = 1024) -> int:
         """取尺寸：显式入参优先，否则读配置，读不到/读坏了退回默认。
@@ -281,8 +377,26 @@ class ImageGenerator:
             return ImageGenResult(ok=False, provider=self.provider(), message="文生图未启用")
 
         backend = self.backend()
-        if backend is None:
+        spec = self._image_provider_spec()
+        if backend is None and spec is None:
             return ImageGenResult(ok=False, provider=self.provider(), message=f"未知后端：{self.provider()}")
+
+        if spec is not None:
+            base = self.base_url()
+            if not base:
+                return ImageGenResult(ok=False, provider=spec.key, message="未配置后端地址")
+            if spec.auth != AuthStyle.NONE and not self._api_key(spec):
+                return ImageGenResult(
+                    ok=False,
+                    provider=spec.key,
+                    error="missing_api_key",
+                    message=(
+                        f"{spec.name} 文生图需要 API Key：请在「设置 → 文生图」填写图片 API Key，"
+                        "或将图片后端设为 auto 跟随当前 AI 服务商"
+                    ),
+                )
+            model = self.model_name() or "未指定"
+            return ImageGenResult(ok=True, provider=spec.key, message=f"{spec.name} 文生图已就绪（模型 {model}）")
 
         base = self.base_url()
         if not base:
@@ -326,6 +440,11 @@ class ImageGenerator:
         失败时返回**空列表**而不是抛异常 —— 探测不到就让用户继续手填，
         不该因为"列不出来"就把设置页卡住。
         """
+        spec = self._image_provider_spec()
+        if spec is not None:
+            # AI 服务商不另发探测请求：直接给出内置的默认生图模型建议
+            model = self.model_name()
+            return [model] if model else []
         backend = self.backend()
         if backend is None or not backend.models_path or backend.models_parser is None:
             return []
@@ -375,7 +494,8 @@ class ImageGenerator:
             return _fail("提示词为空，无法生成")
 
         backend = self.backend()
-        if backend is None:
+        spec = self._image_provider_spec()
+        if backend is None and spec is None:
             # 未启用/未知后端：**明确说明**，不要静默返回 None
             if provider == DISABLED_PROVIDER:
                 return _fail("文生图未启用（当前设为 disabled），请在设置 → 文生图中选择后端")
@@ -384,23 +504,89 @@ class ImageGenerator:
         width = self._dimension(width, "img_width")
         height = self._dimension(height, "img_height")
 
-        if backend.key == "comfyui":
-            data, error = self._generate_comfyui(prompt, negative_prompt, width, height)
+        if spec is not None:
+            data, error = self._generate_via_provider(spec, prompt, width, height)
+            label = spec.name
+            provider_key = spec.key
         else:
-            data, error = self._generate_sdapi(prompt, negative_prompt, width, height)
+            if backend.key == "comfyui":
+                data, error = self._generate_comfyui(prompt, negative_prompt, width, height)
+            else:
+                data, error = self._generate_sdapi(prompt, negative_prompt, width, height)
+            label = backend.label
+            provider_key = backend.key
 
         if not data:
-            return _fail(f"{backend.label} 生成失败：{error or '未返回图片数据'}", error)
+            return _fail(f"{label} 生成失败：{error or '未返回图片数据'}", error)
         self.last_error = ""
         return ImageGenResult(
             ok=True,
-            provider=backend.key,
+            provider=provider_key,
             data=data,
             width=width,
             height=height,
             elapsed_ms=(time.perf_counter() - started) * 1000,
-            message=f"{backend.label} 生成成功（{width}×{height}）",
+            message=f"{label} 生成成功（{width}×{height}）",
         )
+
+    def _generate_via_provider(self, spec: ProviderSpec, prompt: str, width: int, height: int):
+        """通过 AI 服务商的文生图端点生成图片（OpenAI 兼容 `images/generations`）。
+
+        返回 `(data, error)`：
+        - 请求体带 `response_format=b64_json`；若服务端因该参数 400（部分新型模型不接受），
+          自动去掉它重试一次；
+        - 响应既可返回 `b64_json`，也可返回 `url`（会再下载一次图片字节）。
+        """
+        base = self.base_url()
+        if not base:
+            return None, "未配置后端地址"
+        model = self.model_name()
+        if not model:
+            return None, "未配置图片模型（img_model 或服务商内置生图模型）"
+        if spec.auth != AuthStyle.NONE and not self._api_key(spec):
+            return None, "未配置 API Key（请填写图片 API Key，或将图片后端设为 auto 跟随当前 AI 服务商）"
+        url = spec.resolved_image_url(base)
+        headers = self._provider_headers(spec)
+        payload = {
+            "model": model,
+            "prompt": prompt,
+            "n": 1,
+            "size": f"{width}x{height}",
+            "response_format": "b64_json",
+        }
+        timeout = max(120.0, float(getattr(spec, "timeout", 180.0) or 180.0))
+        try:
+            resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+            if resp.status_code == 400 and "response_format" in str(getattr(resp, "text", "") or "").lower():
+                retry_payload = dict(payload)
+                retry_payload.pop("response_format", None)
+                resp = httpx.post(url, json=retry_payload, headers=headers, timeout=timeout)
+            if resp.status_code >= 400:
+                detail = str(getattr(resp, "text", "") or "")[:200].strip()
+                return None, f"HTTP {resp.status_code}" + (f"：{detail}" if detail else "")
+            try:
+                body = resp.json()
+            except ValueError as exc:
+                return None, f"文生图响应不是 JSON：{exc}"
+        except Exception as exc:  # noqa: BLE001 - 主路径必须给出可展示原因
+            logger.error(f"{spec.name} 生图失败: {exc}")
+            return None, f"{type(exc).__name__}: {exc}"
+
+        kind, value, error = parse_image_payload(body)
+        if error:
+            return None, error
+        if kind == "b64":
+            try:
+                return base64.b64decode(value), ""
+            except Exception as exc:  # noqa: BLE001
+                return None, f"图片 base64 解码失败：{type(exc).__name__}: {exc}"
+        try:
+            img_resp = httpx.get(value, headers=headers if spec.auth != AuthStyle.NONE else {}, timeout=120.0)
+            if img_resp.status_code >= 400:
+                return None, f"下载生成图片失败：HTTP {img_resp.status_code}"
+            return img_resp.content, ""
+        except Exception as exc:  # noqa: BLE001
+            return None, f"下载生成图片失败：{type(exc).__name__}: {exc}"
 
     def _generate_comfyui(self, prompt, negative_prompt, width, height):
         """通过 ComfyUI 生成图片。

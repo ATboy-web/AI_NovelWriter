@@ -52,9 +52,11 @@ DEFAULT_CONFIG = {
     "theme": "shadcn",
     "adult_content": False,
     "edge_content": False,
-    "img_provider": "comfyui",
-    "img_api_base": "http://127.0.0.1:8188",
-    "img_model": "sd_xl_base_1.0.safetensors",
+    # 文生图：2026-12 起所有 AI 服务商按全模态配置（支持文生图），默认 auto = 跟随当前 AI 服务商；
+    # 也仍可显式设为 comfyui / sdapi / 任一服务商 key / disabled。base/model 留空时按所选服务商默认值取。
+    "img_provider": "auto",
+    "img_api_base": "",
+    "img_model": "",
     "img_width": 1024,
     "img_height": 1024,
     "auto_detect_scene": True,

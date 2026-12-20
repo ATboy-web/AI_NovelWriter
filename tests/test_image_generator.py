@@ -98,22 +98,24 @@ class TestImageGeneratorConfig:
     """ImageGenerator 配置测试"""
 
     def test_default_provider(self):
-        """测试默认提供商"""
-        config = AppConfig()
-        provider = config.get("img_provider", "disabled")
-        assert provider in ["comfyui", "sdapi", "disabled"]
+        """新默认 `auto` = 跟随当前 AI 服务商（全模态生图）。"""
+        from app.config_defaults import DEFAULT_CONFIG
+
+        assert DEFAULT_CONFIG["img_provider"] == "auto"
+        assert DEFAULT_CONFIG["img_api_base"] == ""
+        assert DEFAULT_CONFIG["img_model"] == ""
 
     def test_default_api_base(self):
-        """测试默认API地址"""
-        config = AppConfig()
-        api_base = config.get("img_api_base", "http://127.0.0.1:8188")
-        assert api_base.startswith("http")
+        """默认不再固定本地地址；解析时按所选服务商取 base。"""
+        from app.config_defaults import DEFAULT_CONFIG
+
+        assert DEFAULT_CONFIG["img_api_base"] == ""
 
     def test_default_model(self):
-        """测试默认模型"""
-        config = AppConfig()
-        model = config.get("img_model", "sd_xl_base_1.0.safetensors")
-        assert len(model) > 0
+        """生图模型默认留空，由服务商内置 `image_model` 回退。"""
+        from app.config_defaults import DEFAULT_CONFIG
+
+        assert DEFAULT_CONFIG["img_model"] == ""
 
 
 if __name__ == "__main__":

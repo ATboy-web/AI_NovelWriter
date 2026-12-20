@@ -86,7 +86,7 @@ class AuthStyle:
 class Capabilities:
     """provider 能力声明（UI 据此显隐控件，不靠 if provider == ...）。"""
 
-    __slots__ = ("streaming", "thinking", "usage", "balance", "json_mode", "local")
+    __slots__ = ("streaming", "thinking", "usage", "balance", "json_mode", "local", "vision", "image_generation")
 
     def __init__(
         self,
@@ -96,6 +96,8 @@ class Capabilities:
         balance: bool = False,
         json_mode: bool = False,
         local: bool = False,
+        vision: bool = True,
+        image_generation: bool = True,
     ):
         self.streaming = streaming
         self.thinking = thinking
@@ -103,6 +105,10 @@ class Capabilities:
         self.balance = balance
         self.json_mode = json_mode
         self.local = local
+        # 2026-12 起：所有内置服务商均按全模态配置 —— 支持图片理解（vision）以及文生图
+        # （image_generation，走各自 OpenAI 兼容 `/images/generations` 或 spec.image_path）。
+        self.vision = vision
+        self.image_generation = image_generation
 
     def as_dict(self) -> dict:
         return {
@@ -112,6 +118,8 @@ class Capabilities:
             "balance": self.balance,
             "json_mode": self.json_mode,
             "local": self.local,
+            "vision": self.vision,
+            "image_generation": self.image_generation,
         }
 
     def __repr__(self) -> str:  # pragma: no cover - 调试用
@@ -143,6 +151,8 @@ class ProviderSpec:
         "note",
         "timeout",
         "connect_timeout",
+        "image_path",
+        "image_model",
     )
 
     def __init__(
@@ -163,6 +173,8 @@ class ProviderSpec:
         note: str = "",
         timeout: float = DEFAULT_TIMEOUT,
         connect_timeout: float = CONNECT_TIMEOUT,
+        image_path: str = "/images/generations",
+        image_model: str = "",
     ):
         self.key = key
         self.name = name
@@ -184,10 +196,22 @@ class ProviderSpec:
         #: 硬编码特判（旧实现：claude/openai 600s、ollama 300s 写死在 _init_client）。
         self.timeout = float(timeout)
         self.connect_timeout = float(connect_timeout)
+        #: 文生图端点路径（相对 provider base，经 `join_url` 处理 `/v1` 前缀）
+        self.image_path = str(image_path or "/images/generations")
+        #: 文生图默认模型（留空 ⇒ `resolved_image_model` 回退 default_model）
+        self.image_model = str(image_model or "")
 
     def resolved_url(self, api_base: str = "") -> str:
         """返回最终请求 URL（配置为空则用默认 base）。"""
         return join_url(api_base or self.base_url, self.chat_path, self.base_url_includes_v1)
+
+    def resolved_image_url(self, api_base: str = "") -> str:
+        """文生图最终 URL（配置的 base 优先；`/v1` 去重由 `join_url` 统一处理）。"""
+        return join_url(api_base or self.base_url, self.image_path, self.base_url_includes_v1)
+
+    def resolved_image_model(self, fallback: str = "") -> str:
+        """文生图模型：显式 image_model 优先，其次调用方回退，最后 default_model。"""
+        return self.image_model or str(fallback or "") or self.default_model
 
     def as_dict(self) -> dict:
         return {
@@ -202,6 +226,8 @@ class ProviderSpec:
             "supports": self.supports.as_dict(),
             "thinking_style": self.thinking_style,
             "note": self.note,
+            "image_path": self.image_path,
+            "image_model": self.image_model,
         }
 
     def __repr__(self) -> str:  # pragma: no cover - 调试用

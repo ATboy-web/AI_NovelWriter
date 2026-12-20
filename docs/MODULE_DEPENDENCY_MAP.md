@@ -9,8 +9,8 @@
 | 指标 | 值 |
 |---|---|
 | 内部模块数 | 161 |
-| 依赖边数 | 477 |
-| 其中函数内延迟导入 | 98 |
+| 依赖边数 | 481 |
+| 其中函数内延迟导入 | 101 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -72,8 +72,8 @@
 | `domain.prose` | 6 |
 | `memory_manager` | 6 |
 | `novel_toolkit` | 6 |
+| `providers.base` | 6 |
 | `token_estimator` | 6 |
-| `writing_presets` | 6 |
 
 > 这些模块被最多人依赖 ⇒ 改它们的破坏面最大，应当优先保证测试覆盖。
 
@@ -95,7 +95,6 @@
 - `note_manager`
 - `novel_agent`
 - `panels`
-- `providers.registry`
 - `ui`
 
 ## 5. 完整依赖表
@@ -179,8 +178,8 @@
 | `generation_ui` | 🔴`app`, 🔴`application`, ⚪`application.consistency_policy`, 🔴`async_runner`, ⚪`consistency`, 🔴`diagnostic_logger`, 🔴`dialogs`, 🔴`parsing`, ⚪`review_store`, 🔴`storage` |
 | `genres` | 🔴`genres_data`, ⚪`storage` |
 | `genres_data` | — |
-| `image_generator` | 🔴`config` |
-| `lifecycle_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`events`, 🔴`genres`, 🔴`novel_store`, 🔴`storage`, ⚪`theme_switch`, ⚪`theme_system` |
+| `image_generator` | 🔴`config`, 🔴`providers.base`, ⚪`providers.registry` |
+| `lifecycle_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`events`, 🔴`genres`, ⚪`image_generator`, 🔴`novel_store`, ⚪`providers.registry`, 🔴`storage`, ⚪`theme_switch`, ⚪`theme_system` |
 | `lineage` | 🔴`adapters`, 🔴`application`, 🔴`domain.lineage`, 🔴`storage` |
 | `live_data` | — |
 | `mcp_system` | 🔴`extension_registry` |

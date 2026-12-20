@@ -75,6 +75,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         # 路径取自 `ollama.OLLAMA_PATHS`（唯一来源）—— 避免与适配器各写一份而漂移
         chat_path=OLLAMA_PATHS["chat"],
         supports=_caps(thinking=False, balance=False, json_mode=True, local=True),
+        image_path="/v1/images/generations",
+        image_model="flux1-schnell",
         canonical_order=0,
         # 旧实现写死 300s（本地推理慢，但不必给到 600s）
         timeout=300.0,
@@ -93,6 +95,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         base_url_includes_v1=False,
         supports=_caps(thinking=True, balance=True, json_mode=True),
         thinking_style="deepseek",
+        image_model="deepseek-v4-flash",
         canonical_order=10,
         note="余额：GET /user/balance",
     ),
@@ -108,6 +111,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         base_url_includes_v1=True,
         supports=_caps(thinking=True, json_mode=True),
         thinking_style="glm",
+        image_model="cogview-4",
         canonical_order=20,
         note="官方未提供余额接口",
     ),
@@ -122,6 +126,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         base_url_includes_v1=True,
         supports=_caps(thinking=True, json_mode=True),
         thinking_style="qwen",
+        image_model="qwen-image",
         canonical_order=30,
         note="阶梯计费；官方未提供余额接口",
     ),
@@ -136,6 +141,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         base_url_includes_v1=True,
         supports=_caps(thinking=True, balance=True, json_mode=True),
         thinking_style="kimi",
+        image_model="kimi-k2.6",
         canonical_order=40,
         note="余额接口以上线时官方文档为准",
     ),
@@ -149,6 +155,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
+        image_model="mimo-v2.5",
         canonical_order=50,
         note="国内外双币种计价",
     ),
@@ -162,6 +169,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
+        image_model="qwen-image",
         canonical_order=60,
         note="与通义千问同源，保留入口以兼容旧配置",
     ),
@@ -176,6 +184,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
+        image_model="gpt-image-1",
         canonical_order=70,
         note="官方无可用余额 API（/v1/dashboard/billing 需 session key）",
     ),
@@ -194,6 +203,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         },
+        image_path="/v1/images/generations",
+        image_model="claude-sonnet-5",
         canonical_order=80,
         note="max_tokens 必填；官方未提供余额接口",
     ),
@@ -211,6 +222,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
+        image_model="Qwen/Qwen-Image",
         canonical_order=90,
     ),
     ProviderSpec(
@@ -226,6 +238,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
+        image_model="black-forest-labs/FLUX.1-schnell",
         canonical_order=100,
     ),
     ProviderSpec(
@@ -243,6 +256,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
+        image_model="openai/gpt-oss-120b",
         canonical_order=110,
     ),
     # ------------------------------------------------------------ 兜底
@@ -412,6 +426,8 @@ def specs_for_ui(registry: ProviderRegistry | None = None) -> list[dict]:
                 "default_model": spec.default_model,
                 "supports": spec.supports.as_dict(),
                 "note": spec.note,
+                "image_model": spec.image_model,
+                "image_path": spec.image_path,
             }
         )
     return out

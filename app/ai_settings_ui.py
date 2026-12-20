@@ -66,6 +66,8 @@ def describe_capabilities(caps: dict, note: str = "") -> str:
     parts.append("支持深度思考" if caps.get("thinking") else "不支持深度思考参数")
     parts.append("返回 token 用量" if caps.get("usage") else "不返回 token 用量（将按估算记账）")
     parts.append("有余额接口" if caps.get("balance") else "无余额接口")
+    parts.append("支持看图（多模态）" if caps.get("vision") else "仅文本")
+    parts.append("支持文生图" if caps.get("image_generation") else "不支持文生图")
     if caps.get("local"):
         parts.append("本地部署，无计费")
     text = "；".join(parts)

@@ -256,11 +256,11 @@ class TestFiveAgentBaseline:
 
         # ---- 调用计划（成本基线）----
         assert ai.phases() == ["plot", "write", "review"], "自由模式一轮审校即通过，不得多调"
-        # 2026-12-17：+97 字 = 情节分析提示词补充 foreshadowing/resolved 结构化输出
-        # （让 `ForeshadowLedger.resolve()` 有生产入口：回收的伏笔能自动结清）。
-        # 2026-12-20：+409 字 = Writer 提示词注入「可用工具」表（W9 补口：
-        # `available_tools()` 接进模型，模型可按需输出 tool_calls 查询大纲/角色/场景等）。
-        assert ai.prompt_chars() == 3521, "提示词总字符数变化必须显式更新基线（token 消耗代理指标）"
+        # 2026-12-20：提示词集中到 `app/prompt_library.py` 并重写（依据 ZeroSlop /
+        # deai-writing / context-aware-humanizer / writing-loop / supermemory）：
+        # Writer 改为「正向要求 + 写法对照 + AI 腔自查 + 题材特征 + 风格档案」结构，
+        # Reviewer 改为「可定位问题 + AI 腔自查 + 判据」，总字符数 3400 档。
+        assert ai.prompt_chars() == 3517, "提示词总字符数变化必须显式更新基线（token 消耗代理指标）"
         writer_system = ai.by_phase("write")[0]["system"]
         assert "【可用工具（可选）】" in writer_system, "工具表没有交给 Writer 模型"
         assert "get_outline" in writer_system and "call_mcp_tool" not in writer_system, (

@@ -1,20 +1,20 @@
-"""主题系统 —— 三套可切换的极简主义视觉体系（纯数据模块）。
+"""主题系统 —— 四套可切换的极简主义视觉体系（纯数据模块）。
 
 ## 设计决策（2026-11-20 UI 改版）
 
-1. **单一来源**：本模块是三套主题取值的唯一权威。桌面端 `UIStyle.COLORS`
+1. **单一来源**：本模块是全部主题取值的唯一权威。桌面端 `UIStyle.COLORS`
    在激活主题时**原地更新**为本模块的调色板（保持字典对象同一性，
    因为全仓大量 `C = UIStyle.COLORS` 的模块级别名必须跟着变）；
    移动端 `ThemeTokens.kt` 由 `scripts/sync_theme_tokens.py` 从本模块生成，
    `tests/test_theme_system.py` 断言两端逐值一致。
 2. **不是只换主色**：每套主题完整覆盖背景色阶 / 文字色阶 / 强调色族 /
    语义色文字变体 / 边框 / 悬停 / 组件内边距（`STYLE_PARAMS`）。
-   间距刻度（`SPACING_SCALE`）与字体层级三主题**统一**——极简主义要求
+   间距刻度（`SPACING_SCALE`）与字体层级各主题**统一**——极简主义要求
    跨主题、跨端同一套栅格与字阶，差异只出现在色彩与组件质感上。
 3. **语义填充色跨主题恒定**（success/warning/error/info 的填充值不变）：
    "危险=红、成功=绿"的识别不随主题漂移；随背景变化的是它们的
    `*_text` 文字变体（逐主题调亮，保证 ≥4.5:1，见对比度守卫）。
-4. **三主题均为深色底**：现有对比度守卫（`tests/test_panel_ui_quality.py`）
+4. **全部主题均为深色底**：现有对比度守卫（`tests/test_panel_ui_quality.py`）
    以深色背景为前提，且 `test_ui_style.py` 断言 `bg_dark < text_primary`。
    废土主题用"暖炭底+锈橙"而非浅色纸面，正是为了守住这条不变量。
 5. 本模块**不 import tkinter / ui_style**（与 `genres_data.py` 同例）：
@@ -24,6 +24,7 @@
 
 | id | 名称 | 视觉语言 |
 |---|---|---|
+| shadcn | 极简中性（默认） | zinc 中性灰底 + 蓝色操作/焦点环，细边框、均匀圆角；参考 shadcn/ui 语义令牌 |
 | cyberpunk | 赛博朋克 | 深蓝黑底 + 霓虹青，细边框、紧凑内边距 |
 | wasteland | 废土末日 | 暖炭底 + 锈橙琥珀，低饱和、宽松内边距 |
 | mechpunk | 机械朋克 |  gunmetal 钢灰底 + 工业琥珀警示色，2px 粗边框、规整内边距 |
@@ -32,13 +33,17 @@
 from __future__ import annotations
 
 #: 合法主题 id（顺序即设置界面展示顺序）
-THEME_IDS = ("cyberpunk", "wasteland", "mechapunk")
+THEME_IDS = ("shadcn", "cyberpunk", "wasteland", "mechapunk")
 
-#: 默认主题：与改版前的深色观感最接近，老用户零突兀
-DEFAULT_THEME = "cyberpunk"
+#: 默认主题：shadcn/ui 风格的极简中性（2026-12-20 起）；旧配置显式写的主题仍按原值生效
+DEFAULT_THEME = "shadcn"
 
 #: 展示元信息（设置界面 / 移动端共用同一份文案）
 THEME_META = {
+    "shadcn": {
+        "name_cn": "极简中性",
+        "description": "zinc 中性灰 × 蓝色焦点环：细边框、均匀圆角、克制层级，参考 shadcn/ui 设计令牌",
+    },
     "cyberpunk": {
         "name_cn": "赛博朋克",
         "description": "深蓝黑 × 霓虹青：细边框、紧凑节奏，夜间控制台气质",
@@ -53,7 +58,7 @@ THEME_META = {
     },
 }
 
-#: 统一间距刻度（4px 基准；三主题共用，桌面 px / 移动 dp 同值）。
+#: 统一间距刻度（4px 基准；各主题共用，桌面 px / 移动 dp 同值）。
 #: 与 UIStyle.SPACING 同值——UIStyle 侧是既有公开契约，这里声明"主题系统
 #: 也覆盖间距"这一事实，守卫测试断言两处一致。
 SPACING_SCALE = {"xs": 2, "sm": 4, "md": 8, "lg": 12, "xl": 16, "xxl": 24}
@@ -102,6 +107,33 @@ SEMANTIC_STATES = {
 #: 结构别名保持不变：bg_light == bg_card、hover == bg_hover
 #: （换肤时的"旧值→新值"映射依赖别名一致，否则同值不同键会产生歧义）。
 THEMES: dict[str, dict[str, str]] = {
+    "shadcn": {
+        # shadcn/ui neutral(dark) 令牌的 hex 化：zinc 背景阶 + 蓝色主操作 + 细边框（10% 白）
+        "bg_dark": "#09090b",
+        "bg_medium": "#101012",
+        "bg_light": "#18181b",
+        "bg_card": "#18181b",
+        "bg_hover": "#27272a",
+        "hover": "#27272a",
+        "hover_light": "#303037",
+        "accent": "#1d4ed8",
+        "accent_light": "#bfdbfe",
+        "accent_hover": "#2563eb",
+        "accent_bg": "#172554",
+        "border": "#2a2a30",
+        "border_light": "#3f3f46",
+        "border_focus": "#bfdbfe",
+        "text_primary": "#fafafa",
+        "text_secondary": "#d4d4d8",
+        "text_muted": "#a1a1aa",
+        "text_inverse": "#ffffff",
+        "accent_text": "#93c5fd",
+        "success_text": "#34d399",
+        "info_text": "#38bdf8",
+        "error_text": "#f87171",
+        "warning_text": "#fbbf24",
+        **_SEMANTIC_FILLS,
+    },
     "cyberpunk": {
         # 背景色阶 —— 深蓝黑
         "bg_dark": "#0a0e17",
@@ -206,6 +238,15 @@ THEMES: dict[str, dict[str, str]] = {
 #: 每套主题的组件质感参数（ttk 样式用）。间距取值仍落在 4px 栅格上。
 #: 这是"不是只换主色"的组件层差异：内边距密度、边框粗细、焦点环颜色。
 STYLE_PARAMS = {
+    "shadcn": {
+        "primary_pad": (16, 8),
+        "secondary_pad": (12, 6),
+        "ghost_pad": (10, 5),
+        "tab_pad": (16, 8),
+        "entry_pad": (8, 6),
+        "borderwidth": 1,
+        "tree_row_height": 28,
+    },
     "cyberpunk": {
         "primary_pad": (16, 8),
         "secondary_pad": (12, 6),

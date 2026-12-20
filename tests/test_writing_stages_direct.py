@@ -238,15 +238,16 @@ class TestEvaluateReview:
 
         assert "上次审校反馈" in ai.calls[0]["system"]
 
-    def test_long_content_sampled(self):
+    def test_long_content_reviewed_in_full(self):
+        """6000 字以内不退化为抽样：整章全文一次送审（抽样会漏中段）。"""
         ai = self._review_ai({"overall_score": 80})
         deps = _deps(ai=ai)
 
         EvaluateReview(deps).execute(2, "字" * 6000)
 
         prompt = ai.calls[0]["messages"][0]["content"]
-        assert "中间省略" in prompt, "6000 字正文没有采样，直接把全文发出去"
-        assert len(prompt) < 6000
+        assert "中间省略" not in prompt
+        assert "字" in prompt and len(prompt) >= 6000
 
     def test_score_parsed(self, tmp_path):
         deps = _deps(
@@ -346,7 +347,8 @@ class TestReviseDraft:
         assert "林寒" in system
         assert "上一章最后一句。" in system
 
-    def test_long_original_sampled(self):
+    def test_original_up_to_limit_sent_in_full(self):
+        """≤12000 字原文全文进入修订提示词（不再 5000 字就抽样）。"""
         ai = _AI("修订稿" * 2000)
         original = "原" * 8000
         deps = _deps(ai=ai)
@@ -354,8 +356,21 @@ class TestReviseDraft:
         ReviseDraft(deps).execute(2, original, {}, "大纲")
 
         prompt = ai.calls[0]["messages"][0]["content"]
+        assert "中间省略" not in prompt
+        assert len(prompt) >= 8000
+
+    def test_very_long_original_sampled_with_notice(self):
+        """超过 12000 字才抽样，并明确告知"未展示部分必须原样保留"。"""
+        ai = _AI("修订稿" * 5000)
+        original = "原" * 16000
+        deps = _deps(ai=ai)
+
+        ReviseDraft(deps).execute(2, original, {}, "大纲")
+
+        prompt = ai.calls[0]["messages"][0]["content"]
         assert "中间省略" in prompt
-        assert len(prompt) < 8000
+        assert "未展示部分必须原样保留" in prompt
+        assert len(prompt) < 16000
 
     def test_short_revision_keeps_original(self):
         """修订稿不到原文一半 ⇒ 视为截断，保留原文（否则半截稿覆盖整章）。"""

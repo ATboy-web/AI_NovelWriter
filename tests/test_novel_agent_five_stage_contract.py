@@ -416,15 +416,17 @@ class TestReviewerOutput:
         call = agent.ai.of("review")[0]
         assert "节奏拖沓" in call["system"] + call["user"]
 
-    def test_long_content_is_sampled_not_truncated(self, make_agent, tmp_path):
-        """超长章节取「开头+中间+结尾」，不能只取开头（结尾常有质量问题）。"""
+    def test_long_content_reviewed_in_chunks_without_truncation(self, make_agent, tmp_path):
+        """超长章节按块**全量**审校（不再首/中/尾抽样漏中段）。"""
         agent = make_agent(ai=ScriptedAI(reviewer=_review_json(80)), memory=FakeMemory(tmp_path))
         content = "开头标记" + "中" * 6000 + "结尾标记"
         agent._reviewer_evaluate(1, content)
 
-        user = agent.ai.of("review")[0]["user"]
-        assert "开头标记" in user and "结尾标记" in user
-        assert "中间省略" in user
+        calls = agent.ai.of("review")
+        assert len(calls) >= 2, "超过 6000 字应分成多块审校"
+        combined = "\n".join(call["user"] for call in calls)
+        assert "开头标记" in combined and "结尾标记" in combined
+        assert "中间省略" not in combined, "全量分块审校不应再用抽样省略"
 
 
 # ══════════════════════════════════════════════════════════ 五、Editor/Revise

@@ -24,10 +24,33 @@ __all__ = ["GenerateLongChapter"]
 class GenerateLongChapter:
     """按段生成整章；每一段都带着前一段的结尾做衔接。"""
 
-    def __init__(self, ai: Any, memory: Any, log: Optional[Callable[[str], None]] = None) -> None:
+    def __init__(
+        self,
+        ai: Any,
+        memory: Any,
+        log: Optional[Callable[[str], None]] = None,
+        *,
+        available_tools: Optional[Callable[[], list]] = None,
+        call_tool: Optional[Callable[..., Any]] = None,
+    ) -> None:
         self.ai = ai
         self.memory = memory
         self.log = log or (lambda _message: None)
+        #: W9 补口：长章分段同样获得"可用工具表 + 受治理调用入口"（此前只有短章 Writer 有）
+        self.available_tools = available_tools
+        self.call_tool = call_tool
+
+    def _tools_section(self) -> str:
+        getter = getattr(self, "available_tools", None)
+        if not callable(getter):
+            return ""
+        try:
+            from app.application.tool_loop import format_tools_section
+
+            return format_tools_section(getter() or [])
+        except Exception as exc:  # noqa: BLE001 - 工具表只是增强
+            self.log(f"[Writer] 读取工具表失败（忽略）：{exc}")
+            return ""
 
     def execute(self, chapter_num, chapter_title, chapter_outline, word_count, context, prev_ending="") -> str:
         """分段生成长章节 - 确保每章结尾完整自然"""
@@ -44,6 +67,7 @@ class GenerateLongChapter:
         title_line = f"# {clean_title}\n\n"
 
         parts = []
+        tools_section = self._tools_section()
         for i in range(part_count):
             is_last = i == part_count - 1
             self.log(f"[Writer] 第{chapter_num}章 第{i + 1}/{part_count}段...")
@@ -92,13 +116,37 @@ class GenerateLongChapter:
                     # 的工作笔记写进章节（本次事故的确切成因）。
                     # `allow_reasoning_fallback=False` 是第二道闸：宁可报错重试，
                     # 也不把半成品当成品。
+                    # 上下文：首段给完整预算上下文（不再只截 1500 字）；后续段重复注入核心片段
+                    # （全局摘要/当前卷/角色）避免每段重复塞满整章预算，同时保留连贯所需信息。
+                    ctx_for_system = context if i == 0 else (context[:3000] if context else "")
+                    from app.prompt_library import build_long_chapter_system
+
+                    system_prompt = build_long_chapter_system(
+                        context=ctx_for_system or "", protagonist_hint=protagonist_hint
+                    )
+                    if tools_section:
+                        system_prompt = system_prompt + "\n\n" + tools_section
+                    part_messages = [{"role": "user", "content": part_prompt}]
                     response = self.ai.chat(
-                        [{"role": "user", "content": part_prompt}],
-                        system=f"严密续写，绝不重复。每段给出自然结尾。禁止Markdown格式。{protagonist_hint}\n{context[:1500] if context else ''}",
+                        part_messages,
+                        system=system_prompt,
                         max_tokens=4096,
                         thinking_enabled=False,
                         allow_reasoning_fallback=False,
                     )
+                    if tools_section and callable(getattr(self, "call_tool", None)):
+                        from app.application.tool_loop import chat_with_tools
+
+                        response = chat_with_tools(
+                            self.ai,
+                            system_prompt,
+                            part_prompt,
+                            response,
+                            self.call_tool,
+                            max_tokens=4096,
+                            log=self.log,
+                            label=f"第{chapter_num}章第{i + 1}段",
+                        )
                     if response and len(response) > 100:
                         # 第三道闸：即使 provider 忽略了 thinking_enabled，
                         # 规划文字也不能落盘。抛异常走重试，重试仍坏则保留已有段落。
@@ -125,7 +173,9 @@ class GenerateLongChapter:
                     if attempt == 2:
                         return title_line + ("\n\n".join(parts) if parts else "（生成失败）")
 
-        result = title_line + ("\n\n".join(parts) if parts else "（生成失败）")
+        from app.domain.prose import strip_invisible_chars
+
+        result = strip_invisible_chars(title_line + ("\n\n".join(parts) if parts else "（生成失败）"))
 
         # 末段完整性检查：如果结尾没有句号/感叹号/问号等，AI补全
         #

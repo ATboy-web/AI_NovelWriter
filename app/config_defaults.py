@@ -46,10 +46,10 @@ DEFAULT_CONFIG = {
     #     所以它既不能开也不能关。**保持移除**。
     #   - `theme`：v3.4（2026-11-20 UI 改版）起**重新启用且真实接线** ——
     #     设置对话框「高级」页有主题选择控件，`theme_switch.switch_theme`
-    #     据此换肤并持久化；取值见 `app/theme_system.py`（cyberpunk/wasteland/mechapunk）。
+    #     据此换肤并持久化；取值见 `app/theme_system.py`（shadcn/cyberpunk/wasteland/mechapunk；2026-12-20 起默认为 shadcn）。
     #     旧文件里的遗留值（如 "light"）由 normalize_theme 回落默认，不会报错。
     # 配置读取用 `.get(key, default)`，旧配置文件里多出来的键会被忽略。
-    "theme": "cyberpunk",
+    "theme": "shadcn",
     "adult_content": False,
     "edge_content": False,
     "img_provider": "comfyui",

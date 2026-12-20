@@ -104,11 +104,9 @@ class AnalyzePlot:
                 plot_type = "writing"
             return {"type": plot_type, "pace": "medium", "foreshadowing": []}
 
-        system = (
-            '你是专业情节设计师。分析章节大纲，输出JSON: {"type": "opening/writing/action/dialogue/ending", '
-            '"pace": "slow/medium/fast", "foreshadowing": [{"text": "本章埋下的新伏笔", "importance": "major/normal/minor"}], '
-            '"resolved": ["本章回收/揭晓的既有伏笔文本（尽量与原文一致）"]}'
-        )
+        from app.prompt_library import TEMPLATES
+
+        system = TEMPLATES["plot_designer"]
         prompt = f"第{chapter_num}章: {title}\n大纲: {outline[:500]}"
         try:
             response = self.deps.ai.chat(
@@ -207,6 +205,51 @@ class AnalyzePlot:
                     break
 
 
+def _meta_str(memory: Any, key: str) -> str:
+    """读 meta 里的字符串字段；memory 没有 get_meta / 读失败都按空串（提示词增强项）。"""
+    getter = getattr(memory, "get_meta", None)
+    if not callable(getter):
+        return ""
+    try:
+        return str(getter(key, "") or "")
+    except Exception:  # noqa: BLE001 - 提示词增强不该让写作失败
+        return ""
+
+
+def _style_dna_block(memory: Any) -> str:
+    """把作品风格 DNA 压成提示词段（只约束语气/节奏/人称，不提供事实）。
+
+    依据 context-aware-humanizer：作者样例只提供表达习惯，**不提供事实**；
+    与大纲/当前状态冲突时以大纲为准。没有 DNA 或读取失败返回空串。
+    """
+    novel_dir = getattr(memory, "novel_dir", None)
+    if not novel_dir:
+        return ""
+    try:
+        from app.style_dna import load_style_dna, style_prompt
+
+        text = style_prompt(load_style_dna(novel_dir), budget=500)
+    except Exception:  # noqa: BLE001 - 风格档案是加分项
+        return ""
+    if not text:
+        return ""
+    return text + "\n注：以上档案只提供语气、节奏与人称，不提供事实；与大纲或当前状态冲突时以大纲/当前状态为准。"
+
+
+def _known_names(memory: Any) -> list[str]:
+    """角色名（修订事实守恒的锚点）：取前 30 个，读不到返回空列表。"""
+    getter = getattr(memory, "get_characters", None)
+    if not callable(getter):
+        return []
+    try:
+        chars = getter()
+    except Exception:  # noqa: BLE001
+        return []
+    if not isinstance(chars, dict):
+        return []
+    return [str(name) for name in list(chars)[:30] if str(name).strip()]
+
+
 class GenerateDraft:
     def __init__(self, deps: StageDeps) -> None:
         self.deps = deps
@@ -225,9 +268,8 @@ class GenerateDraft:
             context = self.deps.build_context(chapter_num)
 
         # === 缓存优化策略 ===
-        # 将"固定写作指南"放在 system prompt 最前面，作为 DeepSeek 缓存前缀
-        # 将"每章动态上下文"放在最后面，这样不同章节的 system prompt 前缀相同
-        # 缓存命中率可以从 13.7% 提升到 60%+
+        # 固定写作指南 + 题材特征 + 风格档案放在 system 前部（逐章字节一致，可命中前缀缓存）；
+        # 每章动态上下文在后、工具表在最后。
 
         # 🔒 读取锁定的主角名
         protagonist = self.deps.memory.get_meta("protagonist", "")
@@ -236,43 +278,15 @@ class GenerateDraft:
             protagonist_hint = f'\n\n【重要·主角锁定】本小说主角名为「{protagonist}」。所有章节必须以「{protagonist}」为主视角，禁止更换主角名！如果大纲中写"主角"，实际就是「{protagonist}」。'
 
         # --- 缓存前缀部分（固定，所有章节共用）---
-        cache_prefix = f"""你是一位专业的小说作家（Writer Agent）。
+        from app.prompt_library import build_writer_system, genre_style_block
 
-【写作风格要求】
-{self.deps.writing_style()}
-
-【正向要求 - 你必须做到】
-1. 【最重要】必须紧接前一章结尾继续，保持时间、地点、情节的绝对连贯！
-2. 角色行为符合其性格设定，保持人物形象一致
-3. 情节推进自然流畅，有起承转合
-4. 语言生动形象，有画面感和代入感
-5. 直接输出正文内容，不要添加额外说明
-6. 巧妙设置伏笔和悬念，吸引读者继续阅读
-7. 对话要符合角色性格，有个性化特征
-8. 场景描写要有细节，调动五感（视觉、听觉、嗅觉、触觉、味觉）
-9. 适当运用修辞手法（比喻、拟人、排比等）增强文采
-10. 目标字数约{word_count}字，必须写够字数
-
-【负面禁止 - 绝对不能做】
-1. 禁止使用Markdown格式（禁止**加粗**、*斜体*、#标题等标记），使用纯文本
-2. 禁止出现重复内容、凑字数的废话
-3. 禁止角色行为前后矛盾（如性格突变、能力突变）
-4. 禁止情节逻辑漏洞（如时间线混乱、因果关系错误）
-5. 禁止使用现代网络用语（如"666"、"yyds"等），保持文风统一
-6. 禁止在正文中出现作者旁白、元叙述（如"接下来会发生什么"）
-7. 禁止突然跳出故事视角（如"读者可能会想"）
-8. 禁止使用过多的"的"、"了"、"着"等助词堆砌
-9. 禁止对话过于书面化，要口语化、自然
-10. 禁止场景转换生硬，要有过渡
-11. 【重要】禁止无故引入新角色！必须使用【当前剧情线角色】中已有的角色
-12. 【重要】如果必须引入新角色，必须给出明确的出场原因和后续作用
-
-【AI写作痕迹禁止 - 必须避免】
-1. 禁止以"在这个世界上"、"在这个时代"等开头
-2. 禁止过度使用"然而"、"不过"、"尽管如此"等过渡词
-3. 禁止以"故事才刚刚开始"、"命运的齿轮开始转动"等结尾
-4. 禁止形容词堆砌（如"美丽动人可爱"）
-5. 要用具体动作和细节展示，不要直接告诉读者"""
+        memory = self.deps.memory
+        cache_prefix = build_writer_system(
+            style_prompt=self.deps.writing_style(),
+            word_count=word_count,
+            genre_block=genre_style_block(_meta_str(memory, "genre"), _meta_str(memory, "sub_genre")),
+            style_sample_block=_style_dna_block(memory),
+        )
 
         # --- 动态上下文部分（每章不同，放在缓存前缀后面）---
         dynamic_context = f"""{context}
@@ -315,8 +329,11 @@ class GenerateDraft:
         )
         if tools_section and callable(self.deps.call_tool):
             response = self._run_tool_loop(chapter_num, system, prompt, response, max_tokens)
-        self.deps.log(f"[Writer] 第{chapter_num}章初稿完成，字数：{len(response) if response else 0}")
-        return response or ""
+        from app.domain.prose import strip_invisible_chars
+
+        response = strip_invisible_chars(response or "")
+        self.deps.log(f"[Writer] 第{chapter_num}章初稿完成，字数：{len(response)}")
+        return response
 
     def _tools_section(self) -> str:
         """取当前可用工具并渲染成提示词段；没有工具源 / 读取失败都返回空串。"""
@@ -337,54 +354,79 @@ class GenerateDraft:
         ❗ 模型**非 JSON 输出**一律原样返回（`parse_tool_calls` 严格校验），所以不会吞正文；
         预算三层保护：单次生成 3 轮 × 每轮 3 个调用 + 治理器 `max_tool_rounds`。
         """
-        from app.application.tool_loop import (
-            MAX_TOOL_ROUNDS_PER_TURN,
-            execute_tool_calls,
-            parse_tool_calls,
+        from app.application.tool_loop import chat_with_tools
+
+        return chat_with_tools(
+            self.deps.ai,
+            system,
+            prompt,
+            response,
+            self.deps.call_tool,
+            max_tokens=max_tokens,
+            log=self.deps.log,
+            label=f"第{chapter_num}章",
         )
 
-        messages = [{"role": "user", "content": prompt}]
-        for _round in range(MAX_TOOL_ROUNDS_PER_TURN):
-            calls = parse_tool_calls(response)
-            if not calls:
-                return response
-            lines, _records = execute_tool_calls(calls, self.deps.call_tool)
-            self.deps.log(f"[Writer] 第{chapter_num}章工具调用：{', '.join(c['name'] for c in calls)}")
-            messages.append({"role": "assistant", "content": response})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "【工具调用结果】\n"
-                        + "\n".join(lines)
-                        + "\n\n请基于以上结果继续：需要再调用工具就只输出工具调用 JSON；"
-                        "不需要就直接输出本章正文（不要解释工具调用过程）。"
-                    ),
-                }
-            )
-            response = self.deps.ai.chat(
-                messages,
-                system=system,
-                max_tokens=max_tokens,
-                thinking_enabled=False,
-                allow_reasoning_fallback=False,
-            )
-        # 轮次用尽仍在请求工具：明确要求直接出正文，再给最后一次机会（仍不保证不是 JSON，原样返回由上层校验）
-        if parse_tool_calls(response):
-            messages.append({"role": "assistant", "content": response})
-            messages.append({"role": "user", "content": "工具调用已达上限，请不要再调用工具，直接输出本章正文。"})
-            response = self.deps.ai.chat(
-                messages,
-                system=system,
-                max_tokens=max_tokens,
-                thinking_enabled=False,
-                allow_reasoning_fallback=False,
-            )
-        # 仍坚持输出工具指令：不能把工具 JSON 当正文写进书里 —— 放弃本次草稿由上层重试/报错
-        if parse_tool_calls(response):
-            self.deps.log(f"[Writer] 第{chapter_num}章工具调用轮次用尽仍返回工具指令，放弃本次草稿")
-            return ""
-        return response
+
+#: 审校一次全量送进提示词的字数上限（<= 它不分块；超过按最多 5 块切，保证中段也被真正审到）
+REVIEW_FULL_CHARS = 6000
+REVIEW_MAX_CHUNKS = 5
+
+
+def review_chunks(content: str) -> list[str]:
+    """把正文切成审校块：短章单块全量；长章 <=5 块、按句读/换行找切点（尽量不切断句子）。"""
+    text = content or ""
+    if len(text) <= REVIEW_FULL_CHARS:
+        return [text]
+    chunk_size = max(REVIEW_FULL_CHARS, (len(text) + REVIEW_MAX_CHUNKS - 1) // REVIEW_MAX_CHUNKS)
+    chunks: list[str] = []
+    start = 0
+    while start < len(text):
+        end = min(len(text), start + chunk_size)
+        if end < len(text):
+            window = text[start:end]
+            cut = max(window.rfind(mark) for mark in ("。", "！", "？", "\n"))
+            if cut >= chunk_size // 2:
+                end = start + cut + 1
+        chunks.append(text[start:end])
+        start = end
+    return chunks or [""]
+
+
+def _score_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= float(value) <= 100
+
+
+def merge_review_raws(raws: list[dict]) -> dict:
+    """合并分块审校的原始 JSON：分数取均值、问题/建议聚合（带段号前缀）。任一块失败则整体失败。"""
+    from app.review_store import DIMENSIONS
+
+    for idx, raw in enumerate(raws, start=1):
+        if not isinstance(raw, dict):
+            return {"error": f"分块审校第{idx}块返回结构异常（{type(raw).__name__}），需人工确认"}
+        if raw.get("error"):
+            return {"error": f"分块审校第{idx}块失败：{raw.get('error')}"}
+        if not _score_number(raw.get("overall_score")):
+            return {"error": f"分块审校第{idx}块未返回合法 overall_score，需人工确认"}
+
+    merged: Dict[str, Any] = {"overall_score": round(sum(float(raw["overall_score"]) for raw in raws) / len(raws), 1)}
+    for key in DIMENSIONS:
+        values = [float(raw[key]) for raw in raws if _score_number(raw.get(key))]
+        if values:
+            merged[key] = round(sum(values) / len(values), 1)
+
+    for field in ("strengths", "issues", "suggestions"):
+        bucket: list[str] = []
+        for idx, raw in enumerate(raws, start=1):
+            values = raw.get(field)
+            if isinstance(values, list):
+                bucket.extend(f"[第{idx}段] {str(value)}" for value in values if str(value).strip())
+        merged[field] = bucket
+
+    flags = [raw.get("is_acceptable") for raw in raws]
+    if all(isinstance(flag, bool) for flag in flags):
+        merged["is_acceptable"] = all(flags)
+    return merged
 
 
 class EvaluateReview:
@@ -394,7 +436,8 @@ class EvaluateReview:
     def execute(self, chapter_num: int, content: str, previous_feedback: str = "") -> dict:
         """Reviewer智能体：审校章节
 
-        参考AutoGen的code_reviewer角色，检查质量和一致性
+        短章整章一次送审；长章按 `review_chunks` 分块全量审（每块都真正读，不再抽样漏中段），
+        再合并分数与问题清单。任何一块失败 ⇒ 整体 `overall_score=None`（失败不伪装）。
         """
         context = self.deps.build_context(chapter_num)
 
@@ -408,68 +451,6 @@ class EvaluateReview:
         if lint is not None and lint.issues:
             lint_section = "\n【文风体检（确定性检测）】\n" + lint.format_text() + "\n"
 
-        # === 缓存优化策略（与Writer相同）===
-        # 固定评审规则在前（缓存前缀），动态内容在后
-
-        cache_prefix = """你是一位专业的小说审校编辑（Reviewer Agent）。
-
-【正向检查 - 重点关注优点】
-1. 角色塑造是否立体、有成长弧线
-2. 情节是否有张力、有悬念
-3. 文笔是否生动、有画面感
-4. 情感表达是否真挚、有感染力
-5. 节奏把控是否得当、有起伏
-6. 伏笔设置是否巧妙、有回收
-7. 世界观设定是否一致、有深度
-8. 对话是否自然、符合角色性格
-9. 场景描写是否有细节、氛围感
-10. 章节结尾是否有悬念、吸引继续阅读
-
-【负面检查 - 重点发现问题】
-1. 角色行为是否前后矛盾（如性格突变、能力突变）
-2. 情节是否有逻辑漏洞（如时间线混乱、因果错误）
-3. 是否有重复内容或凑字数的情况
-4. 文风是否突然变化（如从古风突变现代）
-5. 关键设定是否与前文冲突
-6. 场景转换是否生硬、缺乏过渡
-7. 是否有明显的错别字或语病
-8. 是否有过于冗长、拖沓的段落
-
-【AI写作痕迹检查】
-
-⚠️ 这一项**不再使用手写清单**，判据由技能库统一提供（见下方注入的「评审判据」）。
-
-原清单（"在这个世界上"开头、"然而/不过"过渡词、"故事才刚刚开始"结尾）
-已废弃，原因：它与技能库的实测结论冲突 ——
-「这意味着」式复述、序数词小标题等在 270 对同题同事实配对复测中
-**人类用得比 AI 更多**，据此扣分等于惩罚人类写法。
-"然而/不过"只在与技能库「句首连接词」规则同时命中时才处理。
-
-【原创技巧类提示（不是扣分项，只在 suggestions 里提一句）】
-1. 是否以"在这个世界上"、"在这个时代"这类空泛时空壳开头
-2. 是否以"故事才刚刚开始"、"命运的齿轮开始转动"结尾
-3. 是否有形容词堆砌（如"美丽动人可爱"）
-4. 是否有 AI 式元叙述（如"读者可能会想"）
-这四条**没有实测依据**，属经验性套路；只当写作建议，不得计入六维度评分。"""
-
-        dynamic_context = f"""{context}
-{feedback_section}{lint_section}
-请根据以上上下文严格检查以下章节内容的各方面质量。
-
-请以JSON格式输出审校结果：
-{{
-    "character_consistency": 0-100,
-    "plot_logic": 0-100,
-    "writing_quality": 0-100,
-    "emotional_impact": 0-100,
-    "pacing": 0-100,
-    "overall_score": 0-100,
-    "strengths": ["优点1", ...],
-    "issues": ["问题1", ...],
-    "suggestions": ["建议1", ...],
-    "is_acceptable": true/false
-}}"""
-
         # 评审判据从技能库派生 —— 与写作预设同源，避免「写」和「评」用两把尺
         try:
             from app.writing_presets import review_criteria
@@ -478,51 +459,50 @@ class EvaluateReview:
         except Exception as exc:  # noqa: BLE001 - 判据取不到不该中断评审
             self.deps.log(f"[评审] 取技能库判据失败，使用最小判据: {exc}")
             criteria = ""
-        if criteria:
-            cache_prefix = cache_prefix + "\n\n" + criteria
 
-        system = cache_prefix + "\n\n" + dynamic_context
+        from app.prompt_library import build_reviewer_system
 
-        # 采样：开头2000 + 中间1000 + 结尾1000，覆盖全文
-        sample_parts = []
-        if len(content) > 4000:
-            sample_parts.append(content[:2000])
-            mid = len(content) // 2
-            sample_parts.append(content[mid - 500 : mid + 500])
-            sample_parts.append(content[-1000:])
-            sample = "\n...（中间省略）...\n".join(sample_parts)
-        else:
-            sample = content
-
-        prompt = f"请审校第{chapter_num}章内容：\n\n{sample}"
-        # 评审要的是 JSON：先想几千字再输出 JSON，既慢又容易把预算耗在思考上
-        # （本次两章评审全部失败的成因）。关掉思考，并要求"拿不到成品就报错"。
-        response = self.deps.ai.chat(
-            [{"role": "user", "content": prompt}],
-            system=system,
-            max_tokens=4000,
-            thinking_enabled=False,
-            allow_reasoning_fallback=False,
+        cache_prefix = build_reviewer_system(
+            criteria=criteria
+            or "按六维度（角色一致性 / 情节逻辑 / 文笔 / 情感冲击 / 节奏 / 综合）评分；问题要可定位，建议要可执行。"
         )
+        context_block = f"{context}\n{feedback_section}{lint_section}请结合以上上下文与章节内容，严格按系统提示的 JSON 结构输出审校结果。"
+        system = cache_prefix + "\n\n" + context_block
 
-        # 🔴 失败不伪装：解析不出来就给 None + error，**不再回落成 70 分**。
-        # 旧实现 `{"overall_score": 70}` 让"评审失败"看起来像"70 分"，
-        # 而 70 分通常就在及格线附近 ⇒ 失败被记成通过。
+        chunks = review_chunks(content)
+        raws: list[dict] = []
+        for idx, chunk in enumerate(chunks):
+            part_note = "" if len(chunks) == 1 else f"（分块 {idx + 1}/{len(chunks)}，本块约 {len(chunk)} 字）"
+            prompt = f"请审校第{chapter_num}章内容{part_note}：\n\n{chunk}"
+            # 评审要的是 JSON：先想几千字再输出 JSON，既慢又容易把预算耗在思考上。
+            # 关掉思考，并要求"拿不到成品就报错"。
+            response = self.deps.ai.chat(
+                [{"role": "user", "content": prompt}],
+                system=system,
+                max_tokens=4000,
+                thinking_enabled=False,
+                allow_reasoning_fallback=False,
+            )
+
+            # 🔴 失败不伪装：解析不出来就给 None + error，**不再回落成 70 分**。
+            try:
+                raw = parse_json_response(response or "{}", {})
+            except Exception as exc:  # noqa: BLE001 - 解析失败是预期分支
+                raw = {"error": f"评审结果解析失败：{exc}"}
+            # 解析器在"期望 dict 但 AI 返回顶层数组"时会给出 list。
+            # `normalize_review` 内部也检查类型，但**调用点自证**才能被
+            # `tests/test_parse_type_contract.py` 的静态守卫识别 —— 那道守卫专门
+            # 用来防"新增调用点忘了判类型"，绕过去等于让它失效。
+            if not isinstance(raw, dict):
+                raw = {"error": f"评审结果类型异常（{type(raw).__name__}），需人工确认"}
+            raws.append(raw)
+
+        merged_raw = raws[0] if len(raws) == 1 else merge_review_raws(raws)
+
         from app.review_store import normalize_review, save_review
 
-        try:
-            raw = parse_json_response(response or "{}", {})
-        except Exception as exc:  # noqa: BLE001 - 解析失败是预期分支
-            raw = {"error": f"评审结果解析失败：{exc}"}
-        # 解析器在"期望 dict 但 AI 返回顶层数组"时会给出 list。
-        # `normalize_review` 内部也检查类型，但**调用点自证**才能被
-        # `tests/test_parse_type_contract.py` 的静态守卫识别 —— 那道守卫专门
-        # 用来防"新增调用点忘了判类型"，绕过去等于让它失效。
-        if not isinstance(raw, dict):
-            raw = {"error": f"评审结果类型异常（{type(raw).__name__}），需人工确认"}
-
         record = normalize_review(
-            raw,
+            merged_raw,
             chapter_num,
             model=self.deps.model_name,
             lint=lint.as_dict() if lint is not None else None,
@@ -555,6 +535,10 @@ class EvaluateReview:
             return None
 
 
+#: 修订时原文直接全文送进提示词的上限（<= 它不抽样；超过才用首/中/尾抽样）
+REVISE_FULL_CHARS = 12000
+
+
 class ReviseDraft:
     def __init__(self, deps: StageDeps) -> None:
         self.deps = deps
@@ -570,7 +554,9 @@ class ReviseDraft:
     ) -> str:
         """Writer智能体：根据审校意见修订章节
 
-        参考AutoGen的迭代优化循环
+        支持两种输出：局部补丁 `{"edits":[{target,replacement}]}`（确定性替换、建议优先）
+        或整章重写正文（旧路径兜底）。两条路径最终都要过**事实守恒闸门**
+        （`detail_retention`：角色名/数字/短引语不得丢超过 20%），否则回退原文。
         """
         suggestions = review.get("suggestions", [])
         issues = review.get("issues", [])
@@ -590,31 +576,23 @@ class ReviseDraft:
         if prev_ending:
             ending_hint = f"\n\n【前一章结尾 — 修订后仍需紧接此情节】\n{prev_ending[-600:]}"
 
-        system = f"""你是一位专业的小说作家（Writer Agent），正在修订自己的作品。
-{context}
-{protagonist_hint}
-{ending_hint}
+        from app.prompt_library import build_reviser_system
 
-修订原则：
-1. 根据审校意见进行针对性修改
-2. 保留已有的优点和长处
-3. 修改时注意不要破坏整体的连贯性
-4. 回应每一个具体问题"""
+        system = build_reviser_system(context=context, protagonist_hint=protagonist_hint, ending_hint=ending_hint)
 
-        # 计算需要的token数（中文约2 tokens/字，需要输出完整章节）
+        # 计算需要的token数（中文约2 tokens/字，需要输出完整章节；局部补丁实际用不了这么多）
         original_len = len(original)
-        # 修订需要输出完整章节，所以max_tokens要足够大
         needed_tokens = max(8192, int(original_len * 2.5))
 
-        # 采样策略：开头2000 + 中间1000 + 结尾2000，让AI了解全文结构
-        if original_len > 5000:
+        # 原文不超过上限 ⇒ 全文给到模型；超长才用首/中/尾抽样并明确告知抽样
+        if original_len > REVISE_FULL_CHARS:
             mid = original_len // 2
             original_sample = (
-                original[:2000]
-                + "\n...(中间省略)...\n"
-                + original[mid - 500 : mid + 500]
+                original[:3000]
+                + "\n...(中间省略，仅展示首/中/尾节选；未展示部分必须原样保留)...\n"
+                + original[mid - 1000 : mid + 1000]
                 + "\n...(省略)...\n"
-                + original[-2000:]
+                + original[-3000:]
             )
         else:
             original_sample = original
@@ -630,10 +608,9 @@ class ReviseDraft:
 {original_sample}
 
 修订要求：
-1. 输出完整的修订后文本（不少于{original_len}字）
-2. 针对审校反馈的问题进行修改
-3. 保持原文的优点和情节连贯性
-4. 直接输出正文，不要输出分析过程："""
+1. 只改与问题/建议直接相关的句子，其余逐字保留；保留角色名、数字、引号内原话与既有设定事实。
+2. 若只改局部：只输出 JSON {{"edits": [{{"target": "原文中逐字出现的句子或整段", "replacement": "替换后的文字"}}]}}。
+3. 若需整章重写：直接输出完整修订正文（纯文本，不少于原文 90%），不要输出分析过程或解释。"""
 
         # 修订稿会**覆盖**正文：必须不思考、不兜底。
         # 否则「用户希望我…让我想想…」会被当成修订结果写进书里，
@@ -647,10 +624,36 @@ class ReviseDraft:
             allow_reasoning_fallback=False,
         )
 
-        # 如果修订后字数明显变短，可能是AI截断了，返回原文
-        if response and len(response) < original_len * 0.5:
-            self.deps.log(f"[Writer] 修订后字数({len(response)})过短，保留原文({original_len}字)")
+        from app.application.revision_patch import apply_revision_edits, parse_revision_edits
+        from app.domain.prose import detail_retention, strip_invisible_chars
+
+        candidate: str | None = None
+        edits = parse_revision_edits(response)
+        if edits is not None:
+            patched, applied, missing = apply_revision_edits(original, edits)
+            if applied <= 0:
+                self.deps.log("[Writer] 局部修订 target 均未命中，保留原文")
+                return original
+            candidate = patched
+            note = f"，{len(missing)} 处 target 未命中已跳过" if missing else ""
+            self.deps.log(f"[Writer] 局部修订应用 {applied} 处{note}")
+        else:
+            response_text = response or ""
+            # 如果修订后字数明显变短，可能是AI截断了，返回原文
+            if response_text and len(response_text) < original_len * 0.5:
+                self.deps.log(f"[Writer] 修订后字数({len(response_text)})过短，保留原文({original_len}字)")
+                return original
+            if not response_text:
+                return original
+            candidate = response_text
+
+        candidate = strip_invisible_chars(candidate)
+        ok, ratio, missing_tokens = detail_retention(original, candidate, names=_known_names(self.deps.memory))
+        if not ok:
+            self.deps.log(
+                f"[Writer] 修订丢失关键细节（{len(missing_tokens)} 项，保留 {ratio:.0%}，如 {'/'.join(missing_tokens[:3])}），保留原文"
+            )
             return original
 
-        self.deps.log(f"[Writer] 修订完成，字数：{len(response) if response else 0}")
-        return response or original
+        self.deps.log(f"[Writer] 修订完成，字数：{len(candidate)}")
+        return candidate

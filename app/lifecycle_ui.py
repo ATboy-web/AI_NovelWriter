@@ -1462,7 +1462,7 @@ class NovelLifecycleMixin:
         advanced_frame = ttk.Frame(notebook)
         notebook.add(advanced_frame, text="高级")
 
-        # 界面主题（v3.4：三主题可切换；选择即预览，「保存配置」才落盘，
+        # 界面主题（v3.4+：四主题可切换，默认「极简中性 shadcn」；选择即预览，「保存配置」才落盘，
         # 取消/关窗回滚到打开对话框时的主题 —— 预览不产生副作用）
         from app import theme_system
         from app.theme_switch import switch_theme

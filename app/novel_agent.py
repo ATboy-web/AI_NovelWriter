@@ -1167,25 +1167,9 @@ class NovelAgent:
     def generate_settings(self, genre: str, title: str, concept: str) -> dict:
         """生成世界观 - 留有扩展空间"""
         self.log("[智能体] 正在生成世界观...")
-        system = """你是一位专业的小说世界观设定师。请生成世界观设定。
+        from .prompt_library import TEMPLATES
 
-## 重要原则
-1. **留有扩展空间**：不要把所有设定都写死，要留下未解之谜和模糊地带
-2. **灵活多变**：世界观应该可以随着故事发展而扩展和深化
-3. **层次分明**：分为已知、未知、传说三个层次
-4. **自洽但有漏洞**：整体逻辑自洽，但要有一些"矛盾"或"未解之谜"供后续扩展
-
-## 输出格式（JSON）
-{
-  "world": {"name": "", "type": "", "已知区域": [], "未知区域": [], "传说": []},
-  "rules": {"基本规则": [], "特殊情况": [], "未解之谜": []},
-  "factions": {"主要势力": [], "隐藏势力": [], "历史势力": []},
-  "history": {"重要事件": [], "失落的历史": [], "争议事件": []},
-  "magic_system": {"基本原理": [], "高级奥秘": [], "禁忌": []},
-  "technology": {"常见": [], "稀有": [], "失传": []},
-  "geography": {"已知": [], "未探索": [], "传说之地": []},
-  "扩展提示": ["后续可以发展的方向1", "后续可以发展的方向2"]
-}"""
+        system = TEMPLATES["settings"]
         prompt = f"小说类型：{genre}\n标题：{title}\n概念：{concept}\n\n请生成一个灵活、可扩展的世界观。"
         response = self.ai.chat(
             [{"role": "user", "content": prompt}], system=system, max_tokens=3000, thinking_enabled=False
@@ -1308,9 +1292,9 @@ class NovelAgent:
         if protagonist:
             protagonist_hint = f"\n【重要】本小说主角名为「{protagonist}」，所有章节大纲必须围绕「{protagonist}」展开！"
 
-        system = f"""你是专业小说大纲师。为{count}章生成大纲。每章必须完整。
-输出JSON数组，每项包含: chapter(章节号), title(章节标题10字内), summary(内容概要80-150字)。
-禁止"待规划"或空摘要。关键：摘要要具体，包含本章独特事件。{protagonist_hint}"""
+        from .prompt_library import build_outline_system
+
+        system = build_outline_system(count=count, protagonist_hint=protagonist_hint)
 
         prompt = f"类型:{genre} 标题:{title} 从第{start_num}章起{count}章。{concept}"
 
@@ -1349,13 +1333,13 @@ class NovelAgent:
             protagonist_hint = f"\n【重要】本小说主角名为「{protagonist}」，所有章节必须围绕「{protagonist}」展开！"
 
         context = global_context[:1000] if global_context else ""
-        system = (
-            f"你是专业小说大纲规划师。已有{current_count}章内容。\n"
-            f"历史摘要：{context}\n\n"
-            f"请在已有章节基础上，规划{add_count}章新内容实现故事续写。\n"
-            f"章节从第{current_count + 1}章开始编号。\n"
-            f"必须延续已有剧情、保持风格。{protagonist_hint}\n"
-            f"输出JSON数组：[{{'chapter':{current_count + 1},'title':'','summary':'','key_events':[],'characters_involved':[]}}]"
+        from .prompt_library import build_outline_continuation_system
+
+        system = build_outline_continuation_system(
+            current_count=current_count,
+            add_count=add_count,
+            context=context,
+            protagonist_hint=protagonist_hint,
         )
         prompt = f"小说类型：{genre}\n标题：{title}\n续写{add_count}章，从第{current_count + 1}章开始"
         response = self.ai.chat(
@@ -1645,9 +1629,13 @@ class NovelAgent:
         self, chapter_num, chapter_title, chapter_outline, word_count, context, prev_ending=""
     ) -> str:
         """分段生成长章节 —— 实现见 `application.GenerateLongChapter`。"""
-        return GenerateLongChapter(self.ai, self.memory, self.log).execute(
-            chapter_num, chapter_title, chapter_outline, word_count, context, prev_ending
-        )
+        return GenerateLongChapter(
+            self.ai,
+            self.memory,
+            self.log,
+            available_tools=self.available_tools,
+            call_tool=self.call_tool,
+        ).execute(chapter_num, chapter_title, chapter_outline, word_count, context, prev_ending)
 
     @staticmethod
     def _looks_truncated(text: str) -> bool:

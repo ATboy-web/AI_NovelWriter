@@ -8,9 +8,9 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 158 |
-| 依赖边数 | 466 |
-| 其中函数内延迟导入 | 90 |
+| 内部模块数 | 161 |
+| 依赖边数 | 477 |
+| 其中函数内延迟导入 | 98 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -69,11 +69,11 @@
 | `config` | 7 |
 | `domain.lineage` | 7 |
 | `ai_client` | 6 |
+| `domain.prose` | 6 |
 | `memory_manager` | 6 |
 | `novel_toolkit` | 6 |
 | `token_estimator` | 6 |
 | `writing_presets` | 6 |
-| `novel_store` | 5 |
 
 > 这些模块被最多人依赖 ⇒ 改它们的破坏面最大，应当优先保证测试覆盖。
 
@@ -87,6 +87,7 @@
 - `adapters.path_probe`
 - `application.generation_tree`
 - `application.list_branches`
+- `application.prompt_eval`
 - `domain.branch`
 - `events.bus`
 - `fullscreen_writer`
@@ -107,7 +108,7 @@
 | `adapters.file_lineage` | 🔴`storage` |
 | `adapters.path_probe` | — |
 | `agent_orchestrator` | 🔴`ai_client`, 🔴`token_estimator` |
-| `ai_client` | 🔴`config`, ⚪`diagnostic_logger`, ⚪`performance_monitor`, 🔴`providers`, 🔴`token_estimator`, 🔴`usage_tracker` |
+| `ai_client` | 🔴`config`, ⚪`diagnostic_logger`, ⚪`performance_monitor`, 🔴`prompt_library`, 🔴`providers`, 🔴`token_estimator`, 🔴`usage_tracker` |
 | `ai_settings_ui` | 🔴`app`, ⚪`ai_client`, ⚪`async_runner`, 🔴`config`, 🔴`dialogs`, 🔴`providers` |
 | `application` | — |
 | `application.build_context` | ⚪`application.chapter_state`, ⚪`application.foreshadow_ledger`, 🔴`domain.plot`, ⚪`skill_library`, 🔴`token_estimator`, ⚪`writing_presets`, ⚪`writing_skills` |
@@ -119,24 +120,26 @@
 | `application.consistency_policy` | 🔴`application.config_read`, 🔴`application.threshold_presets`, 🔴`consistency`, 🔴`domain.continuity_rules`, 🔴`domain.foreshadow` |
 | `application.create_branch` | ⚪`application.chapter_state`, 🔴`application.save_chapter`, 🔴`domain.lineage`, 🔴`storage` |
 | `application.foreshadow_ledger` | 🔴`domain.foreshadow`, 🔴`events`, 🔴`storage` |
-| `application.generate_characters` | 🔴`memory_manager`, 🔴`parsing`, 🔴`storage` |
+| `application.generate_characters` | 🔴`memory_manager`, 🔴`parsing`, ⚪`prompt_library`, 🔴`storage` |
 | `application.generation_tree` | 🔴`domain.lineage`, 🔴`ports` |
 | `application.import_book` | 🔴`parsing`, ⚪`reading_manager`, 🔴`storage` |
 | `application.layout_store` | 🔴`storage` |
 | `application.lineage_meta` | 🔴`domain.lineage`, 🔴`novel_store`, 🔴`storage` |
 | `application.list_branches` | 🔴`domain`, 🔴`ports` |
-| `application.long_chapter` | 🔴`domain.prose` |
+| `application.long_chapter` | ⚪`application.tool_loop`, 🔴`domain.prose`, ⚪`prompt_library` |
 | `application.phase_timer` | — |
+| `application.prompt_eval` | 🔴`domain.prose`, 🔴`writing_skills` |
 | `application.prose_check` | 🔴`application.config_read`, 🔴`application.threshold_presets`, 🔴`domain.prose` |
 | `application.prose_view` | 🔴`application.prose_check`, 🔴`domain.prose` |
 | `application.review_policy` | 🔴`application.config_read` |
+| `application.revision_patch` | — |
 | `application.save_chapter` | 🔴`storage` |
 | `application.threshold_presets` | — |
 | `application.timeline_events` | 🔴`memory_manager`, 🔴`storage` |
 | `application.tool_governance` | 🔴`application.tool_policy` |
 | `application.tool_loop` | — |
 | `application.tool_policy` | 🔴`application.config_read` |
-| `application.writing_stages` | ⚪`application.foreshadow_ledger`, ⚪`application.prose_check`, ⚪`application.tool_loop`, ⚪`domain.foreshadow`, 🔴`domain.plot`, 🔴`parsing`, ⚪`review_store`, ⚪`writing_presets` |
+| `application.writing_stages` | ⚪`application.foreshadow_ledger`, ⚪`application.prose_check`, ⚪`application.revision_patch`, ⚪`application.tool_loop`, ⚪`domain.foreshadow`, 🔴`domain.plot`, ⚪`domain.prose`, 🔴`parsing`, ⚪`prompt_library`, ⚪`review_store`, ⚪`style_dna`, ⚪`writing_presets` |
 | `async_runner` | ⚪`app`, ⚪`dialogs` |
 | `biography` | 🔴`storage` |
 | `bulk_rewrite` | ⚪`app`, ⚪`ai_client`, 🔴`application`, 🔴`async_runner`, 🔴`parsing`, 🔴`rework`, 🔴`storage`, 🔴`text_stats`, ⚪`writing_presets` |
@@ -185,7 +188,7 @@
 | `navigation` | — |
 | `note_manager` | 🔴`config` |
 | `note_ui` | 🔴`app`, 🔴`dialogs` |
-| `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, ⚪`application.consistency_policy`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`consistency`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, ⚪`novel_store`, 🔴`parsing`, ⚪`plugin_system`, ⚪`scene_detector`, 🔴`usage_tracker`, ⚪`writing_skills` |
+| `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, ⚪`application.consistency_policy`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`consistency`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, ⚪`novel_store`, 🔴`parsing`, ⚪`plugin_system`, ⚪`prompt_library`, ⚪`scene_detector`, 🔴`usage_tracker`, ⚪`writing_skills` |
 | `novel_store` | 🔴`events`, 🔴`storage` |
 | `novel_toolkit` | 🔴`storage` |
 | `outline_ui` | 🔴`app`, 🔴`application`, 🔴`dialogs`, 🔴`token_estimator` |
@@ -195,6 +198,7 @@
 | `persistence_ui` | 🔴`novel_store`, 🔴`storage` |
 | `plugin_system` | 🔴`extension_registry` |
 | `ports` | — |
+| `prompt_library` | — |
 | `providers` | — |
 | `providers.anthropic` | 🔴`providers.base` |
 | `providers.balance` | — |

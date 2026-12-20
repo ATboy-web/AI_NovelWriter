@@ -1,6 +1,6 @@
 # 主题系统（v3.4.1，2026-11-20）
 
-> 三套可切换的极简主义视觉体系：**赛博朋克 / 废土末日 / 机械朋克**。
+> 四套可切换的极简主义视觉体系：**极简中性 shadcn（默认）/ 赛博朋克 / 废土末日 / 机械朋克**。
 > 桌面端（Tk/ttk）与移动端（Kotlin Compose）共用同一套设计令牌。
 > 本文档是"怎么用、怎么改、怎么守"的入口；取值权威在代码里，不在本文档。
 
@@ -34,7 +34,7 @@ app/theme_system.py            ← 唯一权威（纯数据，不 import tkinter
 | 边框 | `border / border_light / border_focus` | 焦点环颜色随主题 |
 | 悬停 | `hover / hover_light`（`hover == bg_hover` 别名） | tk 控件悬停 + ttk active 态 |
 | 组件质感 | `STYLE_PARAMS`：内边距密度 / 边框粗细 / 行高 | 赛博紧凑、废土宽松、机械 2px 粗边框 |
-| 间距 | `SPACING_SCALE`（2/4/8/12/16/24） | 三主题统一，4px 基准栅格 |
+| 间距 | `SPACING_SCALE`（2/4/8/12/16/24） | 各主题统一，4px 基准栅格 |
 | 字体层级 | `TYPE_SCALE`（caption…display 七角色） | 桌面 px 与 FONT_ROLES 同值；移动 sp 同角色序列 |
 | 交互状态 | ttk map：active/pressed/selected/disabled/focus/invalid | 含 `Error.TEntry` 校验错误态 |
 
@@ -43,7 +43,7 @@ app/theme_system.py            ← 唯一权威（纯数据，不 import tkinter
 
 ## 3. 设计决策（改之前先读）
 
-1. **三主题均深色底**：既有对比度守卫以深色背景为前提，`test_ui_style` 断言
+1. **全部主题均深色底**：既有对比度守卫以深色背景为前提，`test_ui_style` 断言
    `bg_dark < text_primary`。废土用暖炭底而非浅色纸面，正是守住这条不变量。
 2. **语义填充色恒定**：危险=红、成功=绿的识别不随主题漂移；变的是文字变体。
 3. **同值不同键 = 换肤歧义**：换肤按"旧值→新值"映射。除结构别名

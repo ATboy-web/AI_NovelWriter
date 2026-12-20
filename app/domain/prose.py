@@ -44,13 +44,74 @@ __all__ = [
     "PLANNING_STRONG",
     "PLANNING_WEAK",
     "TRANSITION_BLACKLIST_ZH",
+    "detail_retention",
     "detect_language",
     "looks_like_planning",
     "looks_truncated",
+    "protected_details",
     "prose_lint",
     "prose_metrics",
+    "strip_invisible_chars",
     "thresholds_for",
 ]
+
+
+#: 不可见字符：零宽/方向控制/词连接/变体选择等（模型输出"暗记"、剪藏残留常见）。
+#: 参考 deai-writing 的字符级门禁：正文里出现它们没有任何正当用途，直接清掉。
+_INVISIBLE_CHARS_RE = re.compile(
+    "[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufe00-\ufe0f\U000e0000-\U000e007f]"
+)
+
+
+def strip_invisible_chars(text: str) -> str:
+    """移除不可见 Unicode 字符（零宽、bidi 控制、变体选择符等）。非字符串原样按空串处理。"""
+    if not text:
+        return ""
+    if not isinstance(text, str):
+        return ""
+    return _INVISIBLE_CHARS_RE.sub("", text)
+
+
+_PROTECTED_NUMBER_RE = re.compile(r"(?<!\d)\d+(?:\.\d+)?(?!\d)")
+_PROTECTED_LATIN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{2,}")
+_PROTECTED_QUOTE_RE = re.compile(r"[“\"「『《]([^”\"」』》\n]{1,12})[”\"」』》]")
+
+
+def protected_details(text: str, names: Optional[Sequence[str]] = None) -> set[str]:
+    """抽出修订时不应丢失的「硬细节」：角色名、数字、英文术语、短引号原话。
+
+    为什么只取这些而不是全部实词：修订会合理改写措辞；但**专名/数字/短引语**
+    一旦没了就是事实变化（ZeroSlop 的 source-detail gate 思路）。
+    """
+    body = text or ""
+    tokens: set[str] = set()
+    tokens.update(match.group(0) for match in _PROTECTED_NUMBER_RE.finditer(body) if len(match.group(0)) <= 20)
+    # 只保护"像一个词"的英文术语：3–40 字符。超长连续字母（如测试里的 "xxxx…"）不是事实细节
+    tokens.update(match.group(0) for match in _PROTECTED_LATIN_RE.finditer(body) if 3 <= len(match.group(0)) <= 40)
+    tokens.update(match.group(1).strip() for match in _PROTECTED_QUOTE_RE.finditer(body))
+    for name in names or ():
+        cleaned = str(name or "").strip()
+        if cleaned and cleaned in body:
+            tokens.add(cleaned)
+    return {token for token in tokens if token}
+
+
+def detail_retention(
+    original: str, revised: str, names: Optional[Sequence[str]] = None
+) -> Tuple[bool, float, List[str]]:
+    """修订稿是否保住了原文的硬细节（返回 `(是否通过, 保留比例, 丢失清单)`）。
+
+    阈值 0.8：允许修订删一点冗余提及，但丢失超过两成（且至少 1 个）即视为
+    "改坏了事实"，调用方应回退原文而不是把丢信息的稿子交给用户。
+    """
+    tokens = protected_details(original, names)
+    if not tokens:
+        return True, 1.0, []
+    revised_body = revised or ""
+    missing = sorted(token for token in tokens if token not in revised_body)
+    kept = len(tokens) - len(missing)
+    ratio = kept / len(tokens)
+    return ratio >= 0.8, ratio, missing
 
 
 def looks_truncated(text: str) -> bool:
@@ -296,6 +357,7 @@ class LintReport:
                 f"{char_label} {metrics.get('chars', 0)} / 对话占比 {metrics.get('dialog_ratio', 0):.0%}"
                 f" / 平均句长 {metrics.get('avg_sentence_len', 0)} {length_unit}"
                 f" / 最长句 {metrics.get('max_sentence_len', 0)} {length_unit}"
+                f" / 短句占比 {metrics.get('short_sentence_ratio', 0):.0%}"
             ),
         ]
         for issue in self.issues:
@@ -443,13 +505,21 @@ def _analyze(
             transition_hits += 1
     metaphor_hits = _count_terms(haystack, _terms("metaphor_markers"))
 
+    # 节奏指标（参考 writing-loop 的句长分布/短句落锤口径，用于提示词与评估而非硬拦）
+    short_limit = 8 if language == "en" else 12
+    short_count = sum(1 for length in lengths if 0 < length <= short_limit)
+    mean_len = sum(lengths) / len(lengths) if lengths else 0.0
+    variance = sum((length - mean_len) ** 2 for length in lengths) / len(lengths) if lengths else 0.0
+
     metrics: Dict[str, Any] = {
         "language": language,
         "chars": chars,
         "paragraph_count": len(paragraphs),
         "sentence_count": len(sentences),
-        "avg_sentence_len": round(sum(lengths) / len(lengths), 1) if lengths else 0.0,
+        "avg_sentence_len": round(mean_len, 1) if lengths else 0.0,
         "max_sentence_len": max(lengths) if lengths else 0,
+        "short_sentence_ratio": round(short_count / len(lengths), 3) if lengths else 0.0,
+        "sentence_len_cv": round((variance**0.5) / mean_len, 2) if mean_len else 0.0,
         "max_para_sentences": max(para_sentence_counts) if para_sentence_counts else 0,
         "dialog_ratio": round(dialog_chars / chars, 3) if chars else 0.0,
         "ai_adverb_density": _density(sum(adverb_hits.values()), chars),

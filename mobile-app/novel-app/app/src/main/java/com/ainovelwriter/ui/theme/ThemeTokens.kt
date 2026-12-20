@@ -4,16 +4,18 @@
 package com.ainovelwriter.ui.theme
 
 object ThemeTokens {
-    val THEME_IDS = listOf("cyberpunk", "wasteland", "mechapunk")
-    const val DEFAULT_THEME = "cyberpunk"
+    val THEME_IDS = listOf("shadcn", "cyberpunk", "wasteland", "mechapunk")
+    const val DEFAULT_THEME = "shadcn"
 
     val THEME_NAMES = mapOf(
+        "shadcn" to "极简中性",
         "cyberpunk" to "赛博朋克",
         "wasteland" to "废土末日",
         "mechapunk" to "机械朋克",
     )
 
     val THEME_DESCRIPTIONS = mapOf(
+        "shadcn" to "zinc 中性灰 × 蓝色焦点环：细边框、均匀圆角、克制层级，参考 shadcn/ui 设计令牌",
         "cyberpunk" to "深蓝黑 × 霓虹青：细边框、紧凑节奏，夜间控制台气质",
         "wasteland" to "暖炭 × 锈橙：低饱和大地色、宽松留白，废土手账气质",
         "mechapunk" to "钢灰 × 工业琥珀：粗边框、规整栅格，机械仪表气质",
@@ -21,6 +23,29 @@ object ThemeTokens {
 
     // 每主题的颜色令牌（ARGB）。键名与 Theme.kt 的状态驱动令牌一一对应。
     val COLORS: Map<String, Map<String, Long>> = mapOf(
+        "shadcn" to mapOf(
+            "Surface0" to 0xFF09090BL,
+            "Surface1" to 0xFF09090BL,
+            "Surface2" to 0xFF18181BL,
+            "Surface3" to 0xFF27272AL,
+            "Surface4" to 0xFF3F3F46L,
+            "Text1" to 0xFFFAFAFAL,
+            "Text2" to 0xFFD4D4D8L,
+            "Text3" to 0xFFA1A1AAL,
+            "Text4" to 0xFFA1A1AAL,
+            "Primary50" to 0xFFFAFAFAL,
+            "Primary100" to 0xFFFAFAFAL,
+            "Primary200" to 0xFFBFDBFEL,
+            "Primary300" to 0xFFBFDBFEL,
+            "Primary400" to 0xFF93C5FDL,
+            "Primary500" to 0xFF1D4ED8L,
+            "Primary600" to 0xFF2563EBL,
+            "Primary700" to 0xFF172554L,
+            "Success" to 0xFF0F6E56L,
+            "Warning" to 0xFFFBBF24L,
+            "Error" to 0xFFDC2626L,
+            "Info" to 0xFF1E40AFL,
+        ),
         "cyberpunk" to mapOf(
             "Surface0" to 0xFF0A0E17L,
             "Surface1" to 0xFF0A0E17L,

@@ -74,44 +74,17 @@ class GenerateCharacters:
         self.log(f"[智能体] 正在生成{count}个角色...")
         settings = self.memory.get_settings()
 
-        system = f"""你是专业角色设计师。世界观：{json.dumps(settings, ensure_ascii=False)[:500]}
-    请为小说《{title}》创建{count}个角色。必须输出JSON格式：
+        from app.prompt_library import build_character_system
 
-    {{
-      "角色名": {{
-        "gender": "男/女/未知",
-        "age": 25,
-        "category": "主角/关键人物/配角/无名小卒",
-        "faction": "中立/主角阵营/敌对阵营/第三方势力",
-        "personality": "性格描述（50字以上，具体、有特点、有弱点）",
-        "background": "背景故事（100字以上，包括出身、经历、动机）",
-        "appearance": "外貌描述",
-        "weapon": {{"name": "武器名", "quality": "普通/精良/稀有/史诗/传说", "desc": "描述"}},
-        "skill_suggestions": ["技能1", "技能2"],
-        "attributes": {{
-          "力量": 随机值,
-          "敏捷": 随机值,
-          "体质": 随机值,
-          "智力": 随机值,
-          "精神": 随机值,
-          "魅力": 随机值,
-          "幸运": 随机值
-        }},
-        "relationship_to_main": "与主角的关系",
-        "goal": "单一字符串，表示角色核心目标（如：成为最强武者），禁止使用数组！"
-      }}
-    }}
-
-    严格要求：
-    - 每个角色必须有独特的人格和背景
-    - goal 必须是普通字符串，绝对不能是 [] 数组！
-    - 所有键名必须用英文双引号，冒号用英文半角 ":"
-    - 属性值合理分布（不是所有角色同属性）
-    - 确保 JSON 语法完全正确，可被 json.loads 解析"""
-
-        # 🔒 主角名锁定：如果已有主角名，强制AI使用该名字
+        protagonist_hint = ""
         if protagonist:
-            system += f"\n\n【重要】主角名已锁定为「{protagonist}」，必须使用此名字，不可更改！"
+            protagonist_hint = f"\n\n【重要】主角名已锁定为「{protagonist}」，必须使用此名字，不可更改！"
+        system = build_character_system(
+            settings=json.dumps(settings, ensure_ascii=False)[:500],
+            title=title,
+            count=count,
+            protagonist_hint=protagonist_hint,
+        )
 
         prompt = f"小说类型：{genre}\n标题：{title}\n创建{count}个角色，每个角色有完整的性格、背景、武器、技能"
         if protagonist:

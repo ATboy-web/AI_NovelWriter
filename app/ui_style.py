@@ -1,8 +1,8 @@
 """
 UI样式管理模块 - 现代化UI样式
-AI小说创作工坊 设计系统（v3.4 起为三主题可切换体系）
+AI小说创作工坊 设计系统（v3.4 起为多主题可切换体系；默认「极简中性」对齐 shadcn/ui 设计令牌）
 
-调色板的**唯一权威**在 `app/theme_system.py`（赛博朋克 / 废土末日 / 机械朋克）。
+调色板的**唯一权威**在 `app/theme_system.py`（极简中性 shadcn / 赛博朋克 / 废土末日 / 机械朋克）。
 `UIStyle.COLORS` 是**当前激活主题**的调色板：`set_palette()` 原地更新它
 （保持字典对象同一性 —— 全仓 `C = UIStyle.COLORS` 的模块级别名依赖这一点），
 `apply_theme()` 据此配置全部 ttk 样式。换肤遍历见 `app/theme_switch.py`。
@@ -16,7 +16,7 @@ from . import theme_system
 
 
 class UIStyle:
-    """现代化UI样式 - 多主题设计系统（默认深色：赛博朋克）"""
+    """现代化UI样式 - 多主题设计系统（默认深色：极简中性 shadcn）"""
 
     #: 当前激活主题 id（theme_system.THEME_IDS 之一）
     ACTIVE_THEME = theme_system.DEFAULT_THEME
@@ -44,53 +44,8 @@ class UIStyle:
     # ═══════════════════════════════════════════
 
     # 颜色系统 - 深色主题 v3.0
-    COLORS = {
-        # 背景色阶
-        "bg_dark": "#0f0f1a",  # 主背景 - 最深
-        "bg_medium": "#16162a",  # 次背景 - 面板
-        "bg_light": "#1e1e38",  # 浅背景 - 卡片
-        "bg_card": "#1e1e38",  # 卡片背景
-        "bg_hover": "#252540",  # 悬停状态
-        # 主色调 - 紫色系
-        "accent": "#534ab7",  # 主色调
-        "accent_light": "#a78bfa",  # 浅紫色
-        "accent_hover": "#6a62d0",  # 悬停色
-        "accent_bg": "#2d1b69",  # 紫色背景
-        # 语义色
-        # ⚠️ 基色是**填充色**（配白字用，v3.4.1 起全部满足白字 ≥4.5:1），
-        # 不要拿它们当深色背景上的文字色 —— 深色背景上的语义文字请用下面的 `*_text` 变体。
-        # 取值唯一权威在 theme_system._SEMANTIC_FILLS，此处默认值须与其一致。
-        "success": "#0f6e56",  # 成功绿（填充，白字 6.20）
-        "success_bg": "#064e3b",  # 成功背景
-        "warning": "#a16207",  # 警告琥珀（填充，白字 4.92；v3.4.1 由 #f59e0b 加深）
-        "warning_bg": "#78350f",  # 警告背景
-        "error": "#dc2626",  # 错误红（填充，白字 4.83；v3.4.1 由 #ef4444 加深）
-        "error_bg": "#7f1d1d",  # 错误背景
-        "info": "#1e40af",  # 信息蓝（填充，白字 8.72；v3.4.1 由 #3b82f6 加深）
-        "info_bg": "#1e3a5f",  # 信息背景
-        # 语义色的**文字变体**：实测在 bg_dark/bg_medium/bg_card/bg_hover 上**全部 ≥4.5:1**
-        # （2026-09-16 用最小提亮法算出，保持色相不变；见 `tests/test_ui_contrast.py`）
-        "accent_text": "#8c86cf",  # 最差 4.53
-        "success_text": "#16a27e",  # 最差 4.59
-        "info_text": "#4c8df7",  # 最差 4.56
-        "error_text": "#f15b5b",  # 最差 4.51
-        "warning_text": "#f59e0b",  # 最差 6.90（深底文字用；与填充色 #a16207 不同值）
-        # 文字色阶
-        "text_primary": "#e0e0f0",  # 主文字（12.4:1 起）
-        "text_secondary": "#a0a0b0",  # 次文字（6.3:1 起）
-        #: 弱文字/提示 —— 2026-09-16 由 `#606080` 提亮：原值在 `bg_dark` 上仅 3.16:1、
-        #: `bg_card` 上 2.68:1（低于 4.5:1 可读底线）⇒ 全应用 15 个面板的提示文字都发灰难认。
-        #: 只提亮、不改色相，现在最差 4.54:1。这是"一处改动改善全部面板"的那一处。
-        "text_muted": "#8c8ca8",
-        "text_inverse": "#ffffff",  # 反色文字
-        # 边框色
-        "border": "#2a2a40",  # 默认边框
-        "border_light": "#3a3a55",  # 浅边框
-        "border_focus": "#534ab7",  # 聚焦边框
-        # 悬停背景
-        "hover": "#252540",  # 悬停背景
-        "hover_light": "#2a2a45",  # 浅悬停
-    }
+    #: 当前主题调色板（初值取 `theme_system.DEFAULT_THEME`；`set_palette` 原地更新）
+    COLORS = dict(theme_system.THEMES[theme_system.DEFAULT_THEME])
 
     # 字体系统
     FONTS = {

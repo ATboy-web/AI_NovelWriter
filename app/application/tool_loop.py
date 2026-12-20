@@ -35,6 +35,7 @@ __all__ = [
     "MAX_CALLS_PER_ROUND",
     "MAX_RESULT_CHARS",
     "MAX_TOOL_ROUNDS_PER_TURN",
+    "chat_with_tools",
     "execute_tool_calls",
     "format_tools_section",
     "parse_tool_calls",
@@ -166,6 +167,68 @@ def _render_result(result: Any) -> str:
     if len(rendered) > MAX_RESULT_CHARS:
         rendered = rendered[:MAX_RESULT_CHARS] + f"…（已截断，原长 {len(rendered)} 字符）"
     return rendered
+
+
+def chat_with_tools(
+    ai: Any,
+    system: str,
+    prompt: str,
+    response: str,
+    call_tool: Callable[..., Any] | None,
+    *,
+    max_tokens: int,
+    log: Callable[[str], None] | None = None,
+    label: str = "",
+    max_rounds: int = MAX_TOOL_ROUNDS_PER_TURN,
+) -> str:
+    """从已有首轮响应开始处理工具调用循环，返回最终正文。
+
+    - 模型没输出 `tool_calls` ⇒ **原样返回**（零额外调用）；
+    - 有 ⇒ 执行、回灌、再次请求；最多 `max_rounds` 轮 + 一次强制出正文；
+    - 强制后仍只输出工具指令 ⇒ 返回空串（不能把工具 JSON 当正文写进书里）。
+    短章 Writer 与长章分段续写共用这一实现（先前只有短章接了工具）。
+    """
+    if not callable(call_tool):
+        return response
+    log = log or (lambda _message: None)
+    messages: List[Dict[str, Any]] = [{"role": "user", "content": prompt}]
+
+    def _chat() -> str:
+        return ai.chat(
+            messages,
+            system=system,
+            max_tokens=max_tokens,
+            thinking_enabled=False,
+            allow_reasoning_fallback=False,
+        )
+
+    for _round in range(max(1, int(max_rounds))):
+        calls = parse_tool_calls(response)
+        if not calls:
+            return response
+        lines, _records = execute_tool_calls(calls, call_tool)
+        log(f"[Writer] {label}工具调用：{', '.join(c['name'] for c in calls)}")
+        messages.append({"role": "assistant", "content": response})
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "【工具调用结果】\n"
+                    + "\n".join(lines)
+                    + "\n\n请基于以上结果继续：需要再调用工具就只输出工具调用 JSON；"
+                    "不需要就直接输出本章正文（不要解释工具调用过程）。"
+                ),
+            }
+        )
+        response = _chat()
+    if parse_tool_calls(response):
+        messages.append({"role": "assistant", "content": response})
+        messages.append({"role": "user", "content": "工具调用已达上限，请不要再调用工具，直接输出本章正文。"})
+        response = _chat()
+    if parse_tool_calls(response):
+        log(f"[Writer] {label}工具调用轮次用尽仍返回工具指令，放弃本次草稿")
+        return ""
+    return response
 
 
 def execute_tool_calls(

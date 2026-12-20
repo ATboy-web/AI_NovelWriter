@@ -412,7 +412,7 @@ App 侧没有 `novel_dir` 属性（统一叫 `current_novel_dir`，如 `persiste
 |---|---|---|
 | Agent 自主选工具（§3.6） | 新增 `application/tool_loop.py`：`format_tools_section` 渲染当前已启用能力的工具表、`parse_tool_calls` 严格解析 `{"tool_calls":[...]}`（普通正文/其它 JSON 不拦截）、`execute_tool_calls` 经 `NovelAgent.call_tool` 受治理执行并截断回灌；`GenerateDraft` 把工具段追加到 Writer system（动态段之后，不破坏缓存前缀）、收到工具指令时执行并回灌结果重新请求（上限 3 轮 × 3 调用，另一次强制出正文；仍输出工具 JSON 则放弃草稿而不是写进正文）；`NovelAgent._stage_deps()` 传入 `available_tools` / `call_tool`。新增 `tests/test_agent_tool_loop.py`（20 条） | `app/application/tool_loop.py`；`app/application/writing_stages.py`（StageDeps + GenerateDraft）；`app/novel_agent.py` `_stage_deps` |
 | 四个无订阅主题（§3.9） | 全部由 `PanelHost` 消费：`outline.changed` → 刷新主界面大纲列表（`_refresh_outline_list`）；`config.changed` → 刷新状态栏（`_update_status`）；`foreshadow.changed` → 回收/放弃时写一行运行日志（新增不刷屏）；`biography.generated` → 刷新角色卡片（`_update_char_display`）。应用缺钩子时静默跳过，`detach_all()` 统退订。新增 `tests/test_host_domain_consumers.py`（6 条） | `app/ui/panels/host.py` `_attach_host_events` 及 4 个 handlers |
-| 140 项零生产引用处置 | **删除**唯一孤儿 E 类 `IllustrationPanel._tree_widget`（顺带去掉不再使用的 `ttk` 导入）；**保留**其余 139 项（均被测试锁住：C 类为测试/诊断专用 API，A 类为可选/待入口能力，B 类为兼容旧实现，删除会破坏既有契约测试与插件边界；不再新增同类死代码） | `app/ui/panels/illustration_panel.py` |
+| 140 项零生产引用处置 | **删除**唯一孤儿 E 类 `IllustrationPanel._tree_widget`（顺带去掉不再使用的 `ttk` 导入）；**保留**其余 139 项（均被测试锁住：C 类为测试/诊断专用 API，A 类为可选/待入口能力，B 类为兼容旧实现，删除会破坏既有契约测试与插件边界；不再新增同类死代码）。2026-12-20 追加：B 类中的 `PromptManager/NOVEL_PROMPTS` 已收编为集中提示词库的门面（见 `docs/PROMPT_ENGINEERING.md`），不再是零引用旧模板 | `app/ui/panels/illustration_panel.py`；`app/prompt_library.py` |
 | 文档与产物清理 | README 测试徽章改为实测数量、补「Agent 按需调工具」特性说明；删除过期 `coverage.json`（未跟踪产物）；生成提示词基线更新（+409 字 = 工具表注入） | `README.md`；`tests/test_generation_baseline.py` |
 
 ---

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from app.storage import atomic_write_text
+from .save_chapter import chapter_file_name
 
 __all__ = [
     "ErrorReporter",
@@ -96,7 +97,7 @@ def import_chapter_paths(
             if on_error is not None:
                 on_error(f"无法读取文件: {source.name}: {exc}")
             continue
-        dest = directory / f"chapter_{next_num:04d}.txt"
+        dest = directory / chapter_file_name(next_num)
         try:
             atomic_write_text(dest, content)
         except OSError as exc:

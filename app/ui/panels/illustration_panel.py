@@ -29,7 +29,6 @@ import subprocess
 import sys
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk
 from typing import Any, Optional
 
 from loguru import logger
@@ -370,7 +369,3 @@ class IllustrationPanel(BasePanel):
             self._thumb_label.pack(anchor=tk.W)
         except Exception as exc:  # noqa: BLE001 - 预览失败不影响"已生成"这个事实
             logger.debug(f"[插图工坊] 预览失败：{exc}")
-
-    #: 供 `ui_kit.pretty_tree` 之外的测试引用（`ttk.Treeview` 实例）
-    def _tree_widget(self) -> ttk.Treeview:
-        return self._tree

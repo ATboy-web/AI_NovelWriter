@@ -60,6 +60,10 @@ class StageDeps:
     model_name: str = ""
     #: 配置对象（读文风体检开关/题材阈值）；`None` 时按默认值（体检开启）
     config: Any = None
+    #: 当前已启用的工具表（`NovelAgent.available_tools`）；`None` = 不向模型提供工具
+    available_tools: Callable[[], list] | None = None
+    #: 受治理的工具执行入口（`NovelAgent.call_tool`，预算 / 能力 / JSON 校验都在它里面）
+    call_tool: Callable[..., dict] | None = None
 
 
 class BuildWorldScene:
@@ -100,7 +104,11 @@ class AnalyzePlot:
                 plot_type = "writing"
             return {"type": plot_type, "pace": "medium", "foreshadowing": []}
 
-        system = '你是专业情节设计师。分析章节大纲，输出JSON: {"type": "opening/writing/action/dialogue/ending", "pace": "slow/medium/fast", "foreshadowing": []}'
+        system = (
+            '你是专业情节设计师。分析章节大纲，输出JSON: {"type": "opening/writing/action/dialogue/ending", '
+            '"pace": "slow/medium/fast", "foreshadowing": [{"text": "本章埋下的新伏笔", "importance": "major/normal/minor"}], '
+            '"resolved": ["本章回收/揭晓的既有伏笔文本（尽量与原文一致）"]}'
+        )
         prompt = f"第{chapter_num}章: {title}\n大纲: {outline[:500]}"
         try:
             response = self.deps.ai.chat(
@@ -124,16 +132,23 @@ class AnalyzePlot:
         return {"type": "writing", "pace": "medium", "foreshadowing": []}
 
     def _record_foreshadowing(self, chapter_num: int, analysis: Dict) -> None:
-        """把情节分析给出的 `foreshadowing` 登记进伏笔账本（幂等，尽力而为）。
+        """把情节分析给出的 `foreshadowing` 登记进账本、把 `resolved` 结清（幂等，尽力而为）。
 
         为什么在这里登记而不是等章节写完：大纲阶段给出的伏笔最接近作者意图，
         此时入账，后续每章的上下文都能提醒模型"这条线还没收"。
+
+        W1 补口：`ForeshadowLedger.resolve()` 此前生产零调用 —— 账本只入账不结清，
+        已回收的伏笔永远按"未回收"注入上下文，`check_dormant_foreshadow` 也永远告警。
+        分析输出新增的 `resolved` 列表（本章回收/揭晓的既有伏笔）在这里按文本匹配结清。
         任何失败（没有作品目录 / 账本写不了 / 模型输出形状不对）都只记日志 ——
         入账是增强动作，不该让情节分析失败。
         """
         try:
             entries = analysis.get("foreshadowing") or []
-            if not isinstance(entries, (list, tuple)) or not entries:
+            resolved = analysis.get("resolved") or []
+            has_entries = isinstance(entries, (list, tuple)) and bool(entries)
+            has_resolved = isinstance(resolved, (list, tuple)) and bool(resolved)
+            if not has_entries and not has_resolved:
                 return
             from app.application.foreshadow_ledger import ForeshadowLedger, foreshadow_notifier
 
@@ -145,9 +160,51 @@ class AnalyzePlot:
             )
             if ledger is None:
                 return
-            ledger.add_many(chapter_num, entries)
+            if has_entries:
+                ledger.add_many(chapter_num, entries)
+            if has_resolved:
+                self._resolve_foreshadowing(ledger, chapter_num, resolved)
         except Exception as exc:  # noqa: BLE001 - 入账失败不得影响分析结果
             self.deps.log(f"[PlotDesigner] 伏笔入账失败（忽略）: {exc}")
+
+    def _resolve_foreshadowing(self, ledger: Any, chapter_num: int, resolved: Any) -> None:
+        """把 `resolved` 里的条目按 id 或文本匹配结清（只动埋设章 ≤ 本章的未回收条目）。"""
+        from app.domain.foreshadow import STATUS_OPEN, normalize_text
+
+        open_items = [item for item in ledger.open_items() if item.planted_chapter <= chapter_num]
+        settled: set[str] = set()
+        for entry in resolved:
+            item_id = ""
+            if isinstance(entry, dict):
+                item_id = str(entry.get("id") or "").strip()
+                text = entry.get("text") or entry.get("quote") or ""
+            else:
+                text = entry
+            if item_id:
+                target = ledger.get(item_id)
+                if target is not None and target.status == STATUS_OPEN and target.id not in settled:
+                    try:
+                        ledger.resolve(target.id, chapter_num)
+                    except ValueError:
+                        continue
+                    settled.add(target.id)
+                continue
+            needle = normalize_text(text)
+            if not needle:
+                continue
+            for item in open_items:
+                if item.id in settled:
+                    continue
+                haystack = normalize_text(item.text)
+                if not haystack:
+                    continue
+                if haystack == needle or needle in haystack or haystack in needle:
+                    try:
+                        ledger.resolve(item.id, chapter_num)
+                    except ValueError:
+                        break
+                    settled.add(item.id)
+                    break
 
 
 class GenerateDraft:
@@ -222,7 +279,12 @@ class GenerateDraft:
 {protagonist_hint}
 请根据以上上下文信息创作小说章节。"""
 
+        # 工具表注入（W9 补口：`available_tools()` 此前无消费方，模型不知道有哪些工具）。
+        # 放在动态段之后而不是缓存前缀里：缓存前缀保持逐章字节一致，DeepSeek 前缀缓存不失效。
+        tools_section = self._tools_section()
         system = cache_prefix + "\n\n" + dynamic_context
+        if tools_section:
+            system = system + "\n\n" + tools_section
 
         # 直接使用传入的前一章结尾（从generate_with_collaboration提取，未被压缩）
         if not prev_ending and "【前一章" in str(context):
@@ -243,15 +305,86 @@ class GenerateDraft:
         # 动态计算max_tokens：中文约2 tokens/字，预留足够空间
         max_tokens = max(word_count * 2, 8192)
         # 同分段生成：正文不要思考，也不要 reasoning 兜底
+        messages = [{"role": "user", "content": prompt}]
         response = self.deps.ai.chat(
-            [{"role": "user", "content": prompt}],
+            messages,
             system=system,
             max_tokens=max_tokens,
             thinking_enabled=False,
             allow_reasoning_fallback=False,
         )
+        if tools_section and callable(self.deps.call_tool):
+            response = self._run_tool_loop(chapter_num, system, prompt, response, max_tokens)
         self.deps.log(f"[Writer] 第{chapter_num}章初稿完成，字数：{len(response) if response else 0}")
         return response or ""
+
+    def _tools_section(self) -> str:
+        """取当前可用工具并渲染成提示词段；没有工具源 / 读取失败都返回空串。"""
+        getter = getattr(self.deps, "available_tools", None)
+        if not callable(getter):
+            return ""
+        try:
+            from app.application.tool_loop import format_tools_section
+
+            return format_tools_section(getter() or [])
+        except Exception as exc:  # noqa: BLE001 - 工具表只是增强，取不到照常写作
+            self.deps.log(f"[Writer] 读取工具表失败（忽略）：{exc}")
+            return ""
+
+    def _run_tool_loop(self, chapter_num: int, system: str, prompt: str, response: str, max_tokens: int) -> str:
+        """模型若只输出 `tool_calls` JSON：执行工具、回灌结果、再请求；直到输出正文或到轮次上限。
+
+        ❗ 模型**非 JSON 输出**一律原样返回（`parse_tool_calls` 严格校验），所以不会吞正文；
+        预算三层保护：单次生成 3 轮 × 每轮 3 个调用 + 治理器 `max_tool_rounds`。
+        """
+        from app.application.tool_loop import (
+            MAX_TOOL_ROUNDS_PER_TURN,
+            execute_tool_calls,
+            parse_tool_calls,
+        )
+
+        messages = [{"role": "user", "content": prompt}]
+        for _round in range(MAX_TOOL_ROUNDS_PER_TURN):
+            calls = parse_tool_calls(response)
+            if not calls:
+                return response
+            lines, _records = execute_tool_calls(calls, self.deps.call_tool)
+            self.deps.log(f"[Writer] 第{chapter_num}章工具调用：{', '.join(c['name'] for c in calls)}")
+            messages.append({"role": "assistant", "content": response})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "【工具调用结果】\n"
+                        + "\n".join(lines)
+                        + "\n\n请基于以上结果继续：需要再调用工具就只输出工具调用 JSON；"
+                        "不需要就直接输出本章正文（不要解释工具调用过程）。"
+                    ),
+                }
+            )
+            response = self.deps.ai.chat(
+                messages,
+                system=system,
+                max_tokens=max_tokens,
+                thinking_enabled=False,
+                allow_reasoning_fallback=False,
+            )
+        # 轮次用尽仍在请求工具：明确要求直接出正文，再给最后一次机会（仍不保证不是 JSON，原样返回由上层校验）
+        if parse_tool_calls(response):
+            messages.append({"role": "assistant", "content": response})
+            messages.append({"role": "user", "content": "工具调用已达上限，请不要再调用工具，直接输出本章正文。"})
+            response = self.deps.ai.chat(
+                messages,
+                system=system,
+                max_tokens=max_tokens,
+                thinking_enabled=False,
+                allow_reasoning_fallback=False,
+            )
+        # 仍坚持输出工具指令：不能把工具 JSON 当正文写进书里 —— 放弃本次草稿由上层重试/报错
+        if parse_tool_calls(response):
+            self.deps.log(f"[Writer] 第{chapter_num}章工具调用轮次用尽仍返回工具指令，放弃本次草稿")
+            return ""
+        return response
 
 
 class EvaluateReview:

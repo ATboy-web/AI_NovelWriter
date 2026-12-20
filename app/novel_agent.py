@@ -399,9 +399,7 @@ class NovelAgent:
             Tool(
                 "detect_scenes",
                 "检测名场面",
-                lambda content="", chapter_num=0: self.memory.add_event(
-                    chapter_num, f"场景检测: {content[:50]}", "scene"
-                ),
+                lambda content="", chapter_num=0: self._tool_detect_scenes(content, chapter_num),
                 category="writer",
             )
         )
@@ -417,7 +415,7 @@ class NovelAgent:
             Tool(
                 "generate_summary",
                 "生成摘要",
-                lambda chapter_num=0, content="": self.memory.get_chapter_summary(chapter_num) or "无",
+                lambda chapter_num=0, content="": self._tool_generate_summary(chapter_num, content),
                 category="editor",
             )
         )
@@ -433,7 +431,7 @@ class NovelAgent:
             Tool(
                 "get_outline",
                 "获取章节大纲",
-                lambda chapter_num=0: self.memory.get_meta("outline", {}).get(str(chapter_num), "无"),
+                lambda chapter_num=0: self._tool_get_outline(chapter_num),
                 category="general",
             )
         )
@@ -629,6 +627,113 @@ class NovelAgent:
             self.log(f"[一致性检查] 失败（忽略）：{ex}")
             return f"一致性检查失败: {ex}"
 
+    def _tool_get_outline(self, chapter_num: Any = 0) -> str:
+        """工具入口：获取章节大纲（数据源 `<作品>/outline.json`，与大纲面板同一份）。
+
+        旧实现读 `memory.get_meta("outline")` —— 那个键从未被写入（大纲写盘走
+        `NovelStore.write_outline` → `outline.json`），所以该工具恒返回「无」。
+        """
+        try:
+            from app.novel_store import NovelStore
+
+            memory = self.memory
+            novel_dir = getattr(memory, "novel_dir", None)
+            if not novel_dir:
+                return "无"
+            outline = NovelStore(novel_dir).read_outline()
+            if not outline:
+                return "无"
+            try:
+                wanted = int(chapter_num or 0)
+            except (TypeError, ValueError):
+                wanted = 0
+            rows: List[str] = []
+            for index, entry in enumerate(outline):
+                if not isinstance(entry, dict):
+                    continue
+                raw_number = entry.get("chapter", index + 1)
+                try:
+                    number = int(raw_number)
+                except (TypeError, ValueError):
+                    number = index + 1
+                title = str(entry.get("title", "") or "").strip()
+                summary = str(entry.get("summary", "") or "").strip()
+                if wanted <= 0:
+                    rows.append(f"第{number}章 {title}：{summary}".strip())
+                elif number == wanted:
+                    return "\n".join(part for part in (title, summary) if part) or "无"
+            return "\n".join(rows) or "无"
+        except Exception as e:  # noqa: BLE001 - 工具失败不得把主流程带崩
+            self.log(f"[工具] 获取大纲失败: {e}")
+            return "无"
+
+    def _tool_detect_scenes(self, content: str = "", chapter_num: int = 0) -> List[Dict]:
+        """工具入口：名场面检测（复用 `SceneDetector.detect`，只读、不写时间线）。
+
+        旧实现只是把正文前 50 字当成一条 `scene` 事件写进时间线 —— 既不检测，
+        又往时间线里制造垃圾事件。真正的检测器是 `SceneDetector.detect`（与
+        插画面板的自动检测同一实现）。
+        """
+        text = str(content or "")
+        if not text.strip():
+            return []
+        try:
+            from .scene_detector import SceneDetector
+
+            results: List[Dict] = []
+            for scene in SceneDetector.detect(text):
+                results.append(
+                    {
+                        "chapter": chapter_num,
+                        "type": scene.get("type", ""),
+                        "keyword": scene.get("keyword", ""),
+                        "text": scene.get("text", ""),
+                    }
+                )
+            return results
+        except Exception as e:  # noqa: BLE001 - 检测失败按未检出处理
+            self.log(f"[名场面检测] 失败: {e}")
+            return []
+
+    def _tool_generate_summary(self, chapter_num: Any = 0, content: str = "") -> str:
+        """工具入口：生成章节摘要（有正文时真的调模型生成并保存；无正文时读已存摘要）。
+
+        旧实现只读 `get_chapter_summary` —— 名"生成"实"读取"。现在：
+        - 给了 `content`：按定稿同一口径生成摘要（失败退回正文截断），章号 > 0 时保存；
+        - 没给 `content`：返回已保存的摘要（没有则「无」），兼容只读用法。
+        """
+        text = str(content or "").strip()
+        try:
+            number = int(chapter_num or 0)
+        except (TypeError, ValueError):
+            number = 0
+        if not text:
+            try:
+                return self.memory.get_chapter_summary(number) or "无"
+            except Exception as e:  # noqa: BLE001
+                self.log(f"[工具] 读取摘要失败: {e}")
+                return "无"
+        summary = text[:200]
+        try:
+            result = self.ai.chat(
+                [{"role": "user", "content": f"请生成摘要（100-200字）：\n{text[:2000]}"}],
+                system="你是故事摘要助手。只输出摘要正文，不要输出思考过程、不要解释、不要自我校对。",
+                max_tokens=2000,
+                thinking_enabled=False,
+            )
+            if result and not _looks_like_chain_of_thought(result):
+                summary = result
+            else:
+                self.log("[工具] 摘要返回异常，改用正文截断")
+        except Exception as e:  # noqa: BLE001
+            self.log(f"[工具] 生成摘要失败（改用正文截断）: {e}")
+        if number > 0:
+            try:
+                self.memory.save_chapter_summary(number, summary)
+            except Exception as e:  # noqa: BLE001
+                self.log(f"[工具] 保存摘要失败: {e}")
+        return summary
+
     def _call_anti_slop_check(self, content: str) -> list:
         """去AI味检查：**只返回可扣分的命中**（soft 项只记日志）。
 
@@ -703,7 +808,13 @@ class NovelAgent:
         """
         config = getattr(self, "config", None)
         window = config.get("context_window", 32000) if config else 30000
-        return BuildContext(self.memory, log=self.log, context_window=window).execute(
+        smart = True
+        if config is not None:
+            try:
+                smart = bool(config.get("smart_context", True))
+            except Exception:  # noqa: BLE001 - 配置形状异常按默认（开启）
+                smart = True
+        return BuildContext(self.memory, log=self.log, context_window=window, smart=smart).execute(
             chapter_num, extra_context, max_chars, writing_phase
         )
 
@@ -861,6 +972,9 @@ class NovelAgent:
             long_chapter=self._generate_long_chapter,
             model_name=model_name,
             config=config,
+            # W9 补口：把工具表与受治理调用入口交给 Writer 阶段（`available_tools()` 的消费方）
+            available_tools=self.available_tools,
+            call_tool=self.call_tool,
         )
 
     def _plot_designer_analyze(self, chapter_num: int, title: str, outline: str) -> Dict:
@@ -1255,52 +1369,70 @@ class NovelAgent:
             ]
         return outline
 
+    def _auto_summary_enabled(self) -> bool:
+        """设置页「自动生成摘要」开关（`auto_summary`，默认开）。
+
+        关闭时定稿跳过摘要/全局摘要的模型调用，按 `content[:200]` 的正文截断作为
+        章节摘要落盘 —— 记忆链（chunk / 事件 / 关键词）不断，只是不再花调用生成。
+        """
+        config = getattr(self, "config", None)
+        if config is None:
+            return True
+        try:
+            return bool(config.get("auto_summary", True))
+        except Exception:  # noqa: BLE001 - 配置形状异常按默认（开启）
+            return True
+
     def finalize_chapter(self, chapter_num: int, content: str, quality: int | None = None):
         """定稿章节 + 更新记忆 + 角色属性变化"""
         summary = content[:200]  # 默认摘要
 
-        # 章节摘要（带异常保护）
-        try:
-            result = self.ai.chat(
-                [{"role": "user", "content": f"请生成摘要（100-200字）：\n{content[:2000]}"}],
-                system="你是故事摘要助手。只输出摘要正文，不要输出思考过程、不要解释、不要自我校对。",
-                # `max_tokens` 必须**显著高于** `reasoning.THINKING_MIN_TOKENS`(1000)：
-                # 原本写成 1000 恰好等于该阈值，而阈值判据是严格小于 ⇒ 思考没被禁用
-                # 但预算不够输出 ⇒ 兜底把推理原文当摘要返回（见 `_looks_like_chain_of_thought`
-                # 上方的实测事故记录）。
-                max_tokens=2000,
-                # 摘要不需要推理，显式关闭思考，从源头避免"预算被思考吃光"。
-                thinking_enabled=False,
-            )
-            if result and not _looks_like_chain_of_thought(result):
-                summary = result
-            else:
-                # 返回疑似推理过程（或为空）⇒ 弃用，退回正文截断。
-                # 宁可摘要糙一点，也不能把推理过程落盘 —— 它会经 add_chunk
-                # 进入记忆库并回灌到后续章节。
-                self.log(f"[定稿] 摘要返回异常(len={len(result) if result else 0})，改用正文截断")
+        if not self._auto_summary_enabled():
+            self.log("[定稿] 自动摘要已关闭（auto_summary=False），摘要使用正文截断")
             self.memory.save_chapter_summary(chapter_num, summary)
-        except Exception as e:
-            self.log(f"[定稿] 摘要生成失败: {e}")
-            self.memory.save_chapter_summary(chapter_num, summary)
+        else:
+            # 章节摘要（带异常保护）
+            try:
+                result = self.ai.chat(
+                    [{"role": "user", "content": f"请生成摘要（100-200字）：\n{content[:2000]}"}],
+                    system="你是故事摘要助手。只输出摘要正文，不要输出思考过程、不要解释、不要自我校对。",
+                    # `max_tokens` 必须**显著高于** `reasoning.THINKING_MIN_TOKENS`(1000)：
+                    # 原本写成 1000 恰好等于该阈值，而阈值判据是严格小于 ⇒ 思考没被禁用
+                    # 但预算不够输出 ⇒ 兜底把推理原文当摘要返回（见 `_looks_like_chain_of_thought`
+                    # 上方的实测事故记录）。
+                    max_tokens=2000,
+                    # 摘要不需要推理，显式关闭思考，从源头避免"预算被思考吃光"。
+                    thinking_enabled=False,
+                )
+                if result and not _looks_like_chain_of_thought(result):
+                    summary = result
+                else:
+                    # 返回疑似推理过程（或为空）⇒ 弃用，退回正文截断。
+                    # 宁可摘要糙一点，也不能把推理过程落盘 —— 它会经 add_chunk
+                    # 进入记忆库并回灌到后续章节。
+                    self.log(f"[定稿] 摘要返回异常(len={len(result) if result else 0})，改用正文截断")
+                self.memory.save_chapter_summary(chapter_num, summary)
+            except Exception as e:
+                self.log(f"[定稿] 摘要生成失败: {e}")
+                self.memory.save_chapter_summary(chapter_num, summary)
 
-        # 全局摘要（带异常保护）
-        try:
-            old = self.memory.get_global_summary()
-            new = self.ai.chat(
-                [{"role": "user", "content": f"更新全局摘要：\n旧：{old}\n新章节：{summary}"}],
-                system="你是故事摘要助手。只输出摘要正文，不要输出思考过程。",
-                # 同章节摘要：给足预算 + 关思考 + 校验返回
-                max_tokens=2000,
-                thinking_enabled=False,
-            )
-            if new and not _looks_like_chain_of_thought(new):
-                self.memory.save_global_summary(new)
-            elif new:
-                # 保留旧摘要比写入推理过程安全 —— 全局摘要会被注入每一章的上下文
-                self.log(f"[定稿] 全局摘要返回疑似推理(len={len(new)})，保留旧值")
-        except Exception as e:
-            self.log(f"[定稿] 全局摘要更新失败: {e}")
+            # 全局摘要（带异常保护）
+            try:
+                old = self.memory.get_global_summary()
+                new = self.ai.chat(
+                    [{"role": "user", "content": f"更新全局摘要：\n旧：{old}\n新章节：{summary}"}],
+                    system="你是故事摘要助手。只输出摘要正文，不要输出思考过程。",
+                    # 同章节摘要：给足预算 + 关思考 + 校验返回
+                    max_tokens=2000,
+                    thinking_enabled=False,
+                )
+                if new and not _looks_like_chain_of_thought(new):
+                    self.memory.save_global_summary(new)
+                elif new:
+                    # 保留旧摘要比写入推理过程安全 —— 全局摘要会被注入每一章的上下文
+                    self.log(f"[定稿] 全局摘要返回疑似推理(len={len(new)})，保留旧值")
+            except Exception as e:
+                self.log(f"[定稿] 全局摘要更新失败: {e}")
 
         # 关键词索引（带异常保护）
         try:

@@ -32,6 +32,7 @@ from typing import Any
 
 from loguru import logger
 
+from app.application import chapter_file_name
 from app.application.timeline_events import append_extracted_events, known_characters
 from app.async_runner import safe_after
 from app.domain.lineage import describe_fork
@@ -580,7 +581,7 @@ class TimelinePanel(BasePanel):
             self._set_detail("请先在正文页选中一章，再回到本面板抽取。")
             return
 
-        chapter_file = novel_dir / "chapters" / f"chapter_{chapter:04d}.txt"
+        chapter_file = novel_dir / "chapters" / chapter_file_name(chapter)
         if not chapter_file.exists():
             self._set_detail(f"第{chapter}章尚无正文（缺 {chapter_file.name}）。")
             return

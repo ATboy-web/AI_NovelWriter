@@ -46,6 +46,7 @@ from app.domain.lineage import (
     last_chapter_number,
 )
 from app.storage import atomic_write_json, read_json_with_backup
+from .save_chapter import chapter_file_name
 
 __all__ = ["BranchPlan", "create_branch", "next_branch_id", "validate_checkpoint", "write_branch_meta"]
 
@@ -213,7 +214,7 @@ def create_branch(
     write_branch_meta(branch_dir, meta)
     _copy_seed_data(parent, branch_dir)
 
-    origin_file = parent / "chapters" / f"chapter_{chapter:04d}.txt"
+    origin_file = parent / "chapters" / chapter_file_name(chapter)
     context_text = origin_file.read_text(encoding="utf-8")[:CONTEXT_PREVIEW_LIMIT] if origin_file.exists() else ""
     return BranchPlan(
         branch_id=bid,

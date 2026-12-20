@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/ATboy-web/AI_NovelWriter?label=release&color=blue)](https://github.com/ATboy-web/AI_NovelWriter/releases/latest)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT%20Modified-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-4277%20passed-brightgreen.svg)](#开发)
+[![Tests](https://img.shields.io/badge/tests-8983%20passed-brightgreen.svg)](#开发)
 
 基于 AI 的长篇小说创作工坊 —— **135 类内置题材（可自定义）**、**5 Agent 协作**、
 **21 面板工作台**、**世界线分支与世代传承**、**多 AI 服务适配与用量成本统计**、
@@ -36,6 +36,7 @@
 ### 创作引擎
 - **一键自动生成**：大纲 → 角色 → 章节全流程自动化
 - **5 Agent 协作**：PlotDesigner → WorldBuilder → Writer → Reviewer → Editor
+- **Agent 按需调工具**：Writer 可选调用大纲 / 角色 / 场景检测 / 一致性检查等内置工具与已启用的 MCP 工具（`tool_calls` 协议，受轮次预算治理，单轮最多 3 轮 × 3 调用）
 - **多轮迭代修订**：AI 审校反馈自动回流修订，质量阈值判定
 - **135 类内置题材 + 自定义**：男频 78 条 / 女频 57 条（玄幻 / 仙侠 / 都市 / 历史 / 科幻 /
   悬疑 / 游戏 / 军事 / 武侠 / 轻小说 / 无限流 / 系统流 / 末日 / 克苏鲁 / 赛博朋克 /

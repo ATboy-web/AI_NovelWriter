@@ -42,7 +42,8 @@ def normalize_plot_analysis(raw: Dict) -> Dict:
     契约只有一条：`type` 必须是 `PLOT_TYPES` 里的字符串。
 
     枚举外的值（如 `"climax"`）原本也是回落到 `writing` 预算，这里提前归一，
-    让"输出形状"可以被断言。`pace` / `foreshadowing` 目前无下游消费者，原样保留。
+    让"输出形状"可以被断言。`pace` / `foreshadowing` / `resolved` 原样保留，
+    由 `AnalyzePlot._record_foreshadowing` 消费（新伏笔入账 / 既有伏笔结清）。
     """
     result = dict(raw)
     plot_type = result.get("type")

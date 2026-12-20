@@ -21,6 +21,7 @@ from app.parsing import parse_exp_json, parse_json_response
 # 用模块级函数而不是 `self._atomic_write`：后者来自 PersistenceMixin，
 # 依赖 Mixin 组合顺序。单测用 `__new__` 裸造实例时拿不到它，
 # 于是写盘静默失效（AttributeError 被外层 try 吞掉）—— 实测踩过。
+from app.application import SaveChapter, chapter_file_name
 from app.storage import atomic_write_text
 
 _diag = get_logger()
@@ -419,6 +420,27 @@ class GenerationMixin:
 
         return prev_context
 
+    def _save_generated_chapter(self, chapter_num: int, content: str) -> bool:
+        """AI 生成结果统一落盘：走 `application.SaveChapter` 并广播 `chapter.saved`。
+
+        4 条生成路径（单章 / 重写当前章 / 批量 / 续写）此前各自
+        `atomic_write_text(chapters_dir / f"chapter_{n:04d}.txt")`：绕过了空内容校验与
+        命名常量，也不发 `chapter.saved` —— 订阅该事件的回炉 / 插画面板在"AI 生成完
+        一章"后不会刷新。落盘失败只记日志并返回 `False`，由调用方决定是否中断。
+        """
+        novel_dir = getattr(self, "current_novel_dir", None)
+        result = SaveChapter().execute(novel_dir, chapter_num, content)
+        if not result.ok:
+            self._log(f"[落盘] 第{chapter_num}章保存失败：{result.reason}")
+            return False
+        announce = getattr(self, "_announce_chapter_saved", None)
+        if callable(announce):
+            try:
+                announce(chapter_num, (content or "").strip())
+            except Exception as e:  # noqa: BLE001 - 广播失败不得影响已落盘的章节
+                self._log(f"[落盘] 第{chapter_num}章事件广播失败（忽略）：{e}")
+        return True
+
     def _gen_chapter(self):
         """生成下一章"""
         if not self._check_ready():
@@ -452,14 +474,11 @@ class GenerationMixin:
                     prev_context=prev_context,
                 )
 
-                # 保存章节
-                # ❗ 必须原子写：本章可能是几十分钟的 API 往返换来的，
-                # 而裸 `open(..., "w")` 在写入中途被杀会留下**截断的半章**、
-                # 原文不可恢复。`_atomic_write`（→ `app.storage.atomic_write_text`）
-                # 用唯一临时名 + `os.replace`，要么完整落盘、要么保持旧内容。
-                chapters_dir = self.current_novel_dir / "chapters"
-                chapters_dir.mkdir(exist_ok=True)
-                atomic_write_text(chapters_dir / f"chapter_{ch_num:04d}.txt", content)
+                # 保存章节：统一走 `application.SaveChapter`（原子写 + 空内容拒绝），
+                # 并由 `_save_generated_chapter` 广播 `chapter.saved`（面板据此刷新）。
+                # 此前这里直接 `atomic_write_text(...)`：不走用例也不发事件。
+                if not self._save_generated_chapter(ch_num, content):
+                    return
 
                 # GUI操作必须在主线程
                 safe_after(self.root, lambda: self._display_chapter(ch_num, chapter_info.get("title", ""), content))
@@ -524,8 +543,15 @@ class GenerationMixin:
         这两件事的数据都已经在 memory/ 里，不展示就等于白存。
         """
         parts: list[str] = []
-        novel_dir = getattr(self, "novel_dir", None) or getattr(self.agent, "memory", None)
-        novel_dir = getattr(novel_dir, "novel_dir", novel_dir)
+        # 统一取真实属性 `current_novel_dir`（App 上没有 `novel_dir` 这个"幽灵属性"；
+        # 旧写法 `getattr(self, "novel_dir", None)` 恒为 None，靠回退到 agent.memory
+        # 才碰巧正确 —— 一旦回退链断了会把错误对象当目录传下去）。
+        novel_dir = getattr(self, "current_novel_dir", None)
+        if not novel_dir:
+            agent_obj = getattr(self, "agent", None)
+            novel_dir = getattr(getattr(agent_obj, "memory", None), "novel_dir", None)
+        if not novel_dir:
+            return ""
 
         try:
             from app.review_store import format_trend
@@ -1404,10 +1430,9 @@ class GenerationMixin:
                     prev_context=prev_context,
                 )
 
-                # 保存（原子写，理由同上：重写章节同样是高成本产物，不能留下半截文件）
-                chapters_dir = self.current_novel_dir / "chapters"
-                chapters_dir.mkdir(exist_ok=True)
-                atomic_write_text(chapters_dir / f"chapter_{current_ch:04d}.txt", content)
+                # 保存（原子写 + 空内容拒绝 + 广播 chapter.saved，统一走 SaveChapter）
+                if not self._save_generated_chapter(current_ch, content):
+                    return
 
                 # 更新显示
                 safe_after(
@@ -1828,7 +1853,7 @@ class GenerationMixin:
                         ch_count = min(ch_num - 1, 3)  # 最多前3章
                         for offset in range(ch_count, 0, -1):
                             prev_ch = ch_num - offset
-                            pf = chapters_dir / f"chapter_{prev_ch:04d}.txt"
+                            pf = chapters_dir / chapter_file_name(prev_ch)
                             if pf.exists():
                                 text = pf.read_text(encoding="utf-8")
                                 if offset == 1:
@@ -2005,9 +2030,9 @@ class GenerationMixin:
                                 else:
                                     raise
 
-                        # 🛡️ 原子写入章节（防止断电损坏）
-                        chapter_file = chapters_dir / f"chapter_{ch_num:04d}.txt"
-                        atomic_write_text(chapter_file, content)
+                        # 🛡️ 经 SaveChapter 原子写入章节（防止断电损坏）并广播 chapter.saved
+                        if not self._save_generated_chapter(ch_num, content):
+                            raise RuntimeError(f"第{ch_num}章落盘失败")
 
                         # 章节写入成功即为成功
                         generated += 1
@@ -2216,7 +2241,7 @@ class GenerationMixin:
                     # 读最后5章内容作为上下文
                     context_parts = []
                     for ch in existing[-5:]:
-                        chf = chapters_dir / f"chapter_{ch:04d}.txt"
+                        chf = chapters_dir / chapter_file_name(ch)
                         if chf.exists():
                             text = chf.read_text(encoding="utf-8")
                             context_parts.append(f"第{ch}章内容摘录: {text[:500]}")
@@ -2259,7 +2284,7 @@ class GenerationMixin:
                         # 读前几章
                         prev_parts = []
                         for off in [1, 2, 3]:
-                            pf = chapters_dir / f"chapter_{ch_num - off:04d}.txt"
+                            pf = chapters_dir / chapter_file_name(ch_num - off)
                             if pf.exists():
                                 t = pf.read_text(encoding="utf-8")
                                 prev_parts.append(f"第{ch_num - off}章: {t[:600]}..." if len(t) > 600 else t)
@@ -2291,11 +2316,11 @@ class GenerationMixin:
                             prev_context=prev_ctx,
                         )
 
-                        ch_file = chapters_dir / f"chapter_{ch_num:04d}.txt"
-                        # 🔴 原子写：这是整本书最核心的数据写入。裸写时进程被杀会留下
-                        # 截断的章节，而紧随其后的 finalize_chapter 已把摘要/索引/记忆
-                        # 更新成"这章存在"——正文却只有半截，且没有任何报错。
-                        atomic_write_text(ch_file, content)
+                        # 🔴 统一走 SaveChapter（原子写 + 空内容拒绝）并广播 chapter.saved：
+                        # 这是整本书最核心的数据写入，裸写时进程被杀会留下截断的章节，
+                        # 而紧随其后的 finalize_chapter 已把摘要/索引/记忆更新成"这章存在"。
+                        if not self._save_generated_chapter(ch_num, content):
+                            raise RuntimeError(f"第{ch_num}章落盘失败")
                         self.agent.finalize_chapter(ch_num, content)
                         self._auto_detect_characters(ch_num, content)
                         self._auto_detect_decisions(ch_num, content)

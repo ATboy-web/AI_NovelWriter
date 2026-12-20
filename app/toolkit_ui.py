@@ -147,10 +147,10 @@ class ToolkitUIMixin:
         threading.Thread(target=run, daemon=True).start()
 
     def _refresh_toolkit(self):
-        """重建当前工具面板。
+        """重建当前工具面板（兼容入口：生产已由 `PanelHost.refresh()` 取代）。
 
         v3 P4：改由注册表 + `PanelHost` 驱动，原来的 12 路 `if/elif` 分发链已删除。
-        保留此方法名是因为它被 `shell_ui` 与若干面板当作"刷新当前工具页"的入口。
+        事件驱动的刷新走 `PanelHost`（换书/面板事件），本方法当前仅测试在用。
         """
         host = getattr(self, "panel_host", None)
         if host is None:
@@ -591,20 +591,20 @@ h1{{font-size:24px;margin:20px 0;color:{accent};}}p{{font-size:12px;opacity:0.7;
             self._log(f"[提示词] 已保存: {prompt_file.name}")
 
     def _cloud_sync(self):
-        """云端同步对话框"""
+        """云端上传/下载对话框（整本上传或从云端拉回；没有增量同步入口）。"""
         if not self.current_novel_dir:
             dialogs.showwarning("提示", "请先新建或打开小说")
             return
 
         dialog = tk.Toplevel(self.root)
-        dialog.title("云端同步")
+        dialog.title("云端上传 / 下载")
         dialog.geometry("400x300")
         dialog.configure(bg=UIStyle.COLORS["bg_dark"])
         C = UIStyle.COLORS
 
-        tk.Label(dialog, text="云端同步", font=UIStyle.font("title"), bg=C["bg_dark"], fg=C["text_primary"]).pack(
-            pady=(15, 10)
-        )
+        tk.Label(
+            dialog, text="云端上传 / 下载", font=UIStyle.font("title"), bg=C["bg_dark"], fg=C["text_primary"]
+        ).pack(pady=(15, 10))
 
         # 获取可用的云存储
         providers = self.cloud_storage.get_available_providers()

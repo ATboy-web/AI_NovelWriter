@@ -160,10 +160,13 @@ class TestChapterWritesAreAtomic:
             )
         assert not _writes_directly(panel_path), "面板又在自己写盘了 —— 章节落盘只能走 SaveChapter"
 
-        # 生成侧仍直接写盘（有自己的产物）。注意它用的是模块级 atomic_write_text，
-        # 不是 PersistenceMixin 的 _atomic_write（见该文件顶部说明）
+        # 生成侧的**章节正文**统一走 `SaveChapter`（经 `_save_generated_chapter` 广播事件）；
+        # 其余产物（大纲/世界线等）仍用模块级 atomic_write_text。
         gen = _scan.code_only("app/generation_ui.py")
-        assert "atomic_write_text(" in gen, "生成侧的写盘点不见了"
+        assert "atomic_write_text(" in gen, "生成侧其它产物的写盘点不见了"
+        assert gen.count("self._save_generated_chapter(") == 4, (
+            "四条生成路径（单章/重写当前章/批量/续写）都应经 _save_generated_chapter 落盘"
+        )
 
     def test_atomic_write_delegates_to_shared_helper(self):
         """`_atomic_write` 必须委托统一实现，不能自己再写一份。
@@ -202,13 +205,18 @@ class TestOtherImportantDataIsAtomic:
 
     #: (相对路径, 必须出现的原子写调用, 说明)
     _SITES = [
-        ("app/lifecycle_ui.py", 'atomic_write_json(novel_dir / "meta.json"', "作品元信息"),
         ("app/lifecycle_ui.py", 'atomic_write_text(novel_dir / "sequel_concept.txt"', "续集设定"),
         ("app/lifecycle_ui.py", 'atomic_write_text(novel_dir / "spinoff_concept.txt"', "同人设定"),
         ("app/memory_manager.py", "atomic_write_json(self.scores_file", "检索评分表"),
         ("app/memory_manager.py", "atomic_write_json(self.index_file", "关键词索引"),
         ("app/timeline_ui.py", "atomic_write_text(", "分支摘要"),
     ]
+
+    def test_lifecycle_meta_writes_go_through_novel_store(self):
+        """新建 / 续集 / 同人三处作品元信息统一走 `NovelStore.write_meta`（原子写 + .bak + 事件）。"""
+        code = _scan.code_only("app/lifecycle_ui.py")
+        assert code.count(".write_meta(") == 3, "三处入口都应走 NovelStore.write_meta"
+        assert "atomic_write_json" not in code, "meta.json 已统一走 NovelStore，不应再有裸 atomic_write_json"
 
     @pytest.mark.parametrize(
         ("rel", "needle", "what"),

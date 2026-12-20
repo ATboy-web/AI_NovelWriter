@@ -35,10 +35,14 @@ class BuildContext:
         memory: Any,
         log: Optional[Callable[[str], None]] = None,
         context_window: int = 30000,
+        smart: bool = True,
     ) -> None:
         self.memory = memory
         self.log = log or (lambda _message: None)
         self.context_window = context_window
+        #: 「智能上下文管理」开关（设置页 `smart_context`）：关闭后跳过语义检索补充
+        #: （`retrieve_relevant` 会按关键词扫整个 chunks 库，长篇时开销随章数增长）。
+        self.smart = smart
 
     def execute(
         self, chapter_num: int, extra_context: str = "", max_chars: int = None, writing_phase: str = "writing"
@@ -128,17 +132,18 @@ class BuildContext:
             parts.append(ec_section)
             used += len(ec_section)  # P2-7: 计入段标题，避免预算失真
 
-            # 同时做RAG检索补充
-            relevant = self.memory.retrieve_relevant(extra_context, top_k=3)
-            if relevant:
-                rag_text = "\n".join([f"- {r.get('content', '')[:100]}" for r in relevant])
-                # P2-7: 预算下限钳位到 0，防止 max_chars-used 为负
-                rag_budget = max(0, min(int(max_chars * ratio["rag"]), max_chars - used))
-                text = self._compress_text(rag_text, rag_budget, keep_tail=False)
-                if text and len(text) > 20:
-                    rag_section = f"【相关记忆】\n{text}"
-                    parts.append(rag_section)
-                    used += len(rag_section)
+            # 同时做RAG检索补充（`smart_context=False` 时跳过，长篇上下文更轻量）
+            if self.smart:
+                relevant = self.memory.retrieve_relevant(extra_context, top_k=3)
+                if relevant:
+                    rag_text = "\n".join([f"- {r.get('content', '')[:100]}" for r in relevant])
+                    # P2-7: 预算下限钳位到 0，防止 max_chars-used 为负
+                    rag_budget = max(0, min(int(max_chars * ratio["rag"]), max_chars - used))
+                    text = self._compress_text(rag_text, rag_budget, keep_tail=False)
+                    if text and len(text) > 20:
+                        rag_section = f"【相关记忆】\n{text}"
+                        parts.append(rag_section)
+                        used += len(rag_section)
 
         # 写作技能上下文（知识图谱、写作技巧）
         try:

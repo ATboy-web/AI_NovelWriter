@@ -187,7 +187,7 @@ class MemoryManager:
     6. 角色活跃度 - 按活跃度加载角色卡片
     """
 
-    VOLUME_SIZE = 100  # 每卷100章
+    VOLUME_SIZE = 100  # 每卷100章（配置未给 `chapters_per_volume` 时的默认值）
 
     # W5：检索相关性的五因子权重（和为 1，总分因此天然落在 0~1）
     RELEVANCE_WEIGHTS = {
@@ -258,8 +258,11 @@ class MemoryManager:
     _KW_CACHE_MAX = 512
     _KW_CACHE_LOCK = threading.Lock()
 
-    def __init__(self, novel_dir: Path):
+    def __init__(self, novel_dir: Path, config: Any = None):
         self.novel_dir = novel_dir
+        self.config = config
+        #: 每卷章节数：来自配置 `chapters_per_volume`（设置页可改），非法/缺失回退 `VOLUME_SIZE`
+        self.volume_size = self._resolve_volume_size(config)
         self.memory_dir = novel_dir / "memory"
         self.memory_dir.mkdir(exist_ok=True)
 
@@ -322,6 +325,26 @@ class MemoryManager:
 
         # 退出时强制落盘，避免索引/评分丢失（模块级 WeakSet 注册，单钩子）
         _register_flush(self)
+
+    @classmethod
+    def _resolve_volume_size(cls, config: Any) -> int:
+        """解析每卷章节数：读 `chapters_per_volume`，非法值回退 `VOLUME_SIZE`。
+
+        与设置页 Spinbox 的范围一致（10–500）；bool 是 int 的子类，单独挡掉。
+        """
+        if config is None:
+            return cls.VOLUME_SIZE
+        try:
+            raw = config.get("chapters_per_volume", cls.VOLUME_SIZE)
+        except Exception:  # noqa: BLE001 - 配置对象形状不对按默认
+            return cls.VOLUME_SIZE
+        if isinstance(raw, bool):
+            return cls.VOLUME_SIZE
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return cls.VOLUME_SIZE
+        return value if 10 <= value <= 500 else cls.VOLUME_SIZE
 
     # ===== 领域事件出口（v3 §2.3）=====
 
@@ -428,8 +451,8 @@ class MemoryManager:
     # ===== 卷级摘要管理 =====
 
     def _chapter_to_volume(self, chapter_num: int) -> int:
-        """章节号转卷号 (每100章一卷)"""
-        return (chapter_num - 1) // self.VOLUME_SIZE + 1
+        """章节号转卷号（每卷 `self.volume_size` 章，配置 `chapters_per_volume`）"""
+        return (chapter_num - 1) // self.volume_size + 1
 
     def save_volume_summary(self, volume_num: int, summary: str):
         """保存卷级摘要"""
@@ -450,8 +473,8 @@ class MemoryManager:
 
     def auto_generate_volume_summary(self, volume_num: int, ai_client=None):
         """自动生成卷级摘要（汇总该卷所有章节摘要）"""
-        start_ch = (volume_num - 1) * self.VOLUME_SIZE + 1
-        end_ch = volume_num * self.VOLUME_SIZE
+        start_ch = (volume_num - 1) * self.volume_size + 1
+        end_ch = volume_num * self.volume_size
 
         summaries = []
         for ch_num in range(start_ch, end_ch + 1):
@@ -525,7 +548,7 @@ class MemoryManager:
         # 更新记忆评分
         self._update_score(f"chapter_{chapter_num:05d}", "summary", importance=8)
         # 检查是否需要自动生成卷级摘要
-        if chapter_num % self.VOLUME_SIZE == 0:
+        if chapter_num % self.volume_size == 0:
             vol = self._chapter_to_volume(chapter_num)
             self.auto_generate_volume_summary(vol)
 

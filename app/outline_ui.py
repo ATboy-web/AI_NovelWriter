@@ -8,6 +8,7 @@ import tkinter as tk
 
 from app import UIStyle, dialogs
 
+from .application import chapter_file_name
 from .token_estimator import format_tokens
 
 
@@ -462,7 +463,7 @@ class OutlineUIMixin:
                 self.current_chapter = idx + 1
 
                 chapters_dir = self.current_novel_dir / "chapters"
-                chapter_file = chapters_dir / f"chapter_{self.current_chapter:04d}.txt"
+                chapter_file = chapters_dir / chapter_file_name(self.current_chapter)
 
                 if chapter_file.exists():
                     content = chapter_file.read_text(encoding="utf-8")

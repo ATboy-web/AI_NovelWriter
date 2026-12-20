@@ -56,21 +56,22 @@ __all__ = [
     "TOPIC_CONFIG_CHANGED",
     "TOPIC_FORESHADOW_CHANGED",
     "TOPIC_NOVEL_CLOSED",
+    "TOPIC_NOVEL_META_CHANGED",
     "TOPIC_NOVEL_OPENED",
     "TOPIC_OUTLINE_CHANGED",
     "TOPIC_TIMELINE_CHANGED",
 ]
 
-#: 订阅全部主题（通配）。用于面板宿主统一转发，见 `app/ui/panels/host.py`。
+#: 订阅全部主题（通配）。用于测试与需要"任何事件都监听"的调试订阅（当前无面板用）。
 WILDCARD = "*"
 
 # ---- 领域事件主题（v3 §2.3 表）------------------------------------------------
 #: 打开/关闭小说 —— 全部面板刷新到新小说
 TOPIC_NOVEL_OPENED = "novel.opened"
 TOPIC_NOVEL_CLOSED = "novel.closed"
-#: 章节保存（`chapter_ui` 保存 / `finalize_chapter`）
+#: 章节保存（保存路径：`chapter_ui` 手动/自动保存 + AI 生成落盘，均经 `_announce_chapter_saved`）
 TOPIC_CHAPTER_SAVED = "chapter.saved"
-#: 大纲写盘（`NovelStore.write_outline`）
+#: 大纲写盘（`NovelStore.write_outline / append_outline / update_outline_chapter`）
 TOPIC_OUTLINE_CHANGED = "outline.changed"
 #: 角色写盘成功（`memory_manager.save_characters` 之后）
 TOPIC_CHARACTER_CHANGED = "character.changed"
@@ -84,8 +85,10 @@ TOPIC_BIOGRAPHY_GENERATED = "biography.generated"
 TOPIC_AI_USAGE = "ai.usage"
 #: 设置已保存
 TOPIC_CONFIG_CHANGED = "config.changed"
+#: 作品元数据写盘（`NovelStore.write_meta / update_meta`）
+TOPIC_NOVEL_META_CHANGED = "novel.meta_changed"
 
-#: 全部已知主题。宿主用它一次性订阅（未列入的临时主题仍可正常收发，只是不会被自动转发）
+#: 全部已知主题（供文档/测试枚举；宿主只精确订阅了 `novel.opened`，见 `host._attach_host_events`）
 ALL_TOPICS: tuple[str, ...] = (
     TOPIC_NOVEL_OPENED,
     TOPIC_NOVEL_CLOSED,
@@ -97,6 +100,7 @@ ALL_TOPICS: tuple[str, ...] = (
     TOPIC_BIOGRAPHY_GENERATED,
     TOPIC_AI_USAGE,
     TOPIC_CONFIG_CHANGED,
+    TOPIC_NOVEL_META_CHANGED,
 )
 
 

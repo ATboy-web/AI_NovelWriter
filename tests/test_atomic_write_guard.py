@@ -59,8 +59,6 @@ ALLOWED_RAW_WRITES: tuple[tuple[str, str, str], ...] = (
     ("note_manager.py", "open(self.project_note_file", "工程笔记"),
     ("note_manager.py", "open(note_file", "文档笔记"),
     ("performance_monitor.py", "open(filepath,", "性能采样落盘"),
-    ("timeline_ui.py", "(branch_dir /", "分支小说的 meta/outline（新建产物）"),
-    ("timeline_ui.py", "ch_file.write_text(", "分支小说章节（新建产物）"),
     ("timeline_ui.py", "main_file.write_text(", "初始化空世界线（仅文件不存在时）"),
     ("mcp_panel.py", "path.write_text(", "创建示例配置文件"),
 )

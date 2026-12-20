@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import filedialog
 
 from app import dialogs
-from app.application import SaveChapter
+from app.application import SaveChapter, SaveChapterResult, chapter_file_name
 from app.events import TOPIC_CHAPTER_SAVED
 
 
@@ -17,20 +17,15 @@ class ChapterUIMixin:
     """章节层：章节显示/保存/切换/导出/选择器"""
 
     def _announce_chapter_saved(self, chapter_num: int, content: str):
-        """广播 `chapter.saved`（v3 §2.3）。
+        """广播 `chapter.saved`（v3 §2.3），载荷复用 `SaveChapterResult.event_payload`。
 
-        这一个事件同时驱动四件事：时间线抽事件、用量面板更新该章 token、
-        角色面板刷新"出现章"、记忆可视化刷新。发布方不需要知道有谁在听 ——
-        将来加第 5 个消费者时，这里一行都不用改。
+        当前订阅方：插画面板（重扫可出图场景）、时间线面板（重读事件）、回炉面板（重载队列）。
+        发布方不需要知道有谁在听 —— 将来加第 5 个消费者时，这里一行都不用改。
         """
-        self._publish_event(
-            TOPIC_CHAPTER_SAVED,
-            {
-                "novel_dir": str(self.current_novel_dir or ""),
-                "chapter": chapter_num,
-                "words": len(content or ""),
-            },
+        payload = SaveChapterResult(ok=True, chapter=int(chapter_num), words=len(content or "")).event_payload(
+            str(self.current_novel_dir or "")
         )
+        self._publish_event(TOPIC_CHAPTER_SAVED, payload)
 
     def _display_chapter(self, num, title, content):
         """显示章节内容（线程安全）"""
@@ -120,7 +115,12 @@ class ChapterUIMixin:
             return
         # 与 `_save_chapter` 共用**同一条落盘路径**（`application.SaveChapter`）——
         # 自动保存与手动保存写法不同，是历史上"两个写入方"事故的根源。
-        SaveChapter().execute(self.current_novel_dir, self.current_chapter, content)
+        result = SaveChapter().execute(self.current_novel_dir, self.current_chapter, content)
+        if not result.ok:
+            # 自动保存失败（空内容/非法章号/无目录）不拦切章，但必须留痕：
+            # 之前这里丢弃返回值，章节没写进去用户也看不到任何提示。
+            self._log(f"第{self.current_chapter}章自动保存失败：{result.reason}")
+            return
         self._announce_chapter_saved(self.current_chapter, content)
         self._log(f"第{self.current_chapter}章已自动保存")
 
@@ -131,7 +131,7 @@ class ChapterUIMixin:
 
         chapter_info = self.outline[ch_num - 1]
         chapters_dir = self.current_novel_dir / "chapters"
-        chapter_file = chapters_dir / f"chapter_{ch_num:04d}.txt"
+        chapter_file = chapters_dir / chapter_file_name(ch_num)
 
         if chapter_file.exists():
             content = chapter_file.read_text(encoding="utf-8")

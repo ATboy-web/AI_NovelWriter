@@ -23,7 +23,7 @@ from .layout_store import save_layout
 from .lineage_meta import parent_candidates, write_lineage_record
 from .list_branches import BranchRow, ListBranches
 from .long_chapter import GenerateLongChapter
-from .save_chapter import SaveChapter, SaveChapterResult
+from .save_chapter import SaveChapter, SaveChapterResult, chapter_file_name
 from .timeline_events import append_extracted_events, known_characters
 from .writing_stages import AnalyzePlot, EvaluateReview, GenerateDraft, ReviseDraft, StageDeps
 
@@ -46,6 +46,7 @@ __all__ = [
     "StageDeps",
     "UpdateCharacterProgression",
     "append_extracted_events",
+    "chapter_file_name",
     "create_branch",
     "known_characters",
     "parent_candidates",

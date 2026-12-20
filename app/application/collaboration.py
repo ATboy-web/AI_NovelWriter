@@ -22,9 +22,10 @@ mock 只到 `ai.chat` 一层，五个阶段全真跑。
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Tuple
 
 from loguru import logger
 
@@ -38,7 +39,7 @@ from app.application.phase_timer import (
     PhaseTimer,
 )
 
-__all__ = ["CollaborationDeps", "GenerateWithCollaboration", "emit_chapter_timing"]
+__all__ = ["CollaborationDeps", "GenerateWithCollaboration", "consistency_findings", "emit_chapter_timing"]
 
 
 def get_diagnostic_logger():
@@ -86,6 +87,34 @@ class CollaborationDeps:
     fitness_threshold: float | None = None
     #: 是否允许确定性文风体检的 critical 级结论阻断通过（默认关）
     prose_lint_block: bool = False
+
+
+_CONSISTENCY_COUNTS_RE = re.compile(r"结果：(\d+)\s*条疑似冲突\s*/\s*(\d+)\s*条待核对")
+_CONSISTENCY_INFO_RE = re.compile(r"提示：(\d+)\s*条")
+
+
+def consistency_findings(tool_result: Any) -> Tuple[bool, str]:
+    """解析 `check_consistency` 工具的返回值，返回 `(是否有需处理的问题, 报告文本)`。
+
+    `ToolRegistry` 把工具函数包成 `{"success": True, "result": <format_issues 文本>}`，
+    失败时是 `{"success": False, "error": ...}`。这里只读**报告头部的计数**
+    判断有没有问题 —— 工具被跳过（没有作品目录）、检查器抛错、未发现矛盾
+    都不算审校问题，不能把它们当成 issue 塞进修订意见里。
+    """
+    if not isinstance(tool_result, dict):
+        return False, ""
+    if not tool_result.get("success"):
+        detail = tool_result.get("error") or tool_result.get("reason") or "未知错误"
+        return False, str(detail)
+    report = tool_result.get("result")
+    if not isinstance(report, str) or not report.strip():
+        return False, ""
+    match = _CONSISTENCY_COUNTS_RE.search(report)
+    if match is None:
+        return False, report
+    info = _CONSISTENCY_INFO_RE.search(report)
+    total = int(match.group(1)) + int(match.group(2)) + (int(info.group(1)) if info else 0)
+    return total > 0, report
 
 
 def emit_chapter_timing(chapter_num: int, timer: PhaseTimer, review: Any, content: str, threshold: int) -> None:
@@ -231,8 +260,24 @@ class GenerateWithCollaboration:
                 self.deps.log("[Editor] ⚠️ 审校返回的不是 JSON 对象，本轮按「评审失败」处理")
                 review = {"overall_score": None, "issues": [], "suggestions": []}
 
-            # 工具调用: 一致性检查（传章号：工具按配置阈值跑完整检查，见 W1/W2 接线）
-            self.deps.call_tool("check_consistency", content=content[:500], chapter=chapter_num)
+            # 工具调用: 一致性检查（传全文 + 章号：工具按配置阈值跑完整检查，见 W1/W2 接线）
+            # ❗ 传入的是**全文** `content` 而不是截断样本：句式规则、死亡角色再出场、
+            # 时间线倒退等都是正文级判定，只给前 500 字等于把 500 字之后的问题全部放过。
+            # 返回的 `issues` 以前被直接丢弃（纯语句调用）；现在并进本轮审校意见，
+            # 让下一轮修订与审校记录能看到确定性规则的结论。
+            tool_result = self.deps.call_tool("check_consistency", content=content, chapter=chapter_num)
+            found, report = consistency_findings(tool_result)
+            if isinstance(tool_result, dict) and not tool_result.get("success"):
+                self.deps.log(f"[工具] 一致性检查未执行：{report}")
+                self.deps.record_conversation("Tool", "error", f"check_consistency 失败：{report[:200]}")
+            elif found:
+                issues_bucket = review.get("issues")
+                if not isinstance(issues_bucket, list):
+                    issues_bucket = []
+                    review["issues"] = issues_bucket
+                issues_bucket.append(f"[一致性检查]\n{report}")
+                self.deps.log("[一致性检查] 发现需处理的问题，已并入本轮审校 issues")
+                self.deps.record_conversation("Tool", "consistency", report[:300])
 
             # 调用写作技能: 去AI味检查
             slop_issues = self.deps.call_anti_slop_check(content)

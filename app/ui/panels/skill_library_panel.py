@@ -32,6 +32,7 @@ from typing import Any, Optional
 from loguru import logger
 
 from app import dialogs
+from app.application import chapter_file_name
 from app.async_runner import BackgroundRunner
 from app.skill_library import (
     LEVEL_LABELS,
@@ -762,7 +763,7 @@ class SkillLibraryPanel(BasePanel):
         novel_dir = getattr(app, "current_novel_dir", None) if app is not None else None
         chapter = getattr(app, "current_chapter", 0) if app is not None else 0
         if novel_dir:
-            path = Path(novel_dir) / "chapters" / f"chapter_{int(chapter or 0):04d}.txt"
+            path = Path(novel_dir) / "chapters" / chapter_file_name(int(chapter or 0))
             try:
                 return path.read_text(encoding="utf-8", errors="replace")
             except OSError as exc:

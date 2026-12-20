@@ -29,10 +29,15 @@ from typing import Any
 
 from app.storage import atomic_write_text
 
-__all__ = ["SaveChapter", "SaveChapterResult"]
+__all__ = ["SaveChapter", "SaveChapterResult", "CHAPTER_FILE_FMT", "chapter_file_name"]
 
-#: 章节文件命名（全仓唯一来源，别再各处拼 `chapter_{n:04d}.txt`）
+#: 章节文件命名（全仓唯一来源：写用 `SaveChapter`，读用 `chapter_file_name`）
 CHAPTER_FILE_FMT = "chapter_{:04d}.txt"
+
+
+def chapter_file_name(chapter_num: int) -> str:
+    """第 `chapter_num` 章的正文文件名（读写共用，别再各处拼 `chapter_{n:04d}.txt`）。"""
+    return CHAPTER_FILE_FMT.format(int(chapter_num))
 
 
 @dataclass
@@ -74,7 +79,7 @@ class SaveChapter:
             # "还没写" 与 "被清空"），而用户在面板上点"保存"显然不是这个意思。
             return SaveChapterResult(ok=False, chapter=chapter, reason="没有可保存的内容")
 
-        target = Path(novel_dir) / "chapters" / CHAPTER_FILE_FMT.format(chapter)
+        target = Path(novel_dir) / "chapters" / chapter_file_name(chapter)
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, text)
 

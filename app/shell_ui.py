@@ -88,7 +88,7 @@ class ShellMixin:
             ("导出", self._export_txt, "ghost"),
             ("格式转换", self._show_format_converter, "ghost"),
             ("插入图片", self._insert_image, "ghost"),
-            ("云端同步", self._cloud_sync, "ghost"),
+            ("云端上传/下载", self._cloud_sync, "ghost"),
             ("设置", self._show_settings, "secondary"),
         ):
             button = ui_kit.button(nav_frame, text, cmd, kind=kind, padx=10, pady=5)
@@ -1255,6 +1255,15 @@ class ShellMixin:
     def _on_close(self):
         """关闭应用"""
         if dialogs.askyesno("确认", "确定要退出吗？"):
+            # 面板宿主收尾：取消总线订阅、关掉独立窗口、让面板 detach（`on_hide`）。
+            # 独立顶层窗口不随主窗口销毁，漏掉这步会把进程拖在后台；将来面板在
+            # `on_hide` 里停定时器/释放资源时，这步更是必须。收尾失败不阻止退出。
+            host = getattr(self, "panel_host", None)
+            if host is not None:
+                try:
+                    host.detach_all()
+                except Exception as e:  # noqa: BLE001 - 退出流程不得因收尾异常卡住
+                    logger.debug(f"[退出] 面板收尾失败（忽略）: {type(e).__name__}: {e}")
             self._flush_performance_report()
             self.root.destroy()
 

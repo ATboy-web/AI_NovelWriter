@@ -538,7 +538,7 @@ def check_dormant_foreshadow(
                 chapter=chapter,
                 note="长线伏笔超过阈值未回收，可能是被遗忘的线索，也可能是有意延后",
                 rule_id=rules.RULE_DORMANT_FORESHADOW,
-                suggestion="在后续章节安排回收；若已放弃，请在伏笔账本里标记为 abandoned",
+                suggestion="在后续章节安排回收；已回收的伏笔由情节分析的 resolved 自动结清，长期不用可忽略本条",
             )
         )
     return issues

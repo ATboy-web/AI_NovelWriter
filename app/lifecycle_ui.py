@@ -18,7 +18,8 @@ from app import AIClient, ImageGenerator, MemoryManager, NoteManager, NovelAgent
 from app.async_runner import safe_after
 from app.events import TOPIC_CONFIG_CHANGED, TOPIC_NOVEL_CLOSED, TOPIC_NOVEL_OPENED
 from app.genres import get_genre_registry
-from app.storage import atomic_write_json, atomic_write_text
+from app.novel_store import NovelStore
+from app.storage import atomic_write_text
 
 
 class NovelLifecycleMixin:
@@ -542,13 +543,13 @@ class NovelLifecycleMixin:
                 "created_at": datetime.now().isoformat(),
                 "template": template_name if template_name != "无" else None,
             }
-            atomic_write_json(novel_dir / "meta.json", meta)
+            NovelStore(novel_dir, events=getattr(self, "events", None)).write_meta(meta)
 
             # 初始化
             self.current_novel_dir = novel_dir
             self._bind_usage_novel(novel_dir)
             self._announce_novel_opened(novel_dir)
-            self.memory = MemoryManager(novel_dir)
+            self.memory = MemoryManager(novel_dir, config=self.config)
             self.memory.set_event_sink(getattr(self, "events", None))
             self.agent = NovelAgent(self.ai_client, self.memory, log_callback=self._log, config=self.config)
             self.note_manager = NoteManager(novel_dir=novel_dir, config=self.config)
@@ -680,7 +681,7 @@ class NovelLifecycleMixin:
             return
 
         try:
-            self.memory = MemoryManager(novel_dir)
+            self.memory = MemoryManager(novel_dir, config=self.config)
             self.memory.set_event_sink(getattr(self, "events", None))
             self._log("MemoryManager初始化成功")
         except Exception as e:
@@ -976,7 +977,7 @@ class NovelLifecycleMixin:
                 "original_novel": str(self.current_novel_dir),
                 "original_title": original_meta.get("title", ""),
             }
-            atomic_write_json(novel_dir / "meta.json", sequel_meta)
+            NovelStore(novel_dir, events=getattr(self, "events", None)).write_meta(sequel_meta)
 
             # 复制原著的世界观和角色设定
             orig_memory = self.current_novel_dir / "memory"
@@ -1005,7 +1006,7 @@ class NovelLifecycleMixin:
             self.current_novel_dir = novel_dir
             self._bind_usage_novel(novel_dir)
             self._announce_novel_opened(novel_dir)
-            self.memory = MemoryManager(novel_dir)
+            self.memory = MemoryManager(novel_dir, config=self.config)
             self.memory.set_event_sink(getattr(self, "events", None))
             self.agent = NovelAgent(self.ai_client, self.memory, log_callback=self._log, config=self.config)
             self.note_manager = NoteManager(novel_dir=novel_dir, config=self.config)
@@ -1162,7 +1163,7 @@ class NovelLifecycleMixin:
                 "original_title": original_meta.get("title", ""),
                 "selected_characters": selected_chars,
             }
-            atomic_write_json(novel_dir / "meta.json", spinoff_meta)
+            NovelStore(novel_dir, events=getattr(self, "events", None)).write_meta(spinoff_meta)
 
             # 复制世界观设定
             orig_memory = self.current_novel_dir / "memory"
@@ -1195,7 +1196,7 @@ class NovelLifecycleMixin:
             self.current_novel_dir = novel_dir
             self._bind_usage_novel(novel_dir)
             self._announce_novel_opened(novel_dir)
-            self.memory = MemoryManager(novel_dir)
+            self.memory = MemoryManager(novel_dir, config=self.config)
             self.memory.set_event_sink(getattr(self, "events", None))
             self.agent = NovelAgent(self.ai_client, self.memory, log_callback=self._log, config=self.config)
             self.note_manager = NoteManager(novel_dir=novel_dir, config=self.config)
@@ -1563,12 +1564,18 @@ class NovelLifecycleMixin:
 
         context_var = tk.BooleanVar(value=self.config.get("smart_context", True))
         tk.Checkbutton(
-            agent_frame, text="智能上下文管理（防止章节过多卡死）", variable=context_var, font=UIStyle.font("body")
+            agent_frame,
+            text="智能上下文管理（关闭后跳过语义检索，长篇更流畅）",
+            variable=context_var,
+            font=UIStyle.font("body"),
         ).pack(anchor=tk.W, pady=3)
 
         summary_var = tk.BooleanVar(value=self.config.get("auto_summary", True))
         tk.Checkbutton(
-            agent_frame, text="自动生成章节摘要（改善上下文连贯性）", variable=summary_var, font=UIStyle.font("body")
+            agent_frame,
+            text="自动生成章节摘要（关闭后摘要改用正文截断）",
+            variable=summary_var,
+            font=UIStyle.font("body"),
         ).pack(anchor=tk.W, pady=3)
 
         # ===== 保存 =====

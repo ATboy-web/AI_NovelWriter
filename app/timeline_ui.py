@@ -12,8 +12,10 @@ from tkinter import ttk
 from loguru import logger
 
 from app import UIStyle, dialogs
+from app.application import SaveChapter, chapter_file_name
 from app.application.create_branch import create_branch, write_branch_meta
 from app.async_runner import safe_after
+from app.novel_store import NovelStore
 from app.storage import atomic_write_text
 
 
@@ -473,7 +475,7 @@ class TimelineMixin:
         br = all_branches[idx]
 
         chapter_num = br["chapter"]
-        chapter_file = self.current_novel_dir / "chapters" / f"chapter_{chapter_num:04d}.txt"
+        chapter_file = self.current_novel_dir / "chapters" / chapter_file_name(chapter_num)
 
         def run():
             try:
@@ -658,9 +660,9 @@ class TimelineMixin:
                     self._log("[分支创作] 大纲为空")
                     return
 
-                (branch_dir / "outline.json").write_text(
-                    json.dumps(outline, indent=2, ensure_ascii=False), encoding="utf-8"
-                )
+                # 分支大纲走 NovelStore（原子写 + 轮转 .bak + 发 outline.changed）：
+                # 此前是裸 `write_text`，写坏既无备份也无事件。
+                NovelStore(branch_dir, events=getattr(self, "events", None)).write_outline(outline)
 
                 self._log(f"[分支创作] 大纲生成完成: {len(outline)}章")
 
@@ -673,7 +675,7 @@ class TimelineMixin:
                 # 初始化分支MemoryManager
                 from app.memory_manager import MemoryManager
 
-                branch_mem = MemoryManager(branch_dir)
+                branch_mem = MemoryManager(branch_dir, config=getattr(self, "config", None))
 
                 meta = self._get_meta()
                 genre = meta.get("genre", "玄幻")
@@ -700,8 +702,11 @@ class TimelineMixin:
                     if not content:
                         content = f"（第{ch_num}章生成失败）"
 
-                    ch_file = branch_dir / "chapters" / f"chapter_{ch_num:04d}.txt"
-                    ch_file.write_text(f"# 分支第{i + 1}章: {title}\n\n{content}", encoding="utf-8")
+                    # 分支正文同样走 SaveChapter（原子写 + 空内容拒绝）；
+                    # 分支是另一部作品，**不**广播当前作品的 `chapter.saved`。
+                    saved = SaveChapter().execute(branch_dir, ch_num, f"# 分支第{i + 1}章: {title}\n\n{content}")
+                    if not saved.ok:
+                        logger.warning(f"[分支] 第{ch_num}章落盘失败：{saved.reason}")
 
                     # 定稿流程：摘要 + 角色成长 + 角色检测
                     if self.agent:

@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
+from .events import TOPIC_NOVEL_META_CHANGED, TOPIC_OUTLINE_CHANGED
 from .storage import (
     STATUS_CORRUPT,
     atomic_write_json,
@@ -110,7 +111,7 @@ class NovelStore:
         path = self.meta_path
         with _lock_for(path):
             atomic_write_json(path, meta, backup=True)
-        self._publish("novel.meta_changed", {"path": str(path), "meta": dict(meta)})
+        self._publish(TOPIC_NOVEL_META_CHANGED, {"path": str(path), "meta": dict(meta)})
         return path
 
     def update_meta(self, changes: Optional[dict] = None, **kwargs) -> dict:
@@ -126,7 +127,7 @@ class NovelStore:
             meta = self.read_meta()
             meta.update(patch)
             atomic_write_json(path, meta, backup=True)
-        self._publish("novel.meta_changed", {"path": str(path), "changed": sorted(patch)})
+        self._publish(TOPIC_NOVEL_META_CHANGED, {"path": str(path), "changed": sorted(patch)})
         return meta
 
     # ------------------------------------------------------------ outline
@@ -149,7 +150,7 @@ class NovelStore:
         path = self.outline_path
         with _lock_for(path):
             atomic_write_json(path, outline, backup=True)
-        self._publish("outline.changed", {"path": str(path), "count": len(outline)})
+        self._publish(TOPIC_OUTLINE_CHANGED, {"path": str(path), "count": len(outline)})
         return path
 
     def append_outline(self, chapters: List[dict]) -> List[dict]:
@@ -161,7 +162,7 @@ class NovelStore:
             outline = self.read_outline()
             outline.extend(chapters)
             atomic_write_json(path, outline, backup=True)
-        self._publish("outline.changed", {"path": str(path), "count": len(outline)})
+        self._publish(TOPIC_OUTLINE_CHANGED, {"path": str(path), "count": len(outline)})
         return outline
 
     def update_outline_chapter(self, chapter_num: int, changes: dict) -> List[dict]:
@@ -179,7 +180,7 @@ class NovelStore:
                 atomic_write_json(path, outline, backup=True)
             else:
                 return outline
-        self._publish("outline.changed", {"path": str(path), "chapter": chapter_num})
+        self._publish(TOPIC_OUTLINE_CHANGED, {"path": str(path), "chapter": chapter_num})
         return outline
 
     # ------------------------------------------------------------ 通用

@@ -54,6 +54,7 @@ from app.application.import_book import (
     load_receipt,
 )
 from app.async_runner import BackgroundRunner
+from app.events import TOPIC_NOVEL_CLOSED, TOPIC_NOVEL_OPENED
 from app.ui_style import UIStyle
 
 from . import ui_kit
@@ -255,7 +256,7 @@ class ImportPanel(BasePanel):
     description = "从旧书文件抽取角色 / 世界观 / 时间线，先落待审回执，逐条批准后才写入作品库"
 
     #: 切书要重读回执（回执保存在作品目录下，属于作品级状态）
-    topics_of_interest = ("novel.opened", "novel.closed")
+    topics_of_interest = (TOPIC_NOVEL_OPENED, TOPIC_NOVEL_CLOSED)
 
     # ------------------------------------------------------------------ 宿主访问
     # ❗ 原生面板不能假设宿主已绑定（自动化测试用 app=None），一律走 getattr 兜底。

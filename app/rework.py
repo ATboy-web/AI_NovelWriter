@@ -82,6 +82,7 @@ from .domain.rework import (
     title_is_placeholder,
     validate_transition,
 )
+from .application import chapter_file_name
 from .storage import atomic_write_json, atomic_write_text
 from .text_stats import count_hanzi
 
@@ -239,7 +240,7 @@ def default_rework_dir(novel_dir: Any) -> Optional[Path]:
 
 
 def _chapter_path(novel_dir: Path, chapter: int) -> Path:
-    return Path(novel_dir) / "chapters" / f"chapter_{chapter:04d}.txt"
+    return Path(novel_dir) / "chapters" / chapter_file_name(chapter)
 
 
 def _read_chapter(novel_dir: Path, chapter: int) -> str:

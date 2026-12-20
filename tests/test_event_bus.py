@@ -26,6 +26,7 @@ from app.events import (
     TOPIC_CONFIG_CHANGED,
     TOPIC_FORESHADOW_CHANGED,
     TOPIC_NOVEL_CLOSED,
+    TOPIC_NOVEL_META_CHANGED,
     TOPIC_NOVEL_OPENED,
     TOPIC_OUTLINE_CHANGED,
     TOPIC_TIMELINE_CHANGED,
@@ -353,7 +354,7 @@ class TestTopicConstants:
         assert not missing, f"这些主题没有进 ALL_TOPICS：{missing}"
 
     def test_roadmap_topics_are_all_present(self):
-        """ROADMAP §2.3 的 9 个主题一个不少，加上 W1 的伏笔账本变更主题。"""
+        """ROADMAP §2.3 的 9 个主题、W1 的伏笔账本变更、NovelStore 的元数据写盘主题。"""
         assert set(ALL_TOPICS) == {
             TOPIC_NOVEL_OPENED,
             TOPIC_NOVEL_CLOSED,
@@ -365,6 +366,7 @@ class TestTopicConstants:
             TOPIC_BIOGRAPHY_GENERATED,
             TOPIC_AI_USAGE,
             TOPIC_CONFIG_CHANGED,
+            TOPIC_NOVEL_META_CHANGED,
         }
 
     def test_topic_values_are_domain_named(self):

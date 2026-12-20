@@ -36,6 +36,7 @@ from loguru import logger
 from app.async_runner import BackgroundRunner, CancelToken
 from app.bulk_rewrite import BulkProgress, BulkRewriter
 from app.dialogs import askyesno, show_text
+from app.events import TOPIC_CHAPTER_SAVED, TOPIC_NOVEL_CLOSED, TOPIC_NOVEL_OPENED
 from app.rework import (
     MAX_ATTEMPTS,
     REASON_LABELS,
@@ -71,7 +72,7 @@ class ReworkPanel(BasePanel):
     description = "扫描低质量章节，打回重写流程；保留原文与历史版本，可审核、定稿或废弃"
 
     #: 章节保存后队列可能变化（章号/内容）；切书也要重载
-    topics_of_interest = ("chapter.saved", "novel.opened", "novel.closed")
+    topics_of_interest = (TOPIC_CHAPTER_SAVED, TOPIC_NOVEL_OPENED, TOPIC_NOVEL_CLOSED)
 
     # ------------------------------------------------------------------ 状态
 

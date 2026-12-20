@@ -48,6 +48,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
+from .application import chapter_file_name
 from .async_runner import CancelledError, CancelToken
 from .parsing import split_paragraphs as _split_paragraphs
 from .parsing import split_title as _split_title
@@ -402,7 +403,7 @@ class BulkRewriter:
     def _prev_tail(self, chapter: int) -> str:
         if self.chapters_dir is None:
             return ""
-        prev = self.chapters_dir / f"chapter_{chapter - 1:04d}.txt"
+        prev = self.chapters_dir / chapter_file_name(chapter - 1)
         if not prev.is_file():
             return ""
         try:
@@ -602,7 +603,7 @@ class BulkRewriter:
             return "failed"
         self.out_dir.mkdir(parents=True, exist_ok=True)
         payload = (title + "\n\n" + new_body) if title else new_body
-        target = self.out_dir / f"chapter_{chapter:04d}.txt"
+        target = self.out_dir / chapter_file_name(chapter)
         try:
             # 原子写：半章文件比"没写"更危险 —— 它看起来像完成了，
             # 用户可能直接拿去用，而段落只到一半。

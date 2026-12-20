@@ -162,17 +162,75 @@ class PanelHost:
     # ------------------------------------------------------------------ 宿主自身的订阅
 
     def _attach_host_events(self) -> None:
-        """宿主自己订阅 `novel.opened`：换书后重建**当前可见**面板。
+        """宿主自己订阅的领域事件：换书重建面板 + 低频数据变更联动。
 
-        为什么由宿主管而不是每个面板各管：换书时旧小说的数据全部失效，
-        重建是唯一正确的动作，而"当前可见"是宿主才知道的信息。
-        未显示的面板不需要处理 —— 它们下次被显示时 `on_show()` 会重建。
+        - `novel.opened`：旧书数据失效，重建当前可见面板（未显示的面板靠 `on_show()`）；
+        - `outline.changed`：让主界面的章节大纲选择器同步（任何写入方都会触发）；
+        - `config.changed`：刷新状态栏（服务商/模型/密钥状态可能已变）；
+        - `foreshadow.changed`：回收/放弃伏笔时在运行日志里留一行（新增不刷屏）；
+        - `biography.generated`：刷新角色卡片（传记生成会回写角色档案）。
         """
         if self.bus is None:
             return
-        from app.events import TOPIC_NOVEL_OPENED
+        from app.events import (
+            TOPIC_BIOGRAPHY_GENERATED,
+            TOPIC_CONFIG_CHANGED,
+            TOPIC_FORESHADOW_CHANGED,
+            TOPIC_NOVEL_OPENED,
+            TOPIC_OUTLINE_CHANGED,
+        )
 
         self._subscriptions.append(self.bus.subscribe(TOPIC_NOVEL_OPENED, self._on_novel_opened))
+        self._subscriptions.append(self.bus.subscribe(TOPIC_OUTLINE_CHANGED, self._on_outline_changed))
+        self._subscriptions.append(self.bus.subscribe(TOPIC_CONFIG_CHANGED, self._on_config_changed))
+        self._subscriptions.append(self.bus.subscribe(TOPIC_FORESHADOW_CHANGED, self._on_foreshadow_changed))
+        self._subscriptions.append(self.bus.subscribe(TOPIC_BIOGRAPHY_GENERATED, self._on_biography_generated))
+
+    def _on_outline_changed(self, _topic: str, _payload: Any = None) -> None:
+        """大纲写盘后刷新主界面大纲列表（应用没有该钩子时静默跳过）。"""
+        refresh = getattr(self.app, "_refresh_outline_list", None)
+        if not callable(refresh):
+            return
+        try:
+            refresh()
+        except Exception as e:  # noqa: BLE001 - 联动失败不得把写盘方带崩
+            logger.debug(f"[panel_host] 刷新大纲列表失败（忽略）: {type(e).__name__}: {e}")
+
+    def _on_config_changed(self, _topic: str, _payload: Any = None) -> None:
+        """设置保存后刷新状态栏（应用没有该钩子时静默跳过）。"""
+        update = getattr(self.app, "_update_status", None)
+        if not callable(update):
+            return
+        try:
+            update()
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug(f"[panel_host] 刷新状态栏失败（忽略）: {type(e).__name__}: {e}")
+
+    def _on_biography_generated(self, _topic: str, _payload: Any = None) -> None:
+        """传记生成后会回写角色档案 ⇒ 刷新角色卡片/列表（应用没有该钩子时静默跳过）。"""
+        refresh = getattr(self.app, "_update_char_display", None)
+        if not callable(refresh):
+            return
+        try:
+            refresh()
+        except Exception as e:  # noqa: BLE001 - 联动失败不得影响传记结果
+            logger.debug(f"[panel_host] 刷新角色显示失败（忽略）: {type(e).__name__}: {e}")
+
+    def _on_foreshadow_changed(self, _topic: str, payload: Any = None) -> None:
+        """伏笔被回收/放弃时记一行日志；新增入账不刷屏（每章可能多条）。"""
+        if not isinstance(payload, dict):
+            return
+        event = str(payload.get("event") or "")
+        if event not in ("resolved", "abandoned"):
+            return
+        item = payload.get("item") if isinstance(payload.get("item"), dict) else {}
+        text = str(item.get("text") or "").strip()
+        label = "已回收" if event == "resolved" else "已放弃"
+        try:
+            if text:
+                self._log(f"[伏笔]{label}：{text[:60]}")
+        except Exception as e:  # noqa: BLE001 - 日志失败不得影响事件派发
+            logger.debug(f"[panel_host] 记录伏笔变更失败（忽略）: {type(e).__name__}: {e}")
 
     def _on_novel_opened(self, _topic: str, _payload: Any = None) -> None:
         if self._current:

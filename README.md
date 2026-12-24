@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/ATboy-web/AI_NovelWriter?label=release&color=blue)](https://github.com/ATboy-web/AI_NovelWriter/releases/latest)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT%20Modified-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-9084%20passed-brightgreen.svg)](#开发)
+[![Tests](https://img.shields.io/badge/tests-9106%20passed-brightgreen.svg)](#开发)
 
 基于 AI 的长篇小说创作工坊 —— **135 类内置题材（可自定义）**、**5 Agent 协作**、
 **21 面板工作台**、**世界线分支与世代传承**、**多 AI 服务适配与用量成本统计**、
@@ -136,8 +136,11 @@
 ### 多 AI 服务与成本
 - **Provider 注册表 + 适配器**：Ollama（本地）/ OpenAI 兼容接口 / Anthropic / DeepSeek /
   智谱 GLM / Qwen / Kimi 等
-- **全模态配置**：全部内置服务商均支持多模态看图与文生图；插画面板默认 `auto` 跟随当前 AI 服务商生图
-  （也可指定任一服务商或本地 ComfyUI / SD API）。详见 `docs/MULTIMODAL_PROVIDERS.md`
+- **多模态按真实能力声明**（2026-12 逐家核实官方文档）：所有内置服务商都支持**看图**；
+  **文生图**仅 OpenAI / 智谱 GLM / 百炼（qwen、dashscope 两个入口）/ SiliconFlow / Together
+  五家平台真实可用，另含实验性 Ollama（`z-image`）与自定义服务商；DeepSeek / Kimi / MiMo / Claude / Groq
+  官方无生图接口，只会明确提示而不发请求。插画面板默认 `auto` 跟随当前 AI 服务商
+  （也可指定任一支持的服务商或本地 ComfyUI / SD API）。详见 `docs/MULTIMODAL_PROVIDERS.md`
 - **多套 API Profile**：按服务商独立保存地址与密钥，随时切换
 - **用量与成本**：token 归因与持久化、分档价目表（含缓存价与币种差异）、成本估算
 - **余额查询**：DeepSeek 支持官方余额接口；无公开余额 API 的服务商如实标注

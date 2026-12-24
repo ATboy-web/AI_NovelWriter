@@ -1,76 +1,87 @@
-# 全模态服务商与文生图配置（2026-12-20）
+# 全模态与文生图配置（2026-12-24 逐家复核版）
 
-> 结论：**所有内置 AI 服务商都按「全模态」声明并接线** —— 既能看图（`vision`），也能生图
-> （`image_generation`）；插画面板默认直接复用当前 AI 服务商生成插图，不再强制另装 ComfyUI / SD WebUI。
-> 同时保留原有本地绘图后端作为可选项。
+> **本文档已修正前一版"全部内置服务商都全模态"的错误结论。**
+> 2026-12-24 按各家**官方 API 文档**逐条核对后的结论：
+> **看图（vision）确实各家都有；但真正提供文生图接口的只有 6 家 + 2 个边缘入口。**
+> 代码已按真实能力声明（`Capabilities.image_generation` 默认 `False`），
+> 选了不支持的服务商时**在发请求前就给出可操作提示**，而不是让用户等一个 404。
 
-## 1. 能力声明（单一来源）
+## 1. 逐家核实结果
 
-`app/providers/base.py` 的 `Capabilities` 新增两位（默认均为 `True`，所有内置 `DEFAULT_SPECS` 共享）：
+| provider | 图片理解 `vision` | 文生图 | 官方生图模型（本轮核实） | 尺寸字段 / 返回格式 |
+|---|---|---|---|---|
+| `openai` | 是 | ✅ `/v1/images/generations` | `gpt-image-2.5-flare`（**`gpt-image-1` 已于 2026-10-23 下线**） | `size: "WxH"`；**不支持** `response_format`（恒返回 b64） |
+| `glm`（智谱） | 是 | ✅ `/api/paas/v4/images/generations` | `glm-image`（备选 `cogview-4-250304` / `cogview-4` / `cogview-3-flash`） | `size: "WxH"`；无 `response_format`，响应只给 `data[].url` |
+| `qwen`（通义千问） | 是 | ✅ `/compatible-mode/v1/images/generations` | `qwen-image-3.0-pro`（`qwen-image-3.0` / `2.1-pro` / `2.1-turbo`） | `size: "WxH"`；`response_format: b64_json` |
+| `dashscope`（百炼兼容） | 是 | ✅ 同上（同源入口） | `qwen-image-3.0-pro` | 同上 |
+| `siliconflow`（硅基流动） | 是 | ✅ `/v1/images/generations` | `Qwen/Qwen-Image`（另有 Kolors / MOSS-Image） | **`image_size`**（不是 `size`）；响应是 **`{"images":[{"url":...}]}`**，无 `data[]` |
+| `together` | 是 | ✅ `/v1/images/generations` | `black-forest-labs/FLUX.1-schnell`（FLUX.1 dev/pro、FLUX 2、Kontext） | **`width` / `height`**（整数）；`response_format: "base64"`（不是 `b64_json`） |
+| `ollama`（本地） | 是（llava 等） | ⚠️ 仅实验特性 | `z-image`（需支持 images 的构建；旧写的 `flux1-schnell` 不是 ollama 内模型名） | `size`；`response_format: b64_json` |
+| `custom` | 用户自定 | ✅ 可选（OpenAI 兼容） | 用户填 `img_model` | 默认 `size` |
+| `deepseek` | 是（`input_modalities: text+image`） | ❌ **无** | — 官方 `output_modalities` 只有 `text`，无 `images/*` 端点 | — |
+| `kimi`（月之暗面） | 是 | ❌ **无** | — 只有 chat / 视觉理解 / 文件 | — |
+| `mimo`（小米） | 是（全模态理解） | ❌ **无** | — 平台只有文本 + ASR/TTS | — |
+| `claude`（Anthropic） | 是 | ❌ **无** | — API 只接受图片输入，不产出图片 | — |
+| `groq` | 是 | ❌ **无** | — 11 个模型全是文本/语音 | — |
 
-| 字段 | 含义 | UI 文案 |
-|---|---|---|
-| `vision` | 多模态图片理解 | 「支持看图（多模态）」 |
-| `image_generation` | 支持文生图 | 「支持文生图」 |
+> 说明：`ollama` 的生图是上游实验分支（`z-image` ~12GB 显存），**不是**所有安装都有，
+> 因此代码里声明 `image_generation=True` 但 `note` 明确标注"实验特性"。生产环境建议用上面 6 家。
+> `custom` 保留 `True`（用户自己填的兼容网关，可能就是生图服务）。
 
-`app/ai_settings_ui.py: describe_capabilities()` 已将两位拼进服务商能力说明（设置页表单下方可见）。
+## 2. 能力声明（单一来源）
 
-## 2. 每家服务商的生图模型与端点（`app/providers/registry.py`）
+`app/providers/base.py`：
 
-| provider | 默认生图模型 `image_model` | 生图端点（由 `resolved_image_url()` 生成） |
-|---|---|---|
-| ollama（本地） | `flux1-schnell` | `http://localhost:11434/v1/images/generations`（`image_path=/v1/images/generations`） |
-| deepseek | `deepseek-v4-flash` | `https://api.deepseek.com/images/generations` |
-| glm | `cogview-4` | `https://open.bigmodel.cn/api/paas/v4/images/generations` |
-| qwen / dashscope | `qwen-image` | `https://dashscope.aliyuncs.com/compatible-mode/v1/images/generations` |
-| kimi | `kimi-k2.6` | `https://api.moonshot.cn/v1/images/generations` |
-| mimo | `mimo-v2.5` | `https://api.xiaomimimo.com/v1/images/generations` |
-| openai | `gpt-image-1` | `https://api.openai.com/v1/images/generations` |
-| claude | `claude-sonnet-5` | `https://api.anthropic.com/v1/images/generations`（鉴权 `x-api-key`） |
-| siliconflow | `Qwen/Qwen-Image` | `https://api.siliconflow.cn/v1/images/generations` |
-| together | `black-forest-labs/FLUX.1-schnell` | `https://api.together.xyz/v1/images/generations` |
-| groq | `openai/gpt-oss-120b` | `https://api.groq.com/openai/v1/images/generations` |
-| custom | 留空（回退 `img_model` / 当前 `model`） | 用户配置的 `base` + `/images/generations` |
+| 字段 | 默认 | 含义 | UI 文案（`ai_settings_ui.describe_capabilities`） |
+|---|---|---|---|
+| `vision` | `True` | 能读懂图片输入 | 「支持看图（多模态）」／「仅文本」 |
+| `image_generation` | **`False`** | 有真实文生图接口 | 「支持文生图」／「不支持文生图」 |
 
-说明：
-- `ProviderSpec` 新增 `image_path`（默认 `/images/generations`）与 `image_model`；
-  `resolved_image_url(base)` 复用 `join_url`，自动处理 `/v1` 不重复问题；
-  `resolved_image_model(fallback)` 顺序为 `image_model → 调用方 fallback → default_model`。
-- 模型名是随项目当前世代配置的默认值；可在设置页用 `img_model` 覆盖，不影响其它服务商。
-- Claude 的 Anthropic 协议与 OpenAI 兼容略有差异：这里沿用其鉴权头（`x-api-key` + `anthropic-version`）
-  与 `/v1/images/generations` 路径声明；若官方端点字段不同，只需在 `ProviderSpec(image_path=...)`
-  一处调整，不需要改生成器。
+`app/providers/registry.py` 的 `DEFAULT_SPECS` 里，只有上表 ✅ 的 6 家 + `ollama` / `custom`
+显式传 `supports=_caps(..., image_generation=True)`；其余 5 家不传（取默认 `False`）。
 
-## 3. 图像生成器解析规则（`app/image_generator.py`）
+## 3. 请求体按家拼装（`ImageGenerator._image_request_body`）
 
-- **默认 `img_provider = "auto"`**：跟随当前 `api_provider`；
-  也支持显式设为任一 provider key（如 `"openai"` / `"qwen"`）或保留 `comfyui` / `sdapi` / `disabled`。
-- 地址：`img_api_base` 显式值 → 当前服务商的 `api_base`（仅当生图 provider 与当前 AI 服务商一致）→ spec 默认 base。
-- 模型：`img_model` 显式值 → AI 服务商内置 `image_model`（或当前 `model`）→ 本地后端默认。
-- 密钥：`img_api_key` 优先；未填时且生图服务商 == 当前 AI 服务商 ⇒ 复用 `api_key`；
-  不同服务商不会把当前 Key 泄露给别家（明确提示填图片 Key 或改用 auto）。
-- 鉴权头：`AuthStyle.BEARER` → `Authorization: Bearer`；`X_API_KEY`（Claude）→ `x-api-key`；
-  并合并 `spec.default_headers`（如 `anthropic-version`）。
-- 请求：`POST {url}` JSON `{model, prompt, n:1, size:"WxH", response_format:"b64_json"}`；
-  若服务端因 `response_format` 返回 400，自动去掉该字段重试一次；
-  响应兼容 `data[0].b64_json`、`data[0].url`（二次下载）以及部分网关的 `images[0]`。
-- 失败原因进入 `ImageGenResult.error/message`（HTTP 状态 + 截断正文、缺少字段、base64 解码失败等），不会静默返回 `None`。
+| 判据 | 产出字段 |
+|---|---|
+| `spec.image_size_key == "width"`（Together） | `width` / `height` / `response_format="base64"` |
+| `spec.key in ("openai","glm","siliconflow")` | `{size 或 image_size}`，**不传** `response_format` |
+| 其余（qwen / dashscope / ollama / custom） | `{size}` + `response_format="b64_json"` |
 
-## 4. 设置界面（`app/lifecycle_ui.py` 设置 → 文生图）
+附加容错：
+- 若服务端因 `response_format` 返回 400，自动去掉该字段重试一次（兼容新老网关）。
+- 响应解析统一走 `parse_image_payload`，支持：
+  - `{"data":[{"b64_json":...}]}`、`{"data":[{"url":...}]}`
+  - `{"images":[{"url":...}]}`（硅基流动，**元素是对象而非字符串**）
+  - `{"images":["<base64>"]}`（部分兼容网关）
+  - 下载 `url` 时不带 `Authorization`（对象存储签名链接带鉴权头反而会被拒）。
 
-- 后端下拉：`auto` + 注册表全部服务商 key + `comfyui` / `sdapi` / `disabled`（动态生成，不手工维护）。
-- 新增/调整字段：
-  - `img_provider`（默认 `auto`）、`img_api_base`（留空 = 服务商默认地址）、
-    `img_model`（留空 = 内置生图模型）、**`img_api_key`**（图片专用 Key，敏感字段已加密落盘；留空 = auto 复用 AI Key）。
-  - 尺寸 `img_width/img_height` 与自动名场面检测 `auto_detect_scene` 行为不变。
-- 保存时一并落盘 `img_api_key`。
+## 4. 不支持时的行为（本轮新增）
 
-## 5. 兼容与边界
+`ImageGenerator.unsupported_message()` / `check_backend()` / `generate_result()`：
 
-- 本地 `IMAGE_BACKENDS`（ComfyUI / SD API）注册表与所有旧参数、返回契约保持兼容；
-  `img_provider` 缺省值在 `ImageGenerator` 内仍按历史 `comfyui` 处理（兼容直接构造的旧调用）；
-  真实 `DEFAULT_CONFIG` 已改为 `auto`。
-- 各服务商 `/images/generations` 的字段细节（如是否接受 `size`、是否返回 url）由其接口决定；
-  本层已覆盖 b64/url 两种响应与 `response_format` 兼容重试；如某家接口协议特殊，只在
-  `registry.DEFAULT_SPECS` 的 `image_path` / `default_headers` 或 `_generate_via_provider` 一处扩展。
-- 所有内置服务商按用户要求声明 `vision/image_generation=True`；真实调用仍受各自 API Key 权限与配额约束。
+- `spec.supports.image_generation is False` ⇒ `check_backend()` 返回
+  `ImageGenResult(ok=False, error="image_unsupported", message=...)`；
+  `generate_result()` 在**发 HTTP 请求之前**直接失败并给出可操作提示
+  （提示改选哪 6 家、或改用 ComfyUI/SD API、或设 `disabled`）。
+- 因此 `img_provider="auto"` 在当前 AI 是 deepseek 时不会静默发一次注定 404 的请求。
+
+## 5. 设置界面（`app/lifecycle_ui.py` 设置 → 文生图）
+
+- 后端下拉：`auto` + 注册表全部服务商 key + `comfyui` / `sdapi` / `disabled`（动态生成）。
+- 字段：`img_provider`（默认 `auto`）、`img_api_base`（留空 = 服务商默认地址）、
+  `img_model`（留空 = 内置生图模型）、`img_api_key`（图片专用 Key，敏感加密落盘；留空 = auto 复用 AI Key）、
+  `img_width` / `img_height`、`auto_detect_scene`。
+- 文案已改为明示「真实支持文生图: openai / glm / qwen / dashscope / siliconflow / together」
+  与「无生图接口: deepseek / kimi / mimo / claude / groq」。
+
+## 6. 复现本次核实的最省办法
+
+```bash
+# 1) 看当前配置的服务商能不能列模型（key 无效会直接 401，说明本机验证不了真实生图）
+# 2) 逐家看官方文档：/images/generations 是否存在、模型名、尺寸字段、响应形状
+# 3) 有 key 时打一次最小请求（prompt 用一个词），看返回是 data[].b64 / data[].url / images[].url
+```
+
+本次本机探针（`_probe_image_caps.py`）结果：本机 `api_provider=deepseek` 的 key 返回
+`401 Authentication Fails`（key 已失效），所以只能用官方文档 + 无鉴权探测交叉核实，结论如上表。

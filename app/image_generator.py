@@ -1,4 +1,4 @@
-"""文生图模块 — 支持 ComfyUI 与 Stable Diffusion WebUI（SD API）。
+"""文生图模块 — 支持 ComfyUI / Stable Diffusion WebUI，以及各家 AI 服务商的生图接口。
 
 ## 设计（与 `app/providers/` 保持同一风格）
 
@@ -9,6 +9,10 @@
   不碰网络，便于单测；HTTP 留给 `ImageGenerator` 自己（本模块一直是自持 httpx 的）。
 - **结构化结果** `ImageGenResult`：仿 `BalanceResult` 的形状
   （`ok` / `message` / `as_dict()`），让界面既能显示成功也能显示**失败原因**。
+- **能力以真实为准**：只有 `spec.supports.image_generation` 为真的服务商才会被派发请求；
+  其余（deepseek / kimi / mimo / claude / groq）直接给出"官方没有生图接口"的可操作提示，
+  不会白发一次请求再让用户看 404。逐家核实结论见 `registry.py` 的复核表与
+  `docs/MULTIMODAL_PROVIDERS.md`。
 
 ## 为什么补这些（2026-09-17 审计）
 
@@ -58,12 +62,20 @@ DISABLED_PROVIDER = "disabled"
 #: 「跟随当前 AI 服务商」：现在所有 AI 服务商都按全模态配置，默认直接复用它们生图。
 AUTO_PROVIDER = "auto"
 
+#: 这些服务商的生图接口**不接受** `response_format`（传了要么 400，要么被静默忽略）：
+#: - openai：GPT Image 系官方标注 Unsupported，恒返回 b64
+#: - glm：文档未定义该字段，响应只给 `data[].url`
+#: - siliconflow：文档未定义，响应是 `images[].url`
+_NO_RESPONSE_FORMAT = frozenset({"openai", "glm", "siliconflow"})
+
 
 def parse_image_payload(data: Any) -> tuple[str, str, str]:
     """解析文生图响应，返回 `(kind, value, error)`：kind 为 `b64` 或 `url`。
 
-    兼容 OpenAI 风格 `{"data": [{"b64_json": ...} | {"url": ...}]}` 与部分兼容网关的
-    `{"images": ["<base64>", ...]}`；形状不符时给出可读错误而不是 KeyError/TypeError。
+    兼容 OpenAI 风格 `{"data": [{"b64_json": ...} | {"url": ...}]}`、
+    SiliconFlow 的 `{"images": [{"url": ...} | "<base64>"]}`（**元素是对象而非字符串**），
+    以及部分兼容网关的 `{"images": ["<base64>", ...]}`；形状不符时给出可读错误而不是
+    KeyError/TypeError。
     """
     if not isinstance(data, dict):
         return "", "", f"响应不是 JSON 对象（{type(data).__name__}）"
@@ -80,8 +92,19 @@ def parse_image_payload(data: Any) -> tuple[str, str, str]:
             return "url", url.strip(), ""
         return "", "", "data[0] 缺少 b64_json / url"
     images = data.get("images")
-    if isinstance(images, list) and images and isinstance(images[0], str) and images[0].strip():
-        return "b64", images[0].strip(), ""
+    if isinstance(images, list) and images:
+        first = images[0]
+        if isinstance(first, dict):  # SiliconFlow：{"images":[{"url": "..."}]}
+            b64 = first.get("b64_json")
+            if isinstance(b64, str) and b64.strip():
+                return "b64", b64.strip(), ""
+            url = first.get("url")
+            if isinstance(url, str) and url.strip():
+                return "url", url.strip(), ""
+            return "", "", "images[0] 缺少 url / b64_json"
+        if isinstance(first, str) and first.strip():
+            return "b64", first.strip(), ""
+        return "", "", "images[0] 既不是对象也不是 base64 字符串"
     err = data.get("error")
     if isinstance(err, dict):
         return "", "", str(err.get("message") or err.get("detail") or err)
@@ -250,8 +273,8 @@ class ImageGenerator:
     def provider(self) -> str:
         """当前生效的图片后端/服务商。
 
-        `auto`（新默认）= 跟随「AI 服务商」配置：所有内置 AI 服务商都按全模态声明了
-        文生图能力，模型设置页不再要求用户另配 ComfyUI / SD API 才能生成插图。
+        `auto`（新默认）= 跟随「AI 服务商」配置：只有**真实提供生图接口**的服务商才会被采纳，
+        否则退回"未启用"并给明确提示（见 `check_backend` / `generate_result`）。
         为兼容既有调用方：键缺失时仍按 `comfyui` 处理，空串/`disabled` 视为未启用。
         """
         raw = str(self.config.get("img_provider", "comfyui") or DISABLED_PROVIDER).strip()
@@ -368,10 +391,32 @@ class ImageGenerator:
 
     # ------------------------------------------------------------ 探测
 
+    def unsupported_message(self) -> str:
+        """当前 provider 不支持文生图时的可操作提示（空串 = 支持或未知）。"""
+        provider = self.provider()
+        if provider == DISABLED_PROVIDER:
+            return ""
+        if self.backend() is not None:
+            return ""
+        spec = self.provider_spec()
+        if spec is None:
+            return ""
+        if spec.supports.image_generation:
+            return ""
+        hint = (
+            f"{spec.name} 官方没有文生图接口，无法用于插图生成。"
+            "请在「设置 → 文生图」改选支持的服务商"
+            "（openai / glm / qwen / dashscope / siliconflow / together），"
+            "或用本地 ComfyUI / SD API，或设为 disabled 关闭插图。"
+        )
+        if provider == str(self.config.get("api_provider", "") or "").strip():
+            hint = f"当前 AI 服务商（auto）不支持文生图：{hint}"
+        return hint
+
     def check_backend(self, timeout: float = 5.0) -> ImageGenResult:
         """探测后端是否可用（界面「检测后端」按钮）。
 
-        三种结果要能分辨：未启用 / 连不上（附原因）/ 可用（附模型数量）。
+        四种结果要能分辨：未启用 / 服务商无生图接口 / 连不上（附原因）/ 可用（附模型名）。
         """
         if not self.is_configured():
             return ImageGenResult(ok=False, provider=self.provider(), message="文生图未启用")
@@ -382,6 +427,13 @@ class ImageGenerator:
             return ImageGenResult(ok=False, provider=self.provider(), message=f"未知后端：{self.provider()}")
 
         if spec is not None:
+            if not spec.supports.image_generation:
+                return ImageGenResult(
+                    ok=False,
+                    provider=spec.key,
+                    error="image_unsupported",
+                    message=self.unsupported_message(),
+                )
             base = self.base_url()
             if not base:
                 return ImageGenResult(ok=False, provider=spec.key, message="未配置后端地址")
@@ -505,6 +557,8 @@ class ImageGenerator:
         height = self._dimension(height, "img_height")
 
         if spec is not None:
+            if not spec.supports.image_generation:
+                return _fail(self.unsupported_message(), "image_unsupported")
             data, error = self._generate_via_provider(spec, prompt, width, height)
             label = spec.name
             provider_key = spec.key
@@ -529,13 +583,47 @@ class ImageGenerator:
             message=f"{label} 生成成功（{width}×{height}）",
         )
 
+    def _image_request_body(
+        self, spec: ProviderSpec, model: str, prompt: str, width: int, height: int
+    ) -> Dict[str, Any]:
+        """按服务商的真实协议拼请求体（各家"尺寸 / 返回格式"字段名不同）。
+
+        2026-12-24 逐家核对官方文档后的差异：
+
+        | provider | 尺寸字段 | response_format | 备注 |
+        |---|---|---|---|
+        | openai | `size: "WxH"` | **不支持**（GPT Image 恒返回 b64） | 传了会 400 |
+        | glm | `size: "WxH"` | 未定义 ⇒ 不传（响应只给 url） | |
+        | qwen/dashscope | `size: "WxH"` | `b64_json` / `url` | 默认 url |
+        | siliconflow | **`image_size`** | 未定义 ⇒ 不传（响应 `images[].url`） | |
+        | together | **`width` / `height`** | 取值 **`base64`**（不是 `b64_json`） | |
+        | ollama(实验) | `size` | `b64_json` | |
+
+        判据来自 `spec.image_size_key` 与 `spec.key`，不是靠猜响应体。
+        """
+        size_key = getattr(spec, "image_size_key", "size") or "size"
+        body: Dict[str, Any] = {"model": model, "prompt": prompt, "n": 1}
+        if size_key == "width":
+            body["width"] = int(width)
+            body["height"] = int(height)
+            body["response_format"] = "base64"
+            return body
+        body[size_key] = f"{width}x{height}"
+        if spec.key in _NO_RESPONSE_FORMAT:
+            # 这些家要么明确不支持该参数（OpenAI GPT Image 恒返回 b64，传了会 400），
+            # 要么文档里根本没有这个字段（智谱只给 url、硅基流动只给 images[].url）
+            return body
+        body["response_format"] = "b64_json"
+        return body
+
     def _generate_via_provider(self, spec: ProviderSpec, prompt: str, width: int, height: int):
-        """通过 AI 服务商的文生图端点生成图片（OpenAI 兼容 `images/generations`）。
+        """通过 AI 服务商的文生图端点生成图片（各家 OpenAI 兼容 `images/generations`）。
 
         返回 `(data, error)`：
-        - 请求体带 `response_format=b64_json`；若服务端因该参数 400（部分新型模型不接受），
-          自动去掉它重试一次；
-        - 响应既可返回 `b64_json`，也可返回 `url`（会再下载一次图片字节）。
+        - 请求体按 `_image_request_body` 逐家拼（尺寸字段与返回格式不同）；
+        - 若服务端因 `response_format` 400（部分新型模型不接受），自动去掉它重试一次；
+        - 响应既可返回 `b64_json`，也可返回 `url`（会再下载一次图片字节）；
+          SiliconFlow 的 `{"images": [{"url": ...}]}` 形状由 `parse_image_payload` 统一处理。
         """
         base = self.base_url()
         if not base:
@@ -547,13 +635,7 @@ class ImageGenerator:
             return None, "未配置 API Key（请填写图片 API Key，或将图片后端设为 auto 跟随当前 AI 服务商）"
         url = spec.resolved_image_url(base)
         headers = self._provider_headers(spec)
-        payload = {
-            "model": model,
-            "prompt": prompt,
-            "n": 1,
-            "size": f"{width}x{height}",
-            "response_format": "b64_json",
-        }
+        payload = self._image_request_body(spec, model, prompt, width, height)
         timeout = max(120.0, float(getattr(spec, "timeout", 180.0) or 180.0))
         try:
             resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
@@ -581,7 +663,8 @@ class ImageGenerator:
             except Exception as exc:  # noqa: BLE001
                 return None, f"图片 base64 解码失败：{type(exc).__name__}: {exc}"
         try:
-            img_resp = httpx.get(value, headers=headers if spec.auth != AuthStyle.NONE else {}, timeout=120.0)
+            # 图片 URL 一般是对象存储的签名链接，带上 Authorization 反而会被拒，故不传鉴权头
+            img_resp = httpx.get(value, timeout=120.0)
             if img_resp.status_code >= 400:
                 return None, f"下载生成图片失败：HTTP {img_resp.status_code}"
             return img_resp.content, ""

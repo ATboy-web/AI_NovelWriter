@@ -1283,7 +1283,7 @@ class NovelLifecycleMixin:
         notebook.add(img_frame, text="文生图")
 
         ttk.Label(img_frame, text="文生图后端:").pack(anchor=tk.W, padx=20, pady=(15, 3))
-        # 全模态化：auto（跟随当前 AI 服务商）+ 所有已内置服务商 + 本地 ComfyUI/SD API + disabled
+        # 全模态复核：auto（跟随当前 AI 服务商）+ 所有已内置服务商 + 本地 ComfyUI/SD API + disabled
         from app.image_generator import DISABLED_PROVIDER, IMAGE_BACKENDS
         from app.providers.registry import default_registry
 
@@ -1343,9 +1343,10 @@ class NovelLifecycleMixin:
         ttk.Label(
             img_frame,
             text=(
-                "支持的后端:\n"
-                "- auto（默认）: 跟随当前 AI 服务商；所有内置服务商均已按全模态开启文生图\n"
-                "- 服务商 key: 直接使用该服务商的文生图端点（如 openai / qwen / glm / claude …）\n"
+                "支持的后端（已按各家官方文档核实，非全模态一概声明）:\n"
+                "- auto（默认）: 跟随当前 AI 服务商；该服务商无生图接口时会明确提示并跳过\n"
+                "- 真实支持文生图: openai / glm / qwen / dashscope / siliconflow / together（+ 实验性 ollama / 自定义）\n"
+                "  · 无生图接口: deepseek / kimi / mimo / claude / groq（只有看图，不能画图）\n"
                 "- ComfyUI / SD API: 本地部署的绘图后端（需启动 API 模式）\n"
                 "- disabled: 不使用文生图"
             ),

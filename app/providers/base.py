@@ -97,7 +97,7 @@ class Capabilities:
         json_mode: bool = False,
         local: bool = False,
         vision: bool = True,
-        image_generation: bool = True,
+        image_generation: bool = False,
     ):
         self.streaming = streaming
         self.thinking = thinking
@@ -105,8 +105,10 @@ class Capabilities:
         self.balance = balance
         self.json_mode = json_mode
         self.local = local
-        # 2026-12 起：所有内置服务商均按全模态配置 —— 支持图片理解（vision）以及文生图
-        # （image_generation，走各自 OpenAI 兼容 `/images/generations` 或 spec.image_path）。
+        # 2026-12 复核：`vision`（图片理解）与 `image_generation`（文生图）都**只按各家官方文档**声明。
+        # 实测结论：deepseek / kimi / mimo / groq 官方**没有**任何生图端点（DeepSeek 官方文档里
+        # `output_modalities` 只有 `text`）；Claude 只有图片输入没有图片输出。把"全网都是全模态"
+        # 当成事实会导致用户选了 deepseek 却拿到 404/401 —— 故默认 False，只有真实支持者显式声明 True。
         self.vision = vision
         self.image_generation = image_generation
 
@@ -153,6 +155,7 @@ class ProviderSpec:
         "connect_timeout",
         "image_path",
         "image_model",
+        "image_size_key",
     )
 
     def __init__(
@@ -175,6 +178,7 @@ class ProviderSpec:
         connect_timeout: float = CONNECT_TIMEOUT,
         image_path: str = "/images/generations",
         image_model: str = "",
+        image_size_key: str = "size",
     ):
         self.key = key
         self.name = name
@@ -200,6 +204,10 @@ class ProviderSpec:
         self.image_path = str(image_path or "/images/generations")
         #: 文生图默认模型（留空 ⇒ `resolved_image_model` 回退 default_model）
         self.image_model = str(image_model or "")
+        #: 各家"尺寸"字段名不同：OpenAI / 智谱 / 百炼兼容模式用 `size`，
+        #: SiliconFlow 与 Together 用 `image_size`；字段名传错会被服务端**静默忽略**
+        #: （尺寸不生效）或直接 400，所以必须按家声明而不是一刀切。
+        self.image_size_key = str(image_size_key or "size")
 
     def resolved_url(self, api_base: str = "") -> str:
         """返回最终请求 URL（配置为空则用默认 base）。"""
@@ -228,6 +236,7 @@ class ProviderSpec:
             "note": self.note,
             "image_path": self.image_path,
             "image_model": self.image_model,
+            "image_size_key": self.image_size_key,
         }
 
     def __repr__(self) -> str:  # pragma: no cover - 调试用

@@ -63,6 +63,22 @@ _OLLAMA_MODELS = (
 #:   - claude：`claude-sonnet-4-20250514` / `claude-3-5-sonnet-20241022` 属已退役世代
 #:   - deepseek：`deepseek-chat` 已于 2026-07-24 弃用（对应 v4-flash 的非思考模式）
 #:   - kimi：`moonshot-v1-128k` 属 V1 世代、官方标注 being retired
+#:
+#: ⚠️ 全模态复核（2026-12-24，逐家查官方文档）：**不能"全部按全模态声明"**
+#:   | provider | 图片理解 vision | 生图接口 | 官方生图模型（本轮核实） |
+#:   |---|---|---|---|
+#:   | openai | 是 | 有 `/v1/images/generations` | `gpt-image-1` **已于 2026-10-23 下线** ⇒ 用 `gpt-image-2.5-flare`；且 GPT Image 系**不支持** `response_format` |
+#:   | glm | 是 | 有 `/api/paas/v4/images/generations` | `glm-image` / `cogview-4-250304` / `cogview-4` / `cogview-3-flash`；响应只给 `data[].url` |
+#:   | qwen / dashscope | 是 | 有，OpenAI 兼容 `/compatible-mode/v1/images/generations` | `qwen-image-3.0-pro` / `qwen-image-2.1-pro` 等（旧名 `qwen-image` 不在有效枚举） |
+#:   | siliconflow | 是 | 有 `/v1/images/generations` | `Qwen/Qwen-Image`；尺寸字段是 **`image_size`**；响应是 **`images[].url`** 而非 `data[]` |
+#:   | together | 是 | 有 `/v1/images/generations` | `black-forest-labs/FLUX.1-schnell`；尺寸传 **`width`/`height`**；`response_format` 取值 **`base64`** |
+#:   | ollama | 是（llava 等） | 仅实验性（`/v1/images/generations` + `z-image`） | 默认 `z-image`（旧写的 `flux1-schnell` 不是 ollama 内的模型名） |
+#:   | deepseek | 是（`input_modalities: text+image`） | **无**（官方文档 `output_modalities` 只有 `text`） | — |
+#:   | kimi | 是 | **无**（只有 chat/视觉理解/文件） | — |
+#:   | mimo | 是（全模态理解） | **无**（只有文本 + ASR/TTS 模型） | — |
+#:   | claude | 是 | **无**（Anthropic 只吃图不出图） | — |
+#:   | groq | 是 | **无**（11 个模型全是文本/语音） | — |
+#:   | custom | 用户自定 | 可选（OpenAI 兼容） | 由用户填 `img_model` |
 DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
     # ------------------------------------------------------------ 本地
     ProviderSpec(
@@ -74,13 +90,13 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         auth=AuthStyle.NONE,  # 本地服务，无鉴权
         # 路径取自 `ollama.OLLAMA_PATHS`（唯一来源）—— 避免与适配器各写一份而漂移
         chat_path=OLLAMA_PATHS["chat"],
-        supports=_caps(thinking=False, balance=False, json_mode=True, local=True),
+        supports=_caps(thinking=False, balance=False, json_mode=True, local=True, image_generation=True),
         image_path="/v1/images/generations",
-        image_model="flux1-schnell",
+        image_model="z-image",
         canonical_order=0,
         # 旧实现写死 300s（本地推理慢，但不必给到 600s）
         timeout=300.0,
-        note="本地模型，无计费",
+        note="本地模型，无计费；文生图为实验特性（需 ollama 支持 images 的构建 + z-image）",
     ),
     # ------------------------------------------------------------ 国内
     ProviderSpec(
@@ -95,9 +111,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         base_url_includes_v1=False,
         supports=_caps(thinking=True, balance=True, json_mode=True),
         thinking_style="deepseek",
-        image_model="deepseek-v4-flash",
         canonical_order=10,
-        note="余额：GET /user/balance",
+        note="余额：GET /user/balance；官方无文生图接口（看图可用，画图不行）",
     ),
     ProviderSpec(
         key="glm",
@@ -109,11 +124,11 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         # 智谱的 api/paas/v4 已含版本段，等同于「带 v1」的情形
         base_url_includes_v1=True,
-        supports=_caps(thinking=True, json_mode=True),
+        supports=_caps(thinking=True, json_mode=True, image_generation=True),
         thinking_style="glm",
-        image_model="cogview-4",
+        image_model="glm-image",
         canonical_order=20,
-        note="官方未提供余额接口",
+        note="官方未提供余额接口；文生图响应只返回 data[].url",
     ),
     ProviderSpec(
         key="qwen",
@@ -124,11 +139,11 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         auth=AuthStyle.BEARER,
         chat_path="/chat/completions",
         base_url_includes_v1=True,
-        supports=_caps(thinking=True, json_mode=True),
+        supports=_caps(thinking=True, json_mode=True, image_generation=True),
         thinking_style="qwen",
-        image_model="qwen-image",
+        image_model="qwen-image-3.0-pro",
         canonical_order=30,
-        note="阶梯计费；官方未提供余额接口",
+        note="阶梯计费；官方未提供余额接口；生图走百炼兼容模式（同步、非流式）",
     ),
     ProviderSpec(
         key="kimi",
@@ -141,9 +156,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         base_url_includes_v1=True,
         supports=_caps(thinking=True, balance=True, json_mode=True),
         thinking_style="kimi",
-        image_model="kimi-k2.6",
         canonical_order=40,
-        note="余额接口以上线时官方文档为准",
+        note="余额接口以上线时官方文档为准；官方无文生图接口",
     ),
     ProviderSpec(
         key="mimo",
@@ -155,9 +169,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
-        image_model="mimo-v2.5",
         canonical_order=50,
-        note="国内外双币种计价",
+        note="国内外双币种计价；官方只有文本/ASR/TTS，无文生图接口",
     ),
     ProviderSpec(
         key="dashscope",
@@ -168,8 +181,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         auth=AuthStyle.BEARER,
         chat_path="/chat/completions",
         base_url_includes_v1=True,
-        supports=_caps(json_mode=True),
-        image_model="qwen-image",
+        supports=_caps(json_mode=True, image_generation=True),
+        image_model="qwen-image-3.0-pro",
         canonical_order=60,
         note="与通义千问同源，保留入口以兼容旧配置",
     ),
@@ -183,10 +196,10 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         auth=AuthStyle.BEARER,
         chat_path="/chat/completions",
         base_url_includes_v1=True,
-        supports=_caps(json_mode=True),
-        image_model="gpt-image-1",
+        supports=_caps(json_mode=True, image_generation=True),
+        image_model="gpt-image-2.5-flare",
         canonical_order=70,
-        note="官方无可用余额 API（/v1/dashboard/billing 需 session key）",
+        note="官方无可用余额 API；gpt-image-1 已于 2026-10-23 下线，改列 gpt-image-2.5-flare（始终返回 b64）",
     ),
     ProviderSpec(
         key="claude",
@@ -203,10 +216,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         },
-        image_path="/v1/images/generations",
-        image_model="claude-sonnet-5",
         canonical_order=80,
-        note="max_tokens 必填；官方未提供余额接口",
+        note="max_tokens 必填；官方未提供余额接口；只有图片输入，没有生图端点",
     ),
     ProviderSpec(
         key="siliconflow",
@@ -221,9 +232,12 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         auth=AuthStyle.BEARER,
         chat_path="/chat/completions",
         base_url_includes_v1=True,
-        supports=_caps(json_mode=True),
+        supports=_caps(json_mode=True, image_generation=True),
         image_model="Qwen/Qwen-Image",
+        # 硅基流动的尺寸字段叫 `image_size`（不是 `size`），响应是 `{"images":[{"url":...}]}`
+        image_size_key="image_size",
         canonical_order=90,
+        note="生图尺寸参数为 image_size；响应无 data[] 包装",
     ),
     ProviderSpec(
         key="together",
@@ -237,9 +251,12 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         auth=AuthStyle.BEARER,
         chat_path="/chat/completions",
         base_url_includes_v1=True,
-        supports=_caps(json_mode=True),
+        supports=_caps(json_mode=True, image_generation=True),
         image_model="black-forest-labs/FLUX.1-schnell",
+        # Together 用 `width`/`height`（整数像素），不接受 `size`；`response_format` 取值是 `base64`
+        image_size_key="width",
         canonical_order=100,
+        note="生图用 width/height 与 response_format=base64",
     ),
     ProviderSpec(
         key="groq",
@@ -256,8 +273,8 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         chat_path="/chat/completions",
         base_url_includes_v1=True,
         supports=_caps(json_mode=True),
-        image_model="openai/gpt-oss-120b",
         canonical_order=110,
+        note="官方只有文本/语音模型，无文生图接口",
     ),
     # ------------------------------------------------------------ 兜底
     ProviderSpec(
@@ -269,7 +286,7 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         auth=AuthStyle.BEARER,
         chat_path="/chat/completions",
         base_url_includes_v1=False,
-        supports=_caps(json_mode=True),
+        supports=_caps(json_mode=True, image_generation=True),
         canonical_order=900,
         note="OpenAI 兼容协议；请自行填写地址与模型名",
     ),
@@ -428,6 +445,7 @@ def specs_for_ui(registry: ProviderRegistry | None = None) -> list[dict]:
                 "note": spec.note,
                 "image_model": spec.image_model,
                 "image_path": spec.image_path,
+                "image_size_key": spec.image_size_key,
             }
         )
     return out

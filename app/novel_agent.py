@@ -15,11 +15,14 @@ except ImportError:
 
     logger = logging.getLogger(__name__)
 
+import hashlib
 import json
+import re
 import threading
 import time
 from datetime import datetime
 from enum import Enum
+from functools import partial
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from .agent_orchestrator import AgentOrchestrator
@@ -198,6 +201,57 @@ class AgentMessage:
 
 # ===== 标准化工具系统 (参考 MCP Tool协议) =====
 
+#: 工具异常回灌给模型/界面的最大长度（超长只留前缀，完整堆栈在诊断日志里）。
+_TOOL_ERROR_MAX_CHARS = 300
+
+
+def _plugin_tool_identifier(plugin_name: str, raw_name: str, index: int) -> str:
+    """把插件声明的工具名规范化为 `tool_loop` 可识别的 ASCII 标识符。
+
+    `app.application.tool_loop._TOOL_NAME_RE` 只接受 `^[A-Za-z_][A-Za-z0-9_]*$`。
+    插件文档示例里的「我的工具」这类中文名若原样注册，会出现在 `list_tools()`
+    里却被提示词格式化与调用解析静默丢弃（"看得见、调不动"）。这里统一生成：
+
+        plugin_<插件名ASCII片段>_<原工具名ASCII片段>_<hash>
+
+    片段为空时用 `p` / `t` 占位；hash 取 `插件名/原名/序号`，保证不同插件的
+    同名工具不互相覆盖，且每次加载得到同一个名字（模型可以稳定记住）。
+    """
+
+    def _slug(text: str, limit: int) -> str:
+        cleaned = re.sub(r"[^A-Za-z0-9]+", "_", str(text or "")).strip("_").lower()
+        return cleaned[:limit]
+
+    plugin_part = _slug(plugin_name, 16) or "p"
+    tool_part = _slug(raw_name, 20) or "t"
+    digest = hashlib.sha1(f"{plugin_name}:{raw_name}:{index}".encode("utf-8")).hexdigest()[:6]
+    return f"plugin_{plugin_part}_{tool_part}_{digest}"
+
+
+def _safe_tool_error(exc: Exception) -> str:
+    """把工具异常转成「类型: 脱敏截断摘要」，可直接回灌给模型或界面。
+
+    工具失败信息会进模型上下文与界面日志，原始 `str(e)` 可能带出本机路径、
+    请求 URL 或凭据碎片；这里只保留异常类型与脱敏后的前 300 字。
+    """
+    try:
+        from .diagnostic_logger import redact_text
+
+        detail = redact_text(str(exc))
+    except Exception:
+        detail = str(exc)
+    try:
+        import os
+
+        home = os.path.expanduser("~")
+        if home and len(home) > 3:
+            detail = detail.replace(home, "~").replace(home.replace("\\", "/"), "~")
+    except Exception:
+        pass
+    if len(detail) > _TOOL_ERROR_MAX_CHARS:
+        detail = detail[:_TOOL_ERROR_MAX_CHARS] + "…"
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+
 
 class Tool:
     """标准化工具定义"""
@@ -228,7 +282,9 @@ class Tool:
             result = self.func(**kwargs)
             return {"success": True, "result": result, "tool": self.name}
         except Exception as e:
-            return {"success": False, "error": str(e), "tool": self.name}
+            # 失败信息会原样回灌给模型/界面：只回「异常类型 + 脱敏截断后的摘要」，
+            # 避免把内部绝对路径、请求 URL 或凭据碎片带进上下文（诊断日志里另有完整堆栈）。
+            return {"success": False, "error": _safe_tool_error(e), "tool": self.name}
 
 
 class ToolRegistry:
@@ -485,6 +541,59 @@ class NovelAgent:
                 capability="mcp",
             )
         )
+        # 插件工具：与 MCP 工具同构 —— 来自已启用插件 `get_tools()` 声明的工具，
+        # 带插件声明的 capability（默认 `plugin:<插件名>`），停用/加载失败的插件
+        # 其能力不进 `enabled_capabilities()`，于是工具表与调用入口会一起拒绝。
+        self._register_plugin_tools()
+
+    def _register_plugin_tools(self):
+        """把已启用插件声明的工具注册进 `self.tools`。
+
+        只读 `loaded_plugin_manager()`（不触发懒建、不 mkdir 用户目录）：
+        Agent 构造发生在生成主流程里，插件系统不可用时按"没有插件工具"处理。
+        """
+        try:
+            from .plugin_system import loaded_plugin_manager
+
+            manager = loaded_plugin_manager()
+        except Exception as exc:  # noqa: BLE001 - 插件不可用不该影响 Agent 构造
+            logger.debug(f"[插件工具] 读取插件管理器失败: {exc}")
+            return
+        if manager is None:
+            return
+        try:
+            declared = manager.all_tools()
+        except Exception as exc:  # noqa: BLE001 - 单个坏插件已在 all_tools 内吞掉
+            self.log(f"[插件工具] 汇总失败: {exc}")
+            return
+
+        registered = 0
+        for index, item in enumerate(declared):
+            if not isinstance(item, dict):
+                continue
+            handler = item.get("handler") or item.get("func")
+            if not callable(handler):
+                self.log(f"[插件工具] 跳过 {item.get('name')!r}：缺少可调用的 handler")
+                continue
+            plugin_name = str(item.get("plugin") or "plugin")
+            raw_name = str(item.get("name") or f"tool_{index}")
+            description = str(item.get("desc") or item.get("description") or raw_name)
+            capability = str(item.get("capability") or "").strip() or f"plugin:{plugin_name}"
+            tool_name = _plugin_tool_identifier(plugin_name, raw_name, index)
+            schema = item.get("input_schema")
+            self.tools.register(
+                Tool(
+                    tool_name,
+                    description,
+                    partial(handler),
+                    input_schema=schema if isinstance(schema, dict) else {},
+                    category="general",
+                    capability=capability,
+                )
+            )
+            registered += 1
+        if registered:
+            self.log(f"[插件工具] 已注册 {registered} 个插件工具")
 
     # ===== 工具治理（W9）=====
 

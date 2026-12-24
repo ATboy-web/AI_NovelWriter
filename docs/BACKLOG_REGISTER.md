@@ -411,7 +411,7 @@ class TestDescriptionLibrary:  # setUp: self.lib = DescriptionLibrary()
 | **D11** | `img_api_key` / `secret_key` 在敏感字段清单里，但 `app/` **零读取** ⇒ 需要密钥的图片服务商无法鉴权；`secret_key` 完全是遗留 | `config.py:84` | 🟡 中。不构成安全漏洞（不会被误存），但会让人误以为"这两个字段是活的" |
 | **D12** | 桌面端 `httpx>=0.24` 约束**过宽** —— 跨 0.25→0.28 的破坏性变更（`proxies`→`proxy` 等）。当前实装 0.28.1 测试全绿，但干净环境重装拉到更晚版本可能出问题 | `pyproject.toml` | 🟡 中。建议收紧为 `>=0.24,<0.29`（后端 `requirements.txt` 钉的是 `==0.25.2`，两者独立部署故非硬冲突） |
 | **D13** | `markdown` / `beautifulsoup4` 声明了但 `app/` 零 import（`bs4` 是被 lxml 的可选 `html.soupparser` 带进包的）。删除可减 EXE 体积 | `pyproject.toml` | 🟢 低。属产品决策 |
-| **D14** | 本地不带 `--distpath` 构建时，EXE 会落到**仓库根目录**（`novel_app.spec` 的 `name='../AI_NovelWriter'`）⇒ 又一处"旧构建被误当新版"的来源 | `installer/novel_app.spec:116` | 🟢 低。已在内存与审计报告写明：构建必须带 `--distpath "%TEMP%\…"` |
+| **D14** | 本地不带 `--distpath` 构建时，EXE 会落到**仓库根目录**（`novel_app.spec` 的 `name='../AI_NovelWriter'`）⇒ 又一处"旧构建被误当新版"的来源 | `installer/novel_app.spec:116` | ✅ **已修复**：`name` 改为纯文件名 `AI_NovelWriter`（`installer/novel_app.spec:151`），不再写到仓库根；仍建议构建带 `--distpath "%TEMP%\…"` |
 
 > **D-命名**（可与 D4 合并处理）：章节/摘要补零位数不统一 —— `chapters/` 用 4 位
 > （`chapter_ui.py:85`）、`memory/chapters/` 与 `memory_manager.py:378` 用 5 位、

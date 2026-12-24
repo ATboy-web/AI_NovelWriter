@@ -346,9 +346,16 @@ def safe_extract(zip_ref: zipfile.ZipFile, dest: Path) -> None:
 
 
 class Plugin:
-    """一个已加载的插件。"""
+    """一个已加载的插件。
 
-    def __init__(self, plugin_dir: Path, enabled: bool = False):
+    🔴 安全边界（本仓核心约定）：**发现 ≠ 执行**。
+    `Plugin.__init__` 只读 `plugin.json` 并做静态体检，**不会 import 插件代码**；
+    只有 `PluginManager.enable()`（用户显式确认后）才会 `ensure_loaded()` 真正加载。
+    否则"默认不启用"只是界面上的状态，插件顶层代码仍会在列表刷新/生成上下文时以
+    应用权限执行。
+    """
+
+    def __init__(self, plugin_dir: Path, enabled: bool = False, *, auto_load: bool = False):
         self.plugin_dir = plugin_dir
         self.config = self._load_config()
         self.name = self.config.get("name", plugin_dir.name)
@@ -368,8 +375,12 @@ class Plugin:
         self.requires = normalize_requires(self.config.get("requires"))
         self.module: Any = None
         self.load_error = ""
-        self.audit = audit_plugin(self.plugin_dir / self.entry)
-        self._load_module()
+        # 入口越界（`../`、绝对路径）在体检前就拦下，避免静态体检读取插件目录外的文件
+        entry_file = self._resolve_entry()
+        self.audit = audit_plugin(entry_file) if entry_file is not None else PluginAudit()
+        # 仅显式要求（安装校验 / 已启用回填）时才在构造期加载代码
+        if auto_load or enabled:
+            self._load_module()
 
     def _load_config(self) -> dict:
         config_file = self.plugin_dir / "plugin.json"
@@ -377,13 +388,45 @@ class Plugin:
             return {}
         try:
             with open(config_file, "r", encoding="utf-8") as f:
-                return json.load(f) or {}
+                loaded = json.load(f)
         except (json.JSONDecodeError, OSError) as exc:
             logger.warning(f"[插件] 读取 {config_file} 失败：{exc}")
             return {}
+        if not isinstance(loaded, dict):
+            # 畸形 plugin.json（list/str/数字等）不能被当作 dict 使用，
+            # 否则 `self.config.get(...)` 会抛 AttributeError 拖垮整个 reload()
+            logger.warning(f"[插件] {config_file} 顶层不是对象，已按空配置处理")
+            return {}
+        return loaded
+
+    def ensure_loaded(self) -> None:
+        """按需加载入口模块（幂等）。只有用户显式启用/安装校验路径会调用。"""
+        if self.module is None and not self.load_error:
+            self._load_module()
+
+    def _resolve_entry(self) -> Optional[Path]:
+        """把 `plugin.json` 的 entry 约束在插件目录内。
+
+        entry 是不可信输入：`../evil.py` 或绝对路径会指向插件目录外的代码。
+        只允许插件目录内的文件（resolve 后必须仍在 plugin_dir 内）。
+        """
+        try:
+            base = self.plugin_dir.resolve()
+            target = (self.plugin_dir / self.entry).resolve()
+            if not target.is_relative_to(base):
+                self.load_error = f"入口文件越界（必须是插件目录内的文件）：{self.entry}"
+                return None
+            return target
+        except (OSError, ValueError) as exc:
+            self.load_error = f"入口路径非法：{exc}"
+            return None
 
     def _load_module(self) -> None:
-        entry_file = self.plugin_dir / self.entry
+        if self.load_error:
+            return
+        entry_file = self._resolve_entry()
+        if entry_file is None:
+            return
         if not entry_file.exists():
             self.load_error = f"入口文件不存在：{self.entry}"
             return
@@ -527,7 +570,13 @@ class PluginManager:
         for child in sorted(self.plugins_dir.iterdir()):
             if not child.is_dir():
                 continue
-            self._registry.register(Plugin(child, enabled=child.name in self._enabled_names))
+            try:
+                # 只回填启用状态；未启用的插件不会 import 其代码（发现 ≠ 执行）
+                plugin = Plugin(child, enabled=child.name in self._enabled_names)
+            except Exception as exc:  # noqa: BLE001 - 单个坏插件不能拖垮整个插件系统
+                logger.error(f"[插件] 扫描 {child.name} 失败，已跳过：{type(exc).__name__}: {exc}")
+                continue
+            self._registry.register(plugin)
         return self._registry.all()
 
     # ---- 查询
@@ -563,6 +612,8 @@ class PluginManager:
         plugin = self._registry.get(name)
         if plugin is None:
             return PluginResult(False, f"插件不存在：{name}", name)
+        # 🔴 代码只在用户明确启用时才加载；此前 reload 只读配置、不 import
+        plugin.ensure_loaded()
         if plugin.module is None:
             return PluginResult(False, f"插件加载失败，无法启用：{plugin.load_error}", name)
         self._registry.set_enabled(name, True)
@@ -614,27 +665,30 @@ class PluginManager:
         return out
 
     def all_exporters(self) -> list[dict]:
+        """已启用插件声明的导出格式（每项带 `plugin` 与 `capability`，供 `FormatConverter` 合并）。"""
         out: list[dict] = []
         for plugin in self.enabled_plugins():
             for exporter in plugin.get_exporters():
                 if isinstance(exporter, dict):
-                    out.append({**exporter, "plugin": plugin.name})
+                    out.append({**exporter, "plugin": plugin.name, "capability": plugin.capability})
         return out
 
     def all_ai_providers(self) -> list[dict]:
+        """已启用插件声明的 AI 服务（每项带 `plugin` 与 `capability`，供 `AIClient` 注册）。"""
         out: list[dict] = []
         for plugin in self.enabled_plugins():
             for provider in plugin.get_ai_providers():
                 if isinstance(provider, dict):
-                    out.append({**provider, "plugin": plugin.name})
+                    out.append({**provider, "plugin": plugin.name, "capability": plugin.capability})
         return out
 
     def all_tools(self) -> list[dict]:
+        """已启用插件声明的工具（每项带 `plugin` 与 `capability`，供 `NovelAgent` 注册）。"""
         out: list[dict] = []
         for plugin in self.enabled_plugins():
             for tool in plugin.get_tools():
                 if isinstance(tool, dict):
-                    out.append({**tool, "plugin": plugin.name})
+                    out.append({**tool, "plugin": plugin.name, "capability": plugin.capability})
         return out
 
     # ---- 安装
@@ -768,7 +822,8 @@ class PluginManager:
         except OSError as exc:
             return PluginResult(False, f"复制插件失败：{exc}", plugin_name)
 
-        plugin = Plugin(dest_dir, enabled=False)  # 🔴 装完不自动启用
+        # 安装时加载校验一次（用户显式安装来源），坏插件不留在磁盘上
+        plugin = Plugin(dest_dir, enabled=False, auto_load=True)
         if plugin.module is None:
             # 加载失败 ⇒ 不留半成品目录（否则目录里躺着一个永远启不起来的插件）
             shutil.rmtree(dest_dir, ignore_errors=True)

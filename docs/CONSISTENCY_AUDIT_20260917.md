@@ -22,8 +22,8 @@
 | 仓库工作区 | ✅ 干净 |
 
 > **为什么"删 EXE"是必要的**：`AI_NovelWriter.exe` 会出现在**仓库根目录**，
-> 因为 `installer/novel_app.spec` 里的 `name='../AI_NovelWriter'` 在**不带 `--distpath`**
-> 构建时会解析到仓库根。本地构建务必带 `--distpath "%TEMP%\anx_dist_x"`
+> 因为 `installer/novel_app.spec` 原先写成 `name='../AI_NovelWriter'`（**已修复为纯文件名 `name='AI_NovelWriter'`**，见 `installer/novel_app.spec:151`），
+> 修复前在**不带 `--distpath`** 构建时会解析到仓库根。本地构建仍建议带 `--distpath "%TEMP%\anx_dist_x"`
 > （见 `docs/HARDWARE_ACCELERATION_PLAN.md` 与项目内存的打包章节）。
 
 ---

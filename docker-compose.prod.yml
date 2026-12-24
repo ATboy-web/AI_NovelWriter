@@ -34,13 +34,23 @@ services:
     container_name: novel-ai-service
     environment:
       - NODE_ENV=production
+      - APP_ENV=production
       - AI_MODEL_PATH=/models
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=info
+      # 生产环境 ai-service 会强制校验 SECRET_KEY / DATABASE_URL，缺失直接拒绝启动
+      - SECRET_KEY=${JWT_SECRET:?请先设置 JWT_SECRET（见 .env.example）}
+      - DATABASE_URL=postgresql://novel:${DB_PASSWORD}@postgres:5432/noveldb
+      # novel-service 调用本服务时需携带 X-API-Key（ENABLE_AUTH 默认 true）
+      - API_KEYS=${API_KEYS:-}
+      - ENABLE_AUTH=${ENABLE_AUTH:-true}
+      # CORS 支持逗号分隔（后端已兼容 JSON 数组 / 逗号分隔两种写法）
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://novel.example.com}
     volumes:
       - ai-models:/models
       - ai-logs:/app/logs
     depends_on:
+      - postgres
       - redis
     restart: always
     healthcheck:
@@ -68,6 +78,8 @@ services:
       - AI_SERVICE_URL=http://ai-service:8001
       - SECRET_KEY=${JWT_SECRET:?请先设置 JWT_SECRET（见 .env.example）}
       - API_KEYS=${API_KEYS:-}
+      - ENABLE_AUTH=${ENABLE_AUTH:-true}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://novel.example.com}
       - LOG_LEVEL=info
     volumes:
       - novel-data:/app/data

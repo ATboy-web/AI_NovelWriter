@@ -476,38 +476,27 @@ class MCPClient:
             msg["id"] = self._next_id()
         return msg
 
+    @staticmethod
+    def _with_id(msg: dict, msg_id: int) -> dict:
+        """给一条请求消息指定固定的 id（用于在同一进程里配对多条响应）。"""
+        out = dict(msg)
+        out["id"] = msg_id
+        return out
+
     def _timeout_for(self, method: str) -> float:
         return float(JSONRPC_METHODS.get(method, {}).get("timeout", 30.0))
 
     # ---------- stdio ----------
 
-    def _call_stdio(self, method: str, params: Optional[dict]) -> dict:
+    def _spawn_stdio(self) -> subprocess.Popen:
         cmd = [self.spec.command] + list(self.spec.args)
         # L-1：不把整台机器的环境变量交给第三方进程（见 build_child_env 的说明）
         env = build_child_env(self.spec.env)
-        payload = self._envelope(method, params)
-        if JSONRPC_METHODS.get(method, {}).get("notification", False):
-            # 通知：发完即走，不等响应
-            try:
-                proc = subprocess.Popen(
-                    cmd,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    env=env,
-                )
-                proc.communicate(json.dumps(payload, ensure_ascii=False) + "\n", timeout=5.0)
-            except Exception as e:  # noqa: BLE001 - 通知失败不影响主流程
-                self._log(f"[MCP] 通知 {method} 发送失败：{e}")
-            return {}
         # ❗ 起进程本身会失败（命令不存在、没有执行权限、路径含非法字符）。
         # 不在这里兜住的话，`FileNotFoundError` 会一路冒到调用方 ——
         # 而调用方（面板）已经把它当"结构化结果"处理了。
         try:
-            proc = subprocess.Popen(
+            return subprocess.Popen(
                 cmd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -519,15 +508,18 @@ class MCPClient:
             )
         except (OSError, ValueError) as e:
             raise _JsonRpcError(f"无法启动 {self.spec.command}：{e}") from None
+
+    def _communicate_stdio(self, proc: subprocess.Popen, text: str, timeout: float, method: str) -> tuple[str, str]:
+        """写入并等待子进程退出，超时则 kill（不留常驻进程）。"""
         try:
-            stdout, stderr = proc.communicate(
-                json.dumps(payload, ensure_ascii=False) + "\n",
-                timeout=self._timeout_for(method),
-            )
+            stdout, stderr = proc.communicate(text, timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
-            proc.communicate()
-            raise _JsonRpcError(f"{method} 超时（>{self._timeout_for(method):.0f}s）") from None
+            try:
+                proc.communicate()
+            except Exception:  # noqa: BLE001 - 清理阶段的失败不影响超时判定
+                pass
+            raise _JsonRpcError(f"{method} 超时（>{timeout:.0f}s）") from None
         finally:
             # 不可达：`communicate()` 会一直等到子进程退出（这一点在
             # tests/test_mcp_system_stdio.py 里用真子进程验证过），超时分支则
@@ -536,6 +528,12 @@ class MCPClient:
                 proc.kill()
         if len(stdout or "") > _MAX_LINE_BYTES:
             raise _JsonRpcError("服务端输出超过 8MB，已中止")
+        return stdout or "", stderr or ""
+
+    @staticmethod
+    def _extract_messages(stdout: str) -> list[dict]:
+        """从子进程输出里挑出 JSON-RPC 响应（跳过日志等噪声行）。"""
+        messages: list[dict] = []
         for line in (stdout or "").splitlines():
             line = line.strip()
             if not line.startswith("{"):
@@ -545,9 +543,92 @@ class MCPClient:
             except json.JSONDecodeError:
                 continue
             if isinstance(message, dict) and ("result" in message or "error" in message):
-                return message
+                messages.append(message)
+        return messages
+
+    @staticmethod
+    def _no_response_error(stderr: str) -> "_JsonRpcError":
         detail = (stderr or "").strip()[:400]
-        raise _JsonRpcError("服务端未返回有效 JSON-RPC 响应" + (f"（stderr: {detail}）" if detail else ""))
+        return _JsonRpcError("服务端未返回有效 JSON-RPC 响应" + (f"（stderr: {detail}）" if detail else ""))
+
+    def _call_stdio(self, method: str, params: Optional[dict]) -> dict:
+        """单条 JSON-RPC 往返（`initialize` / 通知 / 直接调用用）。"""
+        payload = self._envelope(method, params)
+        text = json.dumps(payload, ensure_ascii=False) + "\n"
+        if JSONRPC_METHODS.get(method, {}).get("notification", False):
+            # 通知：发完即走，不等响应；超时也要 kill，否则每发一次就漏一个进程
+            try:
+                proc = self._spawn_stdio()
+            except _JsonRpcError as e:
+                self._log(f"[MCP] 通知 {method} 发送失败：{e}")
+                return {}
+            try:
+                proc.communicate(text, timeout=5.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.communicate()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._log(f"[MCP] 通知 {method} 超时，已终止子进程")
+            except Exception as e:  # noqa: BLE001 - 通知失败不影响主流程
+                self._log(f"[MCP] 通知 {method} 发送失败：{e}")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+            return {}
+        proc = self._spawn_stdio()
+        stdout, stderr = self._communicate_stdio(proc, text, self._timeout_for(method), method)
+        messages = self._extract_messages(stdout)
+        if messages:
+            return messages[0]
+        raise self._no_response_error(stderr)
+
+    def _call_stdio_session(self, method: str, params: Optional[dict]) -> dict:
+        """在**同一个子进程**里完成 MCP stdio 会话握手，再发目标请求。
+
+        MCP 规范要求客户端先 `initialize` → `notifications/initialized`，
+        之后才能 `tools/list` / `tools/call`。旧实现每次只发一条请求就关进程，
+        严格实现的服务端会拒绝这种"没握手"的请求 —— 表现为"明明连得上，
+        却所有工具都报错"。这里把三步打包进同一次 `communicate`：
+        子进程按顺序读到三条消息，响应按 id 配对取回目标那一条。
+        """
+        init_id = 1
+        target_id = 2
+        steps = [
+            self._with_id(self._envelope("initialize", build_initialize_params()), init_id),
+            self._envelope("notifications/initialized", None),
+            self._with_id(self._envelope(method, params), target_id),
+        ]
+        text = "".join(json.dumps(msg, ensure_ascii=False) + "\n" for msg in steps)
+        proc = self._spawn_stdio()
+        stdout, stderr = self._communicate_stdio(proc, text, self._timeout_for(method), method)
+        messages = self._extract_messages(stdout)
+        target = next((m for m in messages if m.get("id") == target_id), None)
+        if target is not None:
+            return target
+        # 目标请求没响应：若握手本身失败，把握手错误原样返回（可读性好过"无响应"）
+        handshake = next((m for m in messages if m.get("id") == init_id), None)
+        if handshake is not None and handshake.get("error"):
+            return handshake
+        raise self._no_response_error(stderr)
+
+    def _call_stdio_initialize(self) -> dict:
+        """在同一个子进程里完成 `initialize` + `notifications/initialized`。"""
+        init_id = 1
+        steps = [
+            self._with_id(self._envelope("initialize", build_initialize_params()), init_id),
+            self._envelope("notifications/initialized", None),
+        ]
+        text = "".join(json.dumps(msg, ensure_ascii=False) + "\n" for msg in steps)
+        proc = self._spawn_stdio()
+        stdout, stderr = self._communicate_stdio(
+            proc, text, self._timeout_for("initialize"), "initialize"
+        )
+        messages = self._extract_messages(stdout)
+        if messages:
+            return messages[0]
+        raise self._no_response_error(stderr)
 
     # ---------- http ----------
 
@@ -581,7 +662,25 @@ class MCPClient:
 
     # ---------- 公开 API ----------
 
-    def call(self, method: str, params: Optional[dict] = None) -> MCPResult:
+    def _call_once(self, method: str, params: Optional[dict]) -> dict:
+        """按传输方式发一次 JSON-RPC（不含会话语义）。"""
+        if self.spec.transport == "stdio":
+            return self._call_stdio(method, params)
+        if self.spec.transport == "http":
+            return self._call_http(method, params)
+        raise _JsonRpcError(f"未知传输方式：{self.spec.transport}")
+
+    def _call_with_session(self, method: str, params: Optional[dict]) -> dict:
+        """stdio 下把握手（initialize + initialized）与目标请求放进同一次会话。"""
+        if self.spec.transport != "stdio":
+            return self._call_once(method, params)
+        if method == "initialize":
+            return self._call_stdio_initialize()
+        if method in ("notifications/initialized",) or JSONRPC_METHODS.get(method, {}).get("notification", False):
+            return self._call_stdio(method, params)
+        return self._call_stdio_session(method, params)
+
+    def call(self, method: str, params: Optional[dict] = None, *, _with_session: bool = True) -> MCPResult:
         """发起一次 JSON-RPC 往返，返回结构化结果。"""
         if method not in JSONRPC_METHODS:
             return MCPResult.failed(
@@ -589,13 +688,13 @@ class MCPClient:
                 reason="unknown_method",
                 known=sorted(JSONRPC_METHODS),
             )
+        if self.spec.transport not in TRANSPORTS:
+            return MCPResult.failed(f"未知传输方式：{self.spec.transport}", reason="bad_transport")
         try:
-            if self.spec.transport == "stdio":
-                message = self._call_stdio(method, params)
-            elif self.spec.transport == "http":
-                message = self._call_http(method, params)
+            if _with_session:
+                message = self._call_with_session(method, params)
             else:
-                return MCPResult.failed(f"未知传输方式：{self.spec.transport}", reason="bad_transport")
+                message = self._call_once(method, params)
         except _JsonRpcError as e:
             text = str(e)
             if "超时" in text:
@@ -612,8 +711,6 @@ class MCPClient:
         res = self.call("initialize", build_initialize_params())
         if not res.ok:
             return res
-        # 按 MCP 规范补一条 initialized 通知（失败不致命）
-        self.call("notifications/initialized", None)
         info = (res.detail.get("result") or {}) if isinstance(res.detail.get("result"), dict) else {}
         server_info = info.get("serverInfo") if isinstance(info, dict) else None
         res.message = f"已连接 {self.spec.name}"
@@ -743,8 +840,14 @@ class MCPServer:
             if not isinstance(arguments, dict):
                 arguments = {}
             if not self.registry:
+                if is_notification:
+                    return None
                 return self._error(msg_id, -32603, "本应用无可暴露的工具注册中心")
             outcome = self.registry.call(name, **arguments)
+            # 通知（无 id）不返回响应 —— 即使调用失败也不能回 error，否则客户端
+            # 会把它当成某条请求的响应，造成 request id 错配。
+            if is_notification:
+                return None
             if not outcome.get("success"):
                 # 工具不存在 → 按 MCP 语义回 isError 的内容，而不是协议错误
                 text = str(outcome.get("error", "未知错误"))
@@ -926,7 +1029,22 @@ class MCPManager:
         return res
 
     def call_tool(self, server: str, tool_name: str, arguments: Optional[dict] = None) -> MCPResult:
-        """调用某个 server 的工具。"""
+        """调用某个 server 的工具。
+
+        #9：目标服务器必须处于**启用**状态。旧实现只看"配置里有没有这个名字"，
+        于是 Agent 拿到一个工具名（例如来自历史对话或上一轮已缓存的工具表）
+        就能调到用户已停用的服务器 —— 停用对它只是"不出现在工具表里"，
+        按名字仍然调得动。这里补上唯一判据，与 `enabled_servers()` 同口径。
+        """
+        spec = self._registry.get(server)
+        if spec is None:
+            return MCPResult.failed(f"没有名为 {server} 的服务器", reason="not_found")
+        if not spec.enabled:
+            return MCPResult.failed(
+                f"MCP 服务器 {server} 已停用，不能调用其工具",
+                reason="disabled",
+                server=server,
+            )
         client = self.client_for(server)
         if client is None:
             return MCPResult.failed(f"没有名为 {server} 的服务器", reason="not_found")

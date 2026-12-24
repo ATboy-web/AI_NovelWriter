@@ -30,8 +30,8 @@ data class MainUiState(
     val generationProgress: String = "",               // 当前生成步骤描述
     val editingChapter: Chapter? = null,
     val aiConfig: AIConfig = AIConfig(),
-    // 界面主题（v3.4：cyberpunk / wasteland / mechpunk，与桌面同一套令牌）
-    val themeId: String = "cyberpunk"
+    // 界面主题（shadcn / cyberpunk / wasteland / mechapunk，与桌面同一套令牌）
+    val themeId: String = "shadcn"
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {

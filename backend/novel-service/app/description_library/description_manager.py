@@ -3,6 +3,7 @@
 管理和生成事物描写
 """
 
+from ..core.ai_internal import ai_service_headers, default_ai_service_url as _default_ai_service_url
 import json
 from datetime import datetime
 from enum import Enum
@@ -37,8 +38,9 @@ class DescriptionStyle(str, Enum):
 class DescriptionManager:
     """描写管理器"""
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
-        self.ai_service_url = ai_service_url
+    def __init__(self, ai_service_url: str | None = None,
+    ):
+        self.ai_service_url = ai_service_url or _default_ai_service_url()
         self.description_library: Dict[str, List[Dict[str, Any]]] = {}
         self.user_descriptions: Dict[str, List[Dict[str, Any]]] = {}
 
@@ -150,6 +152,7 @@ class DescriptionManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "事物描写",
@@ -210,6 +213,7 @@ class DescriptionManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "场景描写",
@@ -262,6 +266,7 @@ class DescriptionManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "描写增强",

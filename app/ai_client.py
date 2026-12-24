@@ -12,7 +12,9 @@ AI客户端模块 v3.0 - 生产级AI服务接口
 - 多模型深度思考模式 (DeepSeek/GLM/Qwen/Kimi)
 """
 
+import hashlib
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -28,6 +30,7 @@ from .providers import (
     OLLAMA_PATHS,
     AuthStyle,
     BalanceCache,
+    Capabilities,
     ChatRequest,
     LocalModel,
     OpenAICompatAdapter,
@@ -48,6 +51,27 @@ from .usage_tracker import usage_tracker
 #: `_parse_thinking_response` 用的解析器缓存（模块级：该方法会被
 #: `AIClient.__new__(AIClient)` 方式的单测调用，实例属性此时并不存在）
 _LABEL_ADAPTERS: Dict[str, OpenAICompatAdapter] = {}
+
+#: 插件声明的 AI 服务在注册表里的 key 前缀（与内置 provider 不冲突）。
+_PLUGIN_PROVIDER_PREFIX = "plugin:"
+
+
+def _plugin_provider_key(plugin_name: str, provider_name: str, index: int) -> str:
+    """把插件声明的 AI 服务名规范化为稳定、可配置的 provider key。
+
+    配置里的 `api_provider` 是纯文本，能存任意字符串；但 key 必须**确定**
+    （同一插件/同一服务每次加载得到同一个 key，用户保存的配置才仍然对得上），
+    且不能与内置 provider（`deepseek` / `openai` ...）撞名。
+    """
+
+    def _slug(text: str, limit: int) -> str:
+        cleaned = re.sub(r"[^A-Za-z0-9]+", "_", str(text or "")).strip("_").lower()
+        return cleaned[:limit]
+
+    plugin_part = _slug(plugin_name, 16) or "p"
+    provider_part = _slug(provider_name, 20) or "prov"
+    digest = hashlib.sha1(f"{plugin_name}:{provider_name}:{index}".encode("utf-8")).hexdigest()[:6]
+    return f"{_PLUGIN_PROVIDER_PREFIX}{plugin_part}_{provider_part}_{digest}"
 
 # AI诊断日志
 try:
@@ -258,13 +282,79 @@ class AIClient:
 
     def __init__(self, config: AppConfig):
         self.config = config
-        #: 进程级内置注册表（只读使用）
-        self.registry: ProviderRegistry = default_registry()
+        #: 本次实例的注册表：内置 provider 的隔离克隆 + 已启用插件声明的 AI 服务
+        self.registry: ProviderRegistry = self._build_runtime_registry()
         self.client = None
         self.metrics = AIMetrics()
         #: 余额结果缓存（60s），避免频繁请求触发限流
         self._balance_cache = BalanceCache()
         self._init_client()
+
+    @staticmethod
+    def _build_runtime_registry() -> ProviderRegistry:
+        """构造本实例用的 provider 注册表。
+
+        为什么不往 `default_registry()` 里直接注册插件服务：那是进程级共享单例，
+        设置页 / 多模态能力测试都对它做精确集合断言（`== expected`）——
+        把「出厂能力」与「用户装的插件」混成一份事实，会让那些断言随用户
+        装了什么插件而飘。这里从内置 spec 克隆一份独立实例再追加：
+        插件能力在 `_init_client` / 能力查询 / 聊天请求上真实可用，
+        同时 `AIClient.PROVIDERS` 与默认注册表保持"纯出厂"口径。
+
+        只读 `loaded_plugin_manager()`（不触发懒建、不 mkdir 用户目录）。
+        """
+        base = default_registry()
+        registry = ProviderRegistry(base.specs())
+        try:
+            from .plugin_system import loaded_plugin_manager
+
+            manager = loaded_plugin_manager()
+            if manager is None:
+                return registry
+            declared = manager.all_ai_providers()
+        except Exception as exc:  # noqa: BLE001 - 插件不可用不该影响 AI 客户端构造
+            logging.getLogger(__name__).debug(f"[ai_client] 读取插件 AI 服务失败：{exc}")
+            return registry
+
+        for index, item in enumerate(declared):
+            if not isinstance(item, dict):
+                continue
+            try:
+                base_url = str(item.get("base_url") or "").strip()
+                name = str(item.get("name") or "").strip()
+                if not base_url or not name:
+                    continue
+                models = item.get("models") or []
+                if isinstance(models, str):
+                    models = [models]
+                model_list = tuple(str(m).strip() for m in models if str(m).strip())
+                plugin_name = str(item.get("plugin") or "plugin")
+                registry.register(
+                    ProviderSpec(
+                        key=_plugin_provider_key(plugin_name, name, index),
+                        name=name,
+                        base_url=base_url,
+                        default_model=model_list[0] if model_list else "",
+                        models=model_list,
+                        auth=AuthStyle.BEARER,
+                        base_url_includes_v1=base_url.rstrip("/").endswith("/v1"),
+                        # 保守声明能力：只承诺 OpenAI 兼容的文本对话 + JSON 模式，
+                        # 不替插件宣称看图/生图/本地模型（未经验证的能力位会被 UI 当成事实）。
+                        supports=Capabilities(
+                            thinking=False,
+                            image_generation=False,
+                            local=False,
+                            balance=False,
+                            json_mode=True,
+                            vision=False,
+                        ),
+                        canonical_order=500 + index,
+                        note=f"来自插件 {plugin_name}",
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - 单个坏条目跳过即可
+                logging.getLogger(__name__).debug(f"[ai_client] 跳过插件 AI 服务条目：{exc}")
+        return registry
 
     # ============================================================ 日志
 
@@ -405,6 +495,15 @@ class AIClient:
         # 能力驱动：是否需要密钥由 spec.auth 声明（修 P4 里"按 provider 名硬编码"的做法）
         no_auth_needed = spec.auth == AuthStyle.NONE
         configured = bool(no_auth_needed or api_key)
+
+        # #低：重建 client 前先关掉旧的 —— 旧实现直接覆盖 `self.client`，
+        # 旧连接池既不归还也不关闭，配置多次变更（如切换密钥/地址）会持续泄漏 fd。
+        old_client = getattr(self, "client", None)
+        if old_client is not None and hasattr(old_client, "close"):
+            try:
+                old_client.close()
+            except Exception as exc:  # noqa: BLE001 - 清理失败不影响重建
+                self._log(f"[HTTP] 关闭旧客户端失败（忽略）：{exc}")
 
         if not configured:
             self.client = None
@@ -690,7 +789,12 @@ class AIClient:
         return httpx.get(url, headers=headers, timeout=timeout)
 
     def probe_connection(
-        self, provider: str = "", api_base: str = "", api_key: str = "", model: str = "", timeout: float = 30.0
+        self,
+        provider: str = "",
+        api_base: str = "",
+        api_key: str | None = None,
+        model: str = "",
+        timeout: float = 30.0,
     ) -> dict:
         """用一次**最小请求**验证「端点 + 鉴权 + 模型名」是否真的可用。
 
@@ -701,10 +805,18 @@ class AIClient:
           否则用户只能"先保存再试，错了再改"，体验极差；
         - **返回结构化结果而不是抛异常**：失败原因（未填密钥 / DNS 失败 /
           401 / 404 / 响应格式不对）要能显示在同一行文字里，界面不该弹栈。
+
+        `api_key` 的三种取值（#11：旧实现默认值是 `""`，而回退条件却是 `is None`，
+        导致"不传密钥"时不回退已保存配置，一律报"未填写 API Key"）：
+
+        - `None`（默认，未传）⇒ 用配置里已保存的密钥；
+        - `""`（显式传空，如设置页清空输入框后点测试）⇒ 视作"未填写"，
+          **不回退**已保存密钥（否则用户以为测的是新值，实际测的是旧值）；
+        - 非空串 ⇒ 用传入的密钥。
         """
         provider = provider or self.config.get("api_provider", "ollama")
         model = model or self.config.get("model", "")
-        api_key = self.config.get("api_key", "") or "" if api_key is None else api_key
+        api_key = (self.config.get("api_key", "") or "") if api_key is None else api_key
 
         spec = self.registry.resolve(provider)
         adapter = self._adapter_for(spec)
@@ -1261,7 +1373,10 @@ class AIClient:
                         if callback:
                             callback(delta.text)
                     if delta.usage is not None and delta.usage.total_tokens > 0:
-                        usage = delta.usage
+                        # #12：按字段合并，而不是后一条整条覆盖前一条。
+                        # Anthropic 的 input_tokens 在 message_start、output_tokens
+                        # 在 message_delta —— 整条替换会把 prompt_tokens 清零。
+                        usage = delta.usage if usage is None else usage.merged_with(delta.usage)
                     if delta.done:
                         break
         except Exception:
@@ -1286,6 +1401,10 @@ class AIClient:
 
     def _detect_provider(self, provider: str, model: str) -> str:
         """根据模型名称自动检测provider，避免用户手动配置错误"""
+        # 插件注册的 provider 必须尊重用户配置，不能因为模型名里带 qwen/deepseek
+        # 等字样就被改发到内置厂商的默认地址（那会把请求和 Key 送到错误的服务商）。
+        if str(provider or "").startswith(_PLUGIN_PROVIDER_PREFIX):
+            return provider
         model_lower = model.lower()
 
         # GLM系列（智谱）

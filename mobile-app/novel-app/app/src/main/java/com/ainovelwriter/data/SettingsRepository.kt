@@ -34,7 +34,8 @@ class SettingsRepository(private val context: Context) {
 
     // v3.4：界面主题（与桌面 config.json 的 theme 键同语义；取值见 ThemeTokens.THEME_IDS）
     val themeId: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[Keys.THEME] ?: "cyberpunk"
+        // 默认值与桌面端 config_defaults.py / ThemeTokens.DEFAULT_THEME 保持一致（shadcn）
+        prefs[Keys.THEME] ?: "shadcn"
     }
 
     suspend fun saveTheme(themeId: String) {

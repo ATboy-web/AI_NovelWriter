@@ -3,6 +3,7 @@
 检测角色行为、剧情矛盾等逻辑冲突
 """
 
+from ..core.ai_internal import ai_service_headers, default_ai_service_url as _default_ai_service_url
 import json
 import re
 import threading
@@ -33,8 +34,9 @@ class ConflictSeverity(str, Enum):
 class ConsistencyChecker:
     """一致性检查器"""
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
-        self.ai_service_url = ai_service_url
+    def __init__(self, ai_service_url: str | None = None,
+    ):
+        self.ai_service_url = ai_service_url or _default_ai_service_url()
         self.character_profiles: Dict[str, Dict[str, Any]] = {}
         self.plot_points: List[Dict[str, Any]] = []
         self.settings: Dict[str, Any] = {}
@@ -138,6 +140,7 @@ class ConsistencyChecker:
                     async with httpx.AsyncClient() as client:
                         response = await client.post(
                             f"{self.ai_service_url}/api/v1/generate/chapter",
+                            headers=ai_service_headers(),
                             json={
                                 "novel_type": "urban",
                                 "chapter_title": "一致性检查",
@@ -220,6 +223,7 @@ class ConsistencyChecker:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "一致性检查",
@@ -301,6 +305,7 @@ class ConsistencyChecker:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "一致性检查",
@@ -377,6 +382,7 @@ class ConsistencyChecker:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "一致性检查",
@@ -448,6 +454,7 @@ class ConsistencyChecker:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "一致性检查",

@@ -3,6 +3,7 @@
 基于背景/人物/事件推演故事发展
 """
 
+from ..core.ai_internal import ai_service_headers, default_ai_service_url as _default_ai_service_url
 import json
 from datetime import datetime
 from enum import Enum
@@ -32,8 +33,9 @@ class EventType(str, Enum):
 class StoryFlowManager:
     """故事流管理器"""
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
-        self.ai_service_url = ai_service_url
+    def __init__(self, ai_service_url: str | None = None,
+    ):
+        self.ai_service_url = ai_service_url or _default_ai_service_url()
         self.story_elements: Dict[str, Any] = {
             "setting": {},
             "characters": {},
@@ -91,6 +93,7 @@ class StoryFlowManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "故事流推演",
@@ -203,6 +206,7 @@ class StoryFlowManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "分支推演",
@@ -283,6 +287,7 @@ class StoryFlowManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "冲突升级",

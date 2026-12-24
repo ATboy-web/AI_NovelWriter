@@ -3,6 +3,7 @@
 管理和生成经典桥段
 """
 
+from ..core.ai_internal import ai_service_headers, default_ai_service_url as _default_ai_service_url
 import json
 from datetime import datetime
 from enum import Enum
@@ -38,8 +39,9 @@ class BridgeTone(str, Enum):
 class BridgeManager:
     """桥段管理器"""
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
-        self.ai_service_url = ai_service_url
+    def __init__(self, ai_service_url: str | None = None,
+    ):
+        self.ai_service_url = ai_service_url or _default_ai_service_url()
         self.bridge_library: Dict[str, List[Dict[str, Any]]] = {}
         self.user_bridges: Dict[str, List[Dict[str, Any]]] = {}
 
@@ -211,6 +213,7 @@ class BridgeManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "桥段生成",
@@ -292,6 +295,7 @@ class BridgeManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "桥段组合",
@@ -366,6 +370,7 @@ class BridgeManager:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     f"{self.ai_service_url}/api/v1/generate/chapter",
+                    headers=ai_service_headers(),
                     json={
                         "novel_type": "urban",
                         "chapter_title": "桥段变体",

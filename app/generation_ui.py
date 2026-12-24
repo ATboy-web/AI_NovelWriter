@@ -1841,6 +1841,10 @@ class GenerationMixin:
                         skipped += 1
                         continue
 
+                    # 每章开始前清空 content：避免本章在重试/取消路径中未成功生成时，
+                    # 误把上一章的正文落盘成当前章（或首章触发 UnboundLocalError）。
+                    content = None
+
                     with self._state_lock:
                         self.current_chapter = ch_num
 
@@ -2031,6 +2035,13 @@ class GenerationMixin:
                                     raise
 
                         # 🛡️ 经 SaveChapter 原子写入章节（防止断电损坏）并广播 chapter.saved
+                        # 只有真正拿到正文才落盘；取消/未生成成功一律不写，避免写入错误章节内容
+                        if not content:
+                            if token is not None and token.cancelled:
+                                self._log(f"第{ch_num}章在生成前被中断（{token.reason}），未保存本章。")
+                            else:
+                                self._log(f"第{ch_num}章未生成有效正文，跳过落盘。")
+                            break
                         if not self._save_generated_chapter(ch_num, content):
                             raise RuntimeError(f"第{ch_num}章落盘失败")
 

@@ -420,6 +420,13 @@ class WebDAVProvider(CloudProvider):
         - 跳过"自身"条目（`href` 与请求路径等价的那条）；
         - `href` 做百分号解码（中文文件名必须解，否则存成 `%E4%B8%AD`）。
         """
+        # #15：XML 实体膨胀（billion laughs）防护。
+        # WebDAV 响应来自远端服务器，属于不可信输入。一个几 KB 的响应可以借
+        # DTD 实体递归展开成 GB 级内存（旧版 expat 无此保护）。
+        # 正常 WebDAV PROPFIND 响应里不会出现 DOCTYPE/ENTITY，拒绝即安全。
+        if "<!DOCTYPE" in xml_text or "<!ENTITY" in xml_text:
+            logger.warning("[云盘] PROPFIND 响应含 DTD/实体声明，已拒绝解析")
+            return []
         try:
             root = ElementTree.fromstring(xml_text)
         except ElementTree.ParseError:

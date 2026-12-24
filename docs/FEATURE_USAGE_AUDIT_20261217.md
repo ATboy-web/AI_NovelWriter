@@ -421,6 +421,12 @@ App 侧没有 `novel_dir` 属性（统一叫 `current_novel_dir`，如 `persiste
 ## 附录 A：140 项零生产引用函数完整清单（按归类）
 
 > 计数口径：`tests` / `scripts` 列为该标识符在 `tests/` 与 `scripts/` 中出现的 token 次数（同名 token 会重复计数，仅用于区分"只有测试在用"与"完全无人用"）。`附录` 中 A/B/C/D/E 的分类为人工判断（依据 docstring、调用点与产品语义）。
+>
+> **审计后修复注记**：原 B 类 #22 `PluginManager.all_ai_providers` 与 #23 `PluginManager.all_tools` 已补上生产调用点
+> （原表标注 1/0、2/0 次，均来自测试）—— 分别由 `AIClient._build_runtime_registry()`（`app/ai_client.py`）
+> 与 `NovelAgent._register_plugin_tools()`（`app/novel_agent.py`）消费，已从零引用清单移除。
+> `PluginManager.all_exporters` 同时补上 `capability` 字段，由 `FormatConverter._plugin_exporters()` 消费。
+> （故上述两行已从本表移除，B 类现存 33 行；原始审计快照的 140 项计数仍见 §0 与 §9。）
 
 ### A. 疑似缺接线 / 无生产入口（有实现，但生产路径触发不到）（67 项）
 
@@ -494,7 +500,7 @@ App 侧没有 `novel_dir` 属性（统一叫 `current_novel_dir`，如 `persiste
 | 66 | `app/writing_skills.py:507` | `KnowledgeGraph.add_relation` | 32 | 0 |
 | 67 | `app/writing_skills.py:539` | `KnowledgeGraph.get_relation_chain` | 13 | 0 |
 
-### B. 遗留 / 已被替代（旧实现保留，现行路径不再经过）（35 项）
+### B. 遗留 / 已被替代（旧实现保留，现行路径不再经过）（原 35 项；已修复 2 项，现存 33 项）
 
 | # | 位置 | 符号 | tests | scripts |
 |---|------|------|-------|---------|
@@ -519,20 +525,18 @@ App 侧没有 `novel_dir` 属性（统一叫 `current_novel_dir`，如 `persiste
 | 19 | `app/performance_monitor.py:230` | `monitor_performance` | 4 | 0 |
 | 20 | `app/performance_monitor.py:292` | `create_prometheus_metrics` | 2 | 0 |
 | 21 | `app/plugin_system.py:538` | `PluginManager.all_plugins` | 2 | 0 |
-| 22 | `app/plugin_system.py:624` | `PluginManager.all_ai_providers` | 1 | 0 |
-| 23 | `app/plugin_system.py:632` | `PluginManager.all_tools` | 2 | 0 |
-| 24 | `app/providers/base.py:256` | `ChatRequest.with_stream` | 3 | 0 |
-| 25 | `app/reading_manager.py:74` | `ReadingManager.get_supported_formats` | 3 | 0 |
-| 26 | `app/rework.py:292` | `ReworkStore.archive_dir` | 1 | 0 |
-| 27 | `app/secure_config.py:420` | `SecureConfig.get_api_key` | 5 | 0 |
-| 28 | `app/secure_config.py:424` | `SecureConfig.set_api_key` | 4 | 0 |
-| 29 | `app/secure_config.py:506` | `SecureConfig.has_ai_key` | 2 | 0 |
-| 30 | `app/secure_config.py:526` | `get_secure_config` | 3 | 0 |
-| 31 | `app/style_dna.py:528` | `_learn_paragraphs` | 10 | 0 |
-| 32 | `app/timeline_store.py:348` | `TimelineStore.page_files` | 3 | 0 |
-| 33 | `app/toolkit_ui.py:149` | `ToolkitUIMixin._refresh_toolkit` | 1 | 0 |
-| 34 | `app/writing_skills.py:740` | `TimeAwareMemory.get_recent` | 1 | 0 |
-| 35 | `novel_app.py:141` | `_UnavailableCloudStorage.sync_novel` | 19 | 0 |
+| 22 | `app/providers/base.py:256` | `ChatRequest.with_stream` | 3 | 0 |
+| 23 | `app/reading_manager.py:74` | `ReadingManager.get_supported_formats` | 3 | 0 |
+| 24 | `app/rework.py:292` | `ReworkStore.archive_dir` | 1 | 0 |
+| 25 | `app/secure_config.py:420` | `SecureConfig.get_api_key` | 5 | 0 |
+| 26 | `app/secure_config.py:424` | `SecureConfig.set_api_key` | 4 | 0 |
+| 27 | `app/secure_config.py:506` | `SecureConfig.has_ai_key` | 2 | 0 |
+| 28 | `app/secure_config.py:526` | `get_secure_config` | 3 | 0 |
+| 29 | `app/style_dna.py:528` | `_learn_paragraphs` | 10 | 0 |
+| 30 | `app/timeline_store.py:348` | `TimelineStore.page_files` | 3 | 0 |
+| 31 | `app/toolkit_ui.py:149` | `ToolkitUIMixin._refresh_toolkit` | 1 | 0 |
+| 32 | `app/writing_skills.py:740` | `TimeAwareMemory.get_recent` | 1 | 0 |
+| 33 | `novel_app.py:141` | `_UnavailableCloudStorage.sync_novel` | 19 | 0 |
 
 ### C. 测试 / 诊断专用 API（有意保留，非缺陷）（30 项）
 

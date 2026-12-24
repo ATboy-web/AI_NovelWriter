@@ -70,6 +70,55 @@ AUTO_PROVIDER = "auto"
 #: - siliconflow：文档未定义，响应是 `images[].url`
 _NO_RESPONSE_FORMAT = frozenset({"openai", "glm", "siliconflow"})
 
+#: 本机地址：这些主机允许明文 http（本地 ComfyUI / SD WebUI / Ollama），
+#: 其余主机必须 https —— 与 AIClient._validate_api_base 同一口径，
+#: 防止生图密钥或复用主 api_key 以明文 HTTP 发出。
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "[::1]"})
+
+#: 下载生成图片（URL 形式返回）时的体积上限，防止超大响应拖垮内存。
+_MAX_IMAGE_DOWNLOAD_BYTES = 32 * 1024 * 1024
+
+
+def _validate_image_base(url: str) -> str:
+    """校验生图后端地址：非本机地址强制 https。非法时抛 ValueError。"""
+    if not url:
+        return url
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"生图端点协议非法: {url!r}（仅支持 http/https）")
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "http" and host not in _LOCAL_HOSTS:
+        raise ValueError(
+            f"拒绝向非本机地址 {host!r} 使用明文 HTTP 发送生图 API Key（{url!r}）；请改用 https://，"
+            "或把生图地址指向 localhost/127.0.0.1 上的本地服务"
+        )
+    return url
+
+
+def _download_image(url: str, timeout: float = 120.0) -> bytes:
+    """流式下载生成好的图片，带体积上限。
+
+    用 `httpx.stream` 而非 `httpx.get().content`：后者会把整个响应体读进内存，
+    一个超大响应（或恶意 URL）就能把进程内存打满。这里同 cloud_storage 的
+    `_stream_to_file` 一样边读边计数，超过上限立即中止。
+    """
+    with httpx.stream("GET", url, timeout=timeout, follow_redirects=True) as resp:
+        if resp.status_code >= 400:
+            raise ValueError(f"HTTP {resp.status_code}")
+        declared = resp.headers.get("Content-Length")
+        if declared and declared.isdigit() and int(declared) > _MAX_IMAGE_DOWNLOAD_BYTES:
+            raise ValueError(f"图片过大（{int(declared) / 1048576:.1f} MB），已拒绝下载")
+        chunks: List[bytes] = []
+        total = 0
+        for chunk in resp.iter_bytes():
+            total += len(chunk)
+            if total > _MAX_IMAGE_DOWNLOAD_BYTES:
+                raise ValueError(f"图片下载超过上限 {_MAX_IMAGE_DOWNLOAD_BYTES // 1048576} MB，已中止")
+            chunks.append(chunk)
+    return b"".join(chunks)
+
 
 def parse_image_payload(data: Any) -> tuple[str, str, str]:
     """解析文生图响应，返回 `(kind, value, error)`：kind 为 `b64` 或 `url`。
@@ -439,6 +488,10 @@ class ImageGenerator:
             base = self.base_url()
             if not base:
                 return ImageGenResult(ok=False, provider=spec.key, message="未配置后端地址")
+            try:
+                _validate_image_base(base)
+            except ValueError as exc:
+                return ImageGenResult(ok=False, provider=spec.key, error="insecure_base", message=str(exc))
             if spec.auth != AuthStyle.NONE and not self._api_key(spec):
                 return ImageGenResult(
                     ok=False,
@@ -465,6 +518,10 @@ class ImageGenerator:
         base = self.base_url()
         if not base:
             return ImageGenResult(ok=False, provider=backend.key, message="未配置后端地址")
+        try:
+            _validate_image_base(base)
+        except ValueError as exc:
+            return ImageGenResult(ok=False, provider=backend.key, error="insecure_base", message=str(exc))
 
         try:
             resp = httpx.get(f"{base}{backend.health_path}", headers=self._headers(), timeout=timeout)
@@ -569,6 +626,15 @@ class ImageGenerator:
             if provider == DISABLED_PROVIDER:
                 return _fail("文生图未启用（当前设为 disabled），请在设置 → 文生图中选择后端")
             return _fail(f"未知的图片后端：{provider}")
+
+        # 与 check_backend 同一口径：非本机地址必须 https，避免 API Key 明文外发。
+        # 这里再校验一次是因为生成入口可能被脚本/接口直接调用，不经过 check_backend。
+        base = self.base_url()
+        if base:
+            try:
+                _validate_image_base(base)
+            except ValueError as exc:
+                return _fail(str(exc), "insecure_base")
 
         width = self._dimension(width, "img_width")
         height = self._dimension(height, "img_height")
@@ -681,10 +747,10 @@ class ImageGenerator:
                 return None, f"图片 base64 解码失败：{type(exc).__name__}: {exc}"
         try:
             # 图片 URL 一般是对象存储的签名链接，带上 Authorization 反而会被拒，故不传鉴权头
-            img_resp = httpx.get(value, timeout=120.0)
-            if img_resp.status_code >= 400:
-                return None, f"下载生成图片失败：HTTP {img_resp.status_code}"
-            return img_resp.content, ""
+            content = _download_image(value)
+            return content, ""
+        except ValueError as exc:
+            return None, f"下载生成图片失败：{exc}"
         except Exception as exc:  # noqa: BLE001
             return None, f"下载生成图片失败：{type(exc).__name__}: {exc}"
 

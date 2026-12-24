@@ -121,7 +121,7 @@ class TestPluginLoadFailures:
         """入口文件不存在时要**保留插件并带上原因**，而不是让它从列表里消失。"""
         d = _write_plugin(tmp_path / "plugins", "坏插件", config={"entry": "根本没有.py"})
 
-        plugin = ps.Plugin(d)
+        plugin = ps.Plugin(d, enabled=True)
 
         assert plugin.module is None
         assert "入口文件不存在" in plugin.load_error
@@ -138,7 +138,7 @@ class TestPluginLoadFailures:
         """插件代码抛错不能拖垮应用启动 —— 只记 load_error。"""
         d = _write_plugin(tmp_path / "plugins", "会崩的插件", main_src="raise RuntimeError('boom')\n")
 
-        plugin = ps.Plugin(d)
+        plugin = ps.Plugin(d, enabled=True)
 
         assert plugin.module is None
         assert "RuntimeError" in plugin.load_error

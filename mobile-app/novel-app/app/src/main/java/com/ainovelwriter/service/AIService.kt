@@ -59,16 +59,36 @@ object AIService {
         try {
             val provider = detectProvider(config.model)
             val isClaude = provider == "claude"
-            
+
+            // #14：远程端点必须 https —— 旧实现直接拿用户填的 endpoint 发请求，
+            // 一个 http:// 网关就会把 API Key 明文发到网络上。本机调试地址除外。
+            val endpoint = config.endpoint.trim().trimEnd('/')
+            val lowerEndpoint = endpoint.lowercase()
+            // 必须按**主机名精确比对**，不能用 startsWith：
+            // "http://localhost.evil.com" 也以 "http://localhost" 开头，
+            // 那样会把一个远程主机误判成本机，明文照发。
+            val endpointHost = try {
+                java.net.URI(endpoint).host?.lowercase()
+            } catch (e: Exception) {
+                null
+            }
+            val isLoopback = lowerEndpoint.startsWith("http://") &&
+                endpointHost in setOf("localhost", "127.0.0.1", "10.0.2.2")
+            if (!lowerEndpoint.startsWith("https://") && !isLoopback) {
+                return@withContext Result.failure(
+                    Exception("不允许的端点（远程必须 https://）：$endpoint")
+                )
+            }
+
             val fullMessages = if (system.isNotEmpty()) {
                 listOf(mapOf("role" to "system", "content" to system)) + messages
             } else messages
-            
+
             // Build payload
             val payload = buildPayload(config.model, provider, fullMessages, maxTokens, temperature, config.thinking)
-            
+
             // Build URL
-            val url = config.endpoint.trimEnd('/') + if (isClaude) "/v1/messages" else "/v1/chat/completions"
+            val url = endpoint + if (isClaude) "/v1/messages" else "/v1/chat/completions"
             
             // Build request
             val body = gson.toJson(payload).toRequestBody("application/json".toMediaType())

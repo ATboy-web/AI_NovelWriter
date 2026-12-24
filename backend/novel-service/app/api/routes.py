@@ -9,7 +9,15 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from shared.api_errors import internal_error as _internal_error
 
+from ..core.config import settings
+from ..core.ai_internal import ai_service_headers
 from ..generators.novel_generator import NovelGenerator, NovelType
+
+
+def _default_ai_service_url() -> str:
+    """默认 AI 服务地址：优先读配置 AI_SERVICE_URL（容器内为 http://ai-service:8001）。"""
+    return settings.AI_SERVICE_URL or "http://localhost:8001"
+
 
 # 创建路由器
 router = APIRouter()
@@ -20,7 +28,7 @@ class StyleAnalysisRequest(BaseModel):
 
     content: str = Field(..., description="待分析内容")
     novel_type: NovelType = Field(NovelType.SCIFI, description="小说类型")
-    ai_service_url: str = Field("http://localhost:8001", description="AI服务地址")
+    ai_service_url: str = Field(default_factory=_default_ai_service_url, description="AI服务地址")
 
 
 class StyleAnalysisResponse(BaseModel):
@@ -38,7 +46,7 @@ class ContentOptimizationRequest(BaseModel):
     content: str = Field(..., description="待优化内容")
     optimization_type: str = Field("comprehensive", description="优化类型")
     novel_type: NovelType = Field(NovelType.SCIFI, description="小说类型")
-    ai_service_url: str = Field("http://localhost:8001", description="AI服务地址")
+    ai_service_url: str = Field(default_factory=_default_ai_service_url, description="AI服务地址")
 
 
 class ContentOptimizationResponse(BaseModel):
@@ -57,7 +65,7 @@ class ContinuityCheckRequest(BaseModel):
 
     chapters: List[str] = Field(..., description="章节内容列表")
     novel_type: NovelType = Field(NovelType.SCIFI, description="小说类型")
-    ai_service_url: str = Field("http://localhost:8001", description="AI服务地址")
+    ai_service_url: str = Field(default_factory=_default_ai_service_url, description="AI服务地址")
 
 
 class ContinuityCheckResponse(BaseModel):
@@ -87,6 +95,7 @@ async def analyze_style(request: StyleAnalysisRequest):
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 f"{request.ai_service_url}/api/v1/analyze/style",
+                headers=ai_service_headers(),
                 json={"content": request.content, "analysis_type": "comprehensive", "model_type": "local"},
                 timeout=30.0,
             )
@@ -150,6 +159,7 @@ async def optimize_content(request: ContentOptimizationRequest):
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 f"{request.ai_service_url}/api/v1/generate/chapter",
+                headers=ai_service_headers(),
                 json={
                     "novel_type": request.novel_type.value,
                     "chapter_title": "内容优化",
@@ -231,6 +241,7 @@ async def check_continuity(request: ContinuityCheckRequest):
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 f"{request.ai_service_url}/api/v1/generate/chapter",
+                headers=ai_service_headers(),
                 json={
                     "novel_type": request.novel_type.value,
                     "chapter_title": "连贯性检查",

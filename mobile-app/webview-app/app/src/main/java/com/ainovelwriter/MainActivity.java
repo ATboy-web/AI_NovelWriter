@@ -42,17 +42,35 @@ public class MainActivity extends Activity {
             WebSettings s = webView.getSettings();
             s.setJavaScriptEnabled(true);
             s.setDomStorageEnabled(true);
-            s.setAllowFileAccess(true);
-            s.setAllowContentAccess(true);
+            // #14：只加载打包进 assets 的本地资源，不需要按路径/内容访问其它来源。
+            // 旧实现同时打开了 `allowFileAccess` / `allowContentAccess`，
+            // 配合 `file:///android_asset/` 的 base URL 会让页面能读取设备上的本地文件。
+            s.setAllowFileAccess(false);
+            s.setAllowContentAccess(false);
+            s.setAllowFileAccessFromFileURLs(false);
+            s.setAllowUniversalAccessFromFileURLs(false);
 
-            // 调试
-            WebView.setWebContentsDebuggingEnabled(true);
+            // 调试：只在可调试构建里开（旧实现无条件开启，发布版也可被远程调试）
+            // 用 ApplicationInfo.FLAG_DEBUGGABLE 而不是 BuildConfig.DEBUG：
+            // AGP 8+ 默认不生成 BuildConfig，依赖它会编译不过。
+            boolean debuggable = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+            if (debuggable) {
+                WebView.setWebContentsDebuggingEnabled(true);
+            }
 
             // JS接口
             webView.addJavascriptInterface(new NovelFileInterface(), "NovelFS");
 
-            // WebViewClient
-            webView.setWebViewClient(new WebViewClient());
+            // WebViewClient：只允许停留在本地 asset 页面
+            // #14：旧实现直接 `new WebViewClient()`，页面跳到任意外部 URL 都会在
+            // 带 JS 接口的 WebView 里打开 —— 外部页面同样能调 `NovelFS` 读写本地文件。
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                    String host = request.getUrl().getHost();
+                    return !"android_asset".equals(host) && !"localhost".equals(host);
+                }
+            });
             webView.setWebChromeClient(new WebChromeClient());
 
             // 加载HTML
@@ -110,7 +128,12 @@ public class MainActivity extends Activity {
                 String n = novel.replaceAll("[\\\\/]","_").replaceAll("\\.\\.","");
                 String p = path.replaceAll("\\\\","/").replaceAll("\\.\\.","");
                 File f = new File(novelsDir, n + "/" + p);
-                if (!f.getCanonicalPath().startsWith(novelsDir.getCanonicalPath())) return null;
+                // #14：用规范路径比较时**必须带分隔符前缀** ——
+                // 旧写法的 `startsWith(novelsDir)` 会把 `/AI_NovelWriter-evil/x`
+                // 误判成位于 `/AI_NovelWriter` 之内。
+                String root = novelsDir.getCanonicalPath();
+                String target = f.getCanonicalPath();
+                if (!target.equals(root) && !target.startsWith(root + File.separator)) return null;
                 return f;
             } catch (Exception e) { return null; }
         }
@@ -178,7 +201,20 @@ public class MainActivity extends Activity {
             requestComplete = false; lastResponse = null; lastError = null; lastStatusCode = 0;
             new Thread(() -> {
                 try {
-                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    // #14：只允许 https（本机调试地址除外）—— 旧实现接受任意 URL，
+                    // 一个 http:// 地址就会把 Authorization / x-api-key 明文发出去；
+                    // 同时拒绝 file:// / content:// 等非 HTTP(S) 协议。
+                    java.net.URL u = new java.net.URL(url);
+                    String scheme = u.getProtocol() == null ? "" : u.getProtocol().toLowerCase();
+                    String host = u.getHost() == null ? "" : u.getHost().toLowerCase();
+                    boolean loopback = host.equals("localhost") || host.equals("127.0.0.1") || host.equals("10.0.2.2");
+                    if (!scheme.equals("https") && !(scheme.equals("http") && loopback)) {
+                        lastError = "不允许的请求地址（远程必须 https）：" + url;
+                        lastStatusCode = -1;
+                        requestComplete = true;
+                        return;
+                    }
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
                     c.setRequestMethod("POST");
                     c.setRequestProperty("Content-Type", "application/json");
                     c.setRequestProperty("Accept", "application/json");

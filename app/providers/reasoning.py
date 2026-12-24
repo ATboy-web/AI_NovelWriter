@@ -47,11 +47,45 @@ def _style_deepseek(body: dict, req: ChatRequest) -> None:
     body.pop("temperature", None)
 
 
+def _glm_supports_reasoning_effort(model: str) -> bool:
+    """GLM-5.1 及以上（5.2 / 5.3 …）支持 `reasoning_effort`。
+
+    #12：旧实现用 `"5.2" / "5.1" in model_lower` 做**子串**匹配 ——
+    既会漏掉 `glm-5.3`（当前默认模型），又会被 `glm-5.10` 这类版本号误伤。
+    这里按真正的版本号比较：取 `glm-` 之后的 `主.次` 数字段，与 `(5, 1)` 比。
+    """
+    lower = (model or "").lower()
+    if "glm" not in lower:
+        return False
+    tail = lower.split("glm", 1)[1]
+    i = 0
+    while i < len(tail) and not tail[i].isdigit():
+        i += 1
+    digits = ""
+    seen_dot = False
+    for ch in tail[i:]:
+        if ch.isdigit():
+            digits += ch
+        elif ch == "." and not seen_dot:
+            seen_dot = True
+            digits += "."
+        else:
+            break
+    if not digits or digits.startswith(".") or digits.endswith("."):
+        return False
+    parts = digits.split(".")
+    try:
+        major = int(parts[0])
+        minor = int(parts[1]) if len(parts) > 1 else 0
+    except ValueError:
+        return False
+    return (major, minor) >= (5, 1)
+
+
 def _style_glm(body: dict, req: ChatRequest) -> None:
     body["thinking"] = {"type": "enabled"}
-    # 仅 GLM-5.2 及以上支持 reasoning_effort
-    model_lower = (req.model or "").lower()
-    if any(version in model_lower for version in ("5.2", "5.1")):
+    # 仅 GLM-5.1 及以上支持 reasoning_effort
+    if _glm_supports_reasoning_effort(req.model):
         body["reasoning_effort"] = req.reasoning_effort
     # GLM 思考模式下 temperature 必须为 1.0
     body["temperature"] = 1.0
@@ -89,6 +123,19 @@ def _style_kimi(body: dict, req: ChatRequest) -> None:
     body.pop("temperature", None)
 
 
+def _disable_kimi(body: dict, req: ChatRequest) -> None:
+    """关闭 kimi 思考。
+
+    #12：`k2.7` 不接受 `thinking` 参数（开了会 400），关闭路径也不能照搬 glm
+    的 `thinking={"type":"disabled"}` —— 否则"关闭思考"反而变成一条非法字段。
+    对这类模型直接不写字段即可（它本来就是常开思考，由模型自身决定）。
+    """
+    if "k2.7" in (req.model or "").lower():
+        return
+    body["thinking"] = {"type": "disabled"}
+    body.pop("reasoning_effort", None)
+
+
 THINKING_STYLES = {
     "deepseek": _style_deepseek,
     "glm": _style_glm,
@@ -103,7 +150,7 @@ THINKING_DISABLERS = {
     "deepseek": _disable_deepseek,
     "glm": _disable_glm,
     "qwen": _disable_qwen,
-    "kimi": _disable_glm,  # kimi 与 glm 同为 thinking.type 结构
+    "kimi": _disable_kimi,
 }
 
 

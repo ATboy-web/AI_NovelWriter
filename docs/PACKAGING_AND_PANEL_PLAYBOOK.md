@@ -21,9 +21,10 @@ cd installer
 
 ### 🔴 `--distpath` 必须带
 
-spec 里写的是 `name='../AI_NovelWriter'`。**不带 `--distpath`** 时它会解析到
-**仓库根目录**，于是根目录出现一个 `AI_NovelWriter.exe` —— 这正是一处
+spec 里原先写的是 `name='../AI_NovelWriter'`（**已修复为纯文件名 `name='AI_NovelWriter'`**，`installer/novel_app.spec:151`），
+修复前**不带 `--distpath`** 时它会解析到**仓库根目录**，于是根目录出现一个 `AI_NovelWriter.exe` —— 这正是一处
 「旧构建被误当新版」的来源（实测真的发生过）。
+仍建议始终显式带 `--distpath`（产物落在可控目录，便于核对最新构建）。
 
 ### 🔴 "构建成功" ≠ "功能齐全"
 

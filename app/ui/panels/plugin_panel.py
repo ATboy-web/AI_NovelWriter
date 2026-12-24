@@ -279,17 +279,21 @@ class PluginPanel(BasePanel):
             skills = mgr.all_writing_skills()
             libs = mgr.all_libraries()
             exporters = mgr.all_exporters()
+            tools = mgr.all_tools()
+            providers = mgr.all_ai_providers()
         except Exception as exc:  # noqa: BLE001 - 统计失败不该影响面板
             logger.debug(f"[插件中心] 汇总能力失败：{exc}")
             return
         lib_count = sum(len(v) for v in libs.values())
-        if not (skills or lib_count or exporters):
-            self._set_effect("当前没有已启用的插件提供写作技能 / 素材库 / 导出格式。", "info")
+        if not (skills or lib_count or exporters or tools or providers):
+            self._set_effect("当前没有已启用的插件提供写作技能 / 素材库 / 导出格式 / 工具 / AI 服务。", "info")
             return
         self._set_effect(
             f"已生效：{len(skills)} 个写作技能包注入写作提示词"
             f" · {lib_count} 个素材库扩充"
-            f" · {len(exporters)} 个导出格式",
+            f" · {len(exporters)} 个导出格式"
+            f" · {len(tools)} 个 Agent 工具"
+            f" · {len(providers)} 个 AI 服务",
             "success",
         )
 

@@ -89,6 +89,12 @@ class AnthropicAdapter(ProviderAdapter):
         """Anthropic SSE：`event: ...\\ndata: {...}`，分片在 `content_block_delta`。
 
         与 OpenAI 的 `data: {...}` 单行格式不同，因此必须独立实现。
+
+        #12：usage 在 Anthropic 流里是**分两次**给的 —— `message_start` 带
+        `input_tokens`（此时 `output_tokens` 还是 0），最后 `message_delta` 带
+        `output_tokens`。旧实现只读 `message_delta`，于是流式调用永远记不到
+        输入 token（`prompt_tokens=0`），用量统计严重偏低。现在两处都解析，
+        由 `AIClient._stream` 按字段合并（而不是"后一条整体覆盖前一条"）。
         """
         if not line or not line.startswith("data: "):
             return None
@@ -108,11 +114,17 @@ class AnthropicAdapter(ProviderAdapter):
         if chunk_type == "content_block_delta":
             delta = chunk.get("delta", {}) or {}
             return StreamDelta(text=delta.get("text", "") or "")
+        if chunk_type == "message_start":
+            # 输入 token 在这里；此时 output_tokens 通常为 0
+            usage = (chunk.get("message") or {}).get("usage") or {}
+            return StreamDelta(usage=self._parse_usage(usage))
         if chunk_type == "message_delta":
             usage = chunk.get("usage") or {}
             return StreamDelta(
                 usage=UsageData(
-                    completion_tokens=usage.get("output_tokens", 0),
+                    prompt_tokens=int(usage.get("input_tokens", 0) or 0),
+                    completion_tokens=int(usage.get("output_tokens", 0) or 0),
+                    cached_tokens=int(usage.get("cache_read_input_tokens", 0) or 0),
                 )
             )
         if chunk_type == "message_stop":

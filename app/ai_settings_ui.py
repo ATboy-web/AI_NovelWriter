@@ -31,7 +31,17 @@ __all__ = ["AISettingsMixin", "provider_choices", "models_for_provider"]
 # ============================================================ 纯函数（可单测）
 
 
-def provider_choices() -> Tuple[List[str], Dict[str, str]]:
+def _ui_specs(registry=None):
+    """设置页用的 spec 列表。
+
+    传 `registry`（`AIClient.registry` 的运行时副本）时会带上插件声明的 AI 服务；
+    不传则只给内置注册表 —— 保持 `provider_choices()` / `models_for_provider()`
+    的默认口径稳定（守卫测试对内置集合做的是**精确相等**断言，不能随插件变化）。
+    """
+    return specs_for_ui(registry) if registry is not None else specs_for_ui()
+
+
+def provider_choices(registry=None) -> Tuple[List[str], Dict[str, str]]:
     """返回 (下拉显示的条目, 条目→provider key)。
 
     显示名用注册表里的 `name`（如 "DeepSeek"、"通义千问 (DashScope)"），
@@ -39,7 +49,7 @@ def provider_choices() -> Tuple[List[str], Dict[str, str]]:
     """
     labels: List[str] = []
     mapping: Dict[str, str] = {}
-    for spec in specs_for_ui():
+    for spec in _ui_specs(registry):
         label = spec["name"]
         if label in mapping:  # 极端情况下重名，追加 key 消歧
             label = f"{label} [{spec['key']}]"
@@ -48,9 +58,9 @@ def provider_choices() -> Tuple[List[str], Dict[str, str]]:
     return labels, mapping
 
 
-def models_for_provider(provider_key: str) -> List[str]:
+def models_for_provider(provider_key: str, registry=None) -> List[str]:
     """某 provider 的模型候选（来自注册表，不再本地维护一份）。"""
-    for spec in specs_for_ui():
+    for spec in _ui_specs(registry):
         if spec["key"] == provider_key:
             candidates = list(spec["models"])
             if spec["default_model"] and spec["default_model"] not in candidates:
@@ -142,7 +152,7 @@ class AISettingsMixin:
         f = _AIForm()
         f.cfg = self.config
         f.dialog = dialog
-        f.labels, f.key_of = provider_choices()
+        f.labels, f.key_of = provider_choices(self._runtime_registry())
 
         self._ai_build_profile_section(f, parent)
         self._ai_build_connection_section(f, parent)
@@ -446,6 +456,30 @@ class AISettingsMixin:
 
     # ------------------------------------------------------------ 联动逻辑
 
+    def _runtime_registry(self):
+        """当前 `ai_client` 的运行时注册表（含插件声明的 AI 服务）；不可用返回 None。
+
+        为什么是"运行时注册表"而不是全局 `default_registry()`：插件注册的 provider
+        只存在于 `AIClient.registry` 这份实例副本里（见 `AIClient._build_runtime_registry`），
+        设置页要能选到它们，就必须查同一份注册表。
+        """
+        try:
+            registry = getattr(self.ai_client, "registry", None)
+        except Exception:  # noqa: BLE001 - 替身 / 异常客户端按"没有运行时注册表"处理
+            return None
+        if registry is None or not hasattr(registry, "resolve"):
+            return None
+        return registry
+
+    def _spec_for(self, spec_key: str):
+        """按 key 取 spec：优先运行时注册表（插件服务），找不到回落到内置注册表。"""
+        registry = self._runtime_registry()
+        if registry is not None:
+            spec = registry.get(spec_key)
+            if spec is not None:
+                return spec
+        return get_spec(spec_key)
+
     def _ai_current_provider(self, f: "_AIForm") -> str:
         return f.key_of.get(f.provider_var.get(), "custom")
 
@@ -485,11 +519,11 @@ class AISettingsMixin:
         ):
             entry.delete(0, tk.END)
             entry.insert(0, str(prof.get(key, "")))
-        f.model_combo["values"] = models_for_provider(spec_key)
+        f.model_combo["values"] = models_for_provider(spec_key, self._runtime_registry())
         self._ai_apply_capabilities(f)
 
     def _ai_apply_capabilities(self, f: "_AIForm") -> None:
-        spec = get_spec(self._ai_current_provider(f))
+        spec = self._spec_for(self._ai_current_provider(f))
         caps = spec.supports.as_dict()
         f.base_hint.configure(
             text=f"该服务商的默认地址：{spec.base_url}" + ("（已含 /v1）" if spec.base_url_includes_v1 else "")
@@ -513,11 +547,11 @@ class AISettingsMixin:
 
     def _ai_on_provider_change(self, f: "_AIForm") -> None:
         spec_key = self._ai_current_provider(f)
-        spec = get_spec(spec_key)
+        spec = self._spec_for(spec_key)
         # 换服务商必须换地址：沿用旧地址是本项目历史上最容易配错的地方
         f.base_entry.delete(0, tk.END)
         f.base_entry.insert(0, spec.base_url)
-        candidates = models_for_provider(spec_key)
+        candidates = models_for_provider(spec_key, self._runtime_registry())
         f.model_combo["values"] = candidates
         if candidates:
             f.model_var.set(candidates[0])
@@ -537,7 +571,7 @@ class AISettingsMixin:
 
     def _ai_show_url(self, f: "_AIForm") -> None:
         spec_key = self._ai_current_provider(f)
-        spec = get_spec(spec_key)
+        spec = self._spec_for(spec_key)
         base = f.base_entry.get().strip() or spec.base_url
         preview = spec.resolved_url(base)
         self._ai_show_result(f, f"[URL 预览] {preview}\n（按表单当前填写的内容计算；服务商默认地址 {spec.base_url}）")

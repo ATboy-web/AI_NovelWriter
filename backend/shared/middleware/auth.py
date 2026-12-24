@@ -165,8 +165,13 @@ class JWTManager:
 
         return jwt.encode(to_encode, self.config.SECRET_KEY, algorithm=self.config.ALGORITHM)
 
-    def verify_token(self, token: str) -> Optional[Dict]:
-        """验证Token"""
+    def verify_token(self, token: str, expected_type: Optional[str] = None) -> Optional[Dict]:
+        """验证Token。
+
+        `expected_type` 非空时要求载荷里的 `type` 与之一致（如接口鉴权只接受
+        `access`，拒绝把 `refresh` token 当访问令牌用 —— 后者有效期长达 7 天）。
+        不传保持旧行为（access / refresh 都验签通过，供单测与内部工具使用）。
+        """
         if not JWT_AVAILABLE:
             raise RuntimeError("jwt库未安装")
         if not self.config.SECRET_KEY:
@@ -174,6 +179,9 @@ class JWTManager:
 
         try:
             payload = jwt.decode(token, self.config.SECRET_KEY, algorithms=[self.config.ALGORITHM])
+            if expected_type is not None and payload.get("type") != expected_type:
+                logger.warning(f"Token 类型不符（期望 {expected_type}，实际 {payload.get('type')}）")
+                return None
             return payload
         except jwt.ExpiredSignatureError:
             logger.warning("Token已过期")
@@ -302,7 +310,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         if token:
             # 验证JWT Token
-            payload = self.jwt_manager.verify_token(token)
+            payload = self.jwt_manager.verify_token(token, expected_type="access")
             if payload:
                 user_info = {
                     "user_id": payload.get("sub"),

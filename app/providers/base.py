@@ -357,6 +357,27 @@ class UsageData:
     def is_empty(self) -> bool:
         return self.total_tokens == 0
 
+    def merged_with(self, other: "UsageData | None") -> "UsageData":
+        """按字段合并两份 usage（后者的非零字段覆盖前者）。
+
+        #12：流式 usage 在多处给出（Anthropic 的 `message_start` 给 input_tokens、
+        `message_delta` 给 output_tokens）。流式循环若"整条替换"，后一条会
+        把前面已拿到的字段清零 —— 表现为 `prompt_tokens=0`、用量统计偏低。
+        空字段（0）视为"本条没给"，不覆盖已有值。
+        """
+        if other is None:
+            return self
+        prompt = other.prompt_tokens or self.prompt_tokens
+        completion = other.completion_tokens or self.completion_tokens
+        cached = other.cached_tokens or self.cached_tokens
+        return UsageData(
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            total_tokens=prompt + completion,
+            cached_tokens=cached,
+            estimated=self.estimated and other.estimated,
+        )
+
     def as_dict(self) -> dict:
         return {
             "prompt_tokens": self.prompt_tokens,

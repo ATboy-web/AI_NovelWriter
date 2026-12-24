@@ -18,6 +18,12 @@ from .api.routes import router as api_router
 from .core.config import settings
 from .generators.novel_generator import NovelGeneratorFactory, NovelType
 
+
+def _default_ai_service_url() -> str:
+    """默认 AI 服务地址：优先读配置 AI_SERVICE_URL（容器内为 http://ai-service:8001）。"""
+    return settings.AI_SERVICE_URL or "http://localhost:8001"
+
+
 # 导入中间件
 from .middleware import (
     AuthMiddleware,
@@ -80,7 +86,7 @@ class NovelRequest(BaseModel):
     synopsis: str = Field(..., description="小说简介", max_length=20000)
     novel_type: NovelType = Field(NovelType.SCIFI, description="小说类型")
     chapter_count: int = Field(10, description="章节数量", ge=1, le=500)
-    ai_service_url: str = Field("http://localhost:8001", description="AI服务地址", max_length=200)
+    ai_service_url: str = Field(default_factory=_default_ai_service_url, description="AI服务地址", max_length=200)
 
 
 class NovelResponse(BaseModel):
@@ -102,7 +108,7 @@ class ChapterRequest(BaseModel):
     chapter_title: str = Field(..., description="章节标题", max_length=200)
     chapter_outline: str = Field(..., description="章节大纲", max_length=50000)
     previous_content: Optional[str] = Field(None, description="前文内容", max_length=200000)
-    ai_service_url: str = Field("http://localhost:8001", description="AI服务地址", max_length=200)
+    ai_service_url: str = Field(default_factory=_default_ai_service_url, description="AI服务地址", max_length=200)
 
 
 class ChapterResponse(BaseModel):
@@ -123,7 +129,7 @@ class CharacterRequest(BaseModel):
     character_name: str = Field(..., description="人物姓名", max_length=100)
     character_role: str = Field(..., description="人物角色", max_length=100)
     character_traits: List[str] = Field(..., description="人物特征")
-    ai_service_url: str = Field("http://localhost:8001", description="AI服务地址", max_length=200)
+    ai_service_url: str = Field(default_factory=_default_ai_service_url, description="AI服务地址", max_length=200)
 
 
 class CharacterResponse(BaseModel):
@@ -142,7 +148,7 @@ class OutlineRequest(BaseModel):
     title: str = Field(..., description="小说标题", max_length=200)
     synopsis: str = Field(..., description="小说简介", max_length=20000)
     chapter_count: int = Field(10, description="章节数量", ge=1, le=500)
-    ai_service_url: str = Field("http://localhost:8001", description="AI服务地址", max_length=200)
+    ai_service_url: str = Field(default_factory=_default_ai_service_url, description="AI服务地址", max_length=200)
 
 
 class OutlineResponse(BaseModel):

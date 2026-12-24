@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  #14：默认禁止明文 HTTP，仅放行本机调试地址（localhost / 127.0.0.1 / 10.0.2.2 模拟器宿主）。
+
+  Android 的网络安全策略在 OkHttp 之前生效：只写 `usesCleartextTraffic="false"`
+  会让 AIService.kt 里“本机地址允许 http”的例外完全失效（配置 http://localhost 的本机
+  Ollama/网关直接 IOException）。这里与 webview-app 保持一致：远程必须 https，
+  本机调试地址仍可走 http。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

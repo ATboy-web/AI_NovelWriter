@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  #14：默认禁止明文 HTTP，仅放行本机调试地址（localhost / 127.0.0.1 / 10.0.2.2 模拟器宿主）。
+
+  旧配置是全局 `cleartextTrafficPermitted="true"`（等价于 `usesCleartextTraffic="true"`）——
+  用户填一个 http:// 的第三方网关，API Key 就会以明文发到网络上。
+  远程服务必须 https；本机 Ollama / 调试服务仍可走 http。
+-->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
 </network-security-config>

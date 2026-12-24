@@ -12,9 +12,9 @@ AI 小说创作工坊支持通过插件扩展功能。插件可以：
 
 - **写作技能包**（`writing_skill`）：向写作提示词注入风格与禁用规则 —— **真实生效**
 - **素材库扩充**（`library`）：为 `novel_toolkit` 的元素 / 桥段 / 描写库补条目
-- **导出格式**（`exporter`）：增加导出目标
-- **AI 服务**（`ai_provider`）：登记额外 AI 服务（占位，接入需配 `app/providers/`）
-- **创作工具**（`tool`）：通用工具扩展
+- **导出格式**（`exporter`）：增加导出目标 —— 合并进「格式转换」的可选格式并真正执行
+- **AI 服务**（`ai_provider`）：登记额外 AI 服务 —— 进入本次会话的运行时注册表，设置页可选
+- **创作工具**（`tool`）：注册为 `NovelAgent` 可调用的工具（受 `capability` 治理）
 
 ## 插件目录结构
 
@@ -75,11 +75,19 @@ def get_writing_skills():
 
 消费点（**这就是它生效的地方**）：
 
-| 消费方 | 位置 | 作用 |
-|---|---|---|
-| `WritingSkillManager.plugin_skill_context()` | `app/writing_skills.py` | 把 `prompt` 拼进写作上下文 |
-| `WritingSkillManager.plugin_ban_rules()` | `app/writing_skills.py` | 把 `rules` 交给 `AntiSlopProcessor.check_text()` |
-| `NovelAgent._build_context` | `app/novel_agent.py` | 单独占一段预算（800 字）注入提示词 |
+| 能力 | 消费方 | 位置 | 作用 |
+|---|---|---|---|
+| `writing_skill` | `WritingSkillManager.plugin_skill_context()` | `app/writing_skills.py` | 把 `prompt` 拼进写作上下文 |
+| `writing_skill` | `WritingSkillManager.plugin_ban_rules()` | `app/writing_skills.py` | 把 `rules` 交给 `AntiSlopProcessor.check_text()` |
+| `writing_skill` | `NovelAgent._build_context` | `app/novel_agent.py` | 单独占一段预算（800 字）注入提示词 |
+| `exporter` | `FormatConverter._plugin_exporters()` / `get_formats()` / `convert()` | `app/format_converter.py` | 合并进格式列表并真正导出 |
+| `ai_provider` | `AIClient._build_runtime_registry()` | `app/ai_client.py` | 进入本次实例的运行时注册表（不污染进程级默认表） |
+| `ai_provider` | `provider_choices(registry)` / `models_for_provider(..., registry)` | `app/ai_settings_ui.py` | 设置页下拉框可选中、切换模型 |
+| `tool` | `NovelAgent._register_plugin_tools()` | `app/novel_agent.py` | 注册进 `self.tools`，受 `enabled_capabilities()` 治理 |
+
+> 每个插件条目都会被带上 `capability`（`PluginManager.all_exporters()` /
+> `all_ai_providers()` / `all_tools()` 自动补 `plugin:<插件名>`，插件也可显式声明）。
+> 停用插件后其 `capability` 不在 `enabled_capabilities()` 中，工具表与调用入口会**一起**拒绝。
 
 ### 2. 库插件 (library)
 
@@ -97,11 +105,20 @@ def get_library():
 ### 3. 导出插件 (exporter)
 
 ```python
+def export_handler(content, title, chapters=None, metadata=None, images=None):
+    return content.replace("# ", "")   # 返回 str / bytes，或写文件后返回路径
+
 def get_exporters():
     return [
         {"name": "自定义格式", "ext": ".custom", "handler": export_handler}
     ]
 ```
+
+`handler` 的两种约定（按签名自动适配）：
+- 形参含 `output_file` / `output_path` / `file_path` / `path` / `out` ⇒ 直接传入目标路径，返回文件路径（若与目标不同会被搬运到目标路径）；
+- 否则按 `(content, title, chapters, metadata, images)` 里 handler 接受的名字调用，返回值既可为 `str` / `bytes` / 可 JSON 序列化对象（原子写入目标文件），也可为已存在文件的路径。
+
+> 没有 `handler` 的条目会被跳过（不显示、不导出）。执行结果走 `FormatConverter` 的原子写入（临时文件 + `os.replace`），失败时 `convert()` 返回 `None` 并在 `last_error` 里说明原因。
 
 ### 4. AI 插件 (ai_provider)
 
@@ -112,6 +129,11 @@ def get_ai_providers():
     ]
 ```
 
+`base_url` 与 `name` 必填；`models` 可为 `str` 或列表（缺省允许手填模型名）。插件 AI 服务以 `plugin:<slug>_<sha1前6位>` 为 key 进入 **本实例的运行时注册表**：
+- 进程级 `default_registry()` 与 `AIClient.PROVIDERS` **不变**（避免污染全局口径）；
+- 认证方式固定 `Bearer`，不含思考/生图/本地/余额等能力；`base_url` 以 `/v1` 结尾时自动按「已含 v1」处理；
+- 模型名里出现 `qwen` / `deepseek` 等关键字时**不会**被改发到内置厂商地址（`_detect_provider` 对 `plugin:` 前缀直接返回原 provider）。
+
 ### 5. 工具插件 (tool)
 
 ```python
@@ -120,6 +142,9 @@ def get_tools():
         {"name": "我的工具", "desc": "工具描述", "handler": my_tool_handler}
     ]
 ```
+
+`handler` 必填（缺失/不可调用会被跳过）。工具名会被规范化为 ASCII 标识符 `plugin_<插件slug>_<工具slug>_<sha1前6位>`（`tool_loop` 只识别 ASCII 名），
+因此中文名工具也能被 Agent 调用；不同插件的同名工具互不覆盖。
 
 ## 安装与启用（通过界面）
 
@@ -132,7 +157,7 @@ def get_tools():
 | 安全体检 | 右侧详情区：会 import 什么、触及哪些高危符号 |
 | 启用 / 停用 | 右侧「启用」/「停用」（**状态持久化**） |
 | 卸载 | 右侧「卸载」（带确认） |
-| 生效验证 | 底部："当前有 N 个技能包注入写作提示词" |
+| 生效验证 | 底部："已生效：N 个写作技能包注入提示词 · N 个素材库扩充 · N 个导出格式 · N 个 Agent 工具 · N 个 AI 服务" |
 
 ## 🔴 安全默认
 
@@ -173,7 +198,7 @@ def get_writing_skills():
     }]
 ```
 
-装好后在「插件中心」点「启用」，底部会显示"已生效：1 个写作技能包注入写作提示词"——
+装好后在「插件中心」点「启用」，底部会显示"已生效：1 个写作技能包注入提示词 · 0 个素材库扩充 · 0 个导出格式 · 0 个 Agent 工具 · 0 个 AI 服务"——
 **这就是"装上了"与"生效了"的区别**。
 
 ## 计划中的插件

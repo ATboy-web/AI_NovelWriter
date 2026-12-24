@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { NOVEL_API_BASE, apiPost } from '../api'
 
 const NOVEL_TYPES = [
   { id: 'scifi', name: '科幻小说', icon: '🚀', desc: '未来科技、太空探索' },
@@ -34,21 +35,17 @@ export default function Home() {
     setGenerating(true)
     setResult('')
     try {
-      const res = await fetch('http://localhost:8002/api/v1/novel/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          synopsis,
-          novel_type: selectedType,
-          chapter_count: chapterCount,
-        }),
+      // 路径对齐 novel-service 实际路由（POST /generate/novel，挂在根路径而非 /api/v1 下）
+      const res = await apiPost<Record<string, unknown>>(NOVEL_API_BASE, '/generate/novel', {
+        title,
+        synopsis,
+        novel_type: selectedType,
+        chapter_count: chapterCount,
       })
-      const data = await res.json()
-      if (data.success) {
-        setResult(JSON.stringify(data, null, 2))
+      if (res.ok && res.data) {
+        setResult(JSON.stringify(res.data, null, 2))
       } else {
-        setResult(`生成失败: ${data.error || '未知错误'}`)
+        setResult(`生成失败: ${res.error || '未知错误'}`)
       }
     } catch (err) {
       setResult(`请求失败: ${err}`)

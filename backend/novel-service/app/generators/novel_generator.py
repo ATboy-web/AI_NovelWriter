@@ -4,11 +4,30 @@
 """
 
 import asyncio
+import ipaddress
 from abc import ABC, abstractmethod
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List
 from urllib.parse import urlparse
+
+
+def _configured_ai_service_url() -> str:
+    """读取配置里的 AI_SERVICE_URL（容器内由 compose 注入 http://ai-service:8001）。
+
+    这里用**函数内延迟导入**而不是模块顶层 import：本文件还有一条
+    「按文件路径单独加载」的兜底路径（backend/tests/test_generators.py 的
+    spec_from_file_location），该场景下 `app` 可能已被桌面端占用、且没有包上下文，
+    顶层 import 会让整个模块 import 失败（历史回归）。任何异常都视为「没配置」。
+    """
+    try:
+        from ..core.config import settings  # noqa: PLC0415 - 延迟导入见上
+    except Exception:  # pragma: no cover - 仅测试兜底路径
+        try:
+            from app.core.config import settings  # type: ignore[no-redef]
+        except Exception:
+            return ""
+    return getattr(settings, "AI_SERVICE_URL", "") or ""
 
 
 class NovelType(str, Enum):
@@ -35,11 +54,17 @@ class NovelType(str, Enum):
 class NovelGenerator(ABC):
     """小说生成器基类"""
 
-    # 允许的 AI 服务主机白名单（防 SSRF）
-    ALLOWED_AI_SERVICE_HOSTS = {"localhost", "127.0.0.1", "::1"}
+    # 允许的 AI 服务主机：
+    #   - 本机回环（本地开发 / 单机部署 edge 等）；
+    #   - docker-compose 内部服务名（生产编排里 novel-service 用 http://ai-service:8001）。
+    # 仍拒绝任意外部主机名、内网 IP 与云元数据地址，防止 SSRF。
+    ALLOWED_AI_SERVICE_HOSTS = {"localhost", "127.0.0.1", "::1", "ai-service"}
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
-        self.ai_service_url = self._validate_ai_service_url(ai_service_url)
+    def __init__(self, ai_service_url: str | None = None):
+        # 未显式传参时读取配置 AI_SERVICE_URL（容器内由 compose 注入 http://ai-service:8001）；
+        # 此前硬编码 localhost:8001，在容器内指向自身，内部链路必然失败。
+        url = ai_service_url or _configured_ai_service_url() or "http://localhost:8001"
+        self.ai_service_url = self._validate_ai_service_url(url)
         self.novel_type = None
         self.title = ""
         self.synopsis = ""
@@ -52,8 +77,8 @@ class NovelGenerator(ABC):
     def _validate_ai_service_url(cls, url: str) -> str:
         """校验 AI 服务地址，防止 SSRF。
 
-        仅允许 http/https 协议且主机为本机回环地址（localhost/127.0.0.1/::1）。
-        拒绝任意内网 IP、云元数据地址（169.254.169.254）、公网地址。
+        仅允许 http/https 协议且主机在白名单内（本机回环 + compose 服务名
+        `ai-service`）。拒绝任意内网 IP、云元数据地址（169.254.169.254）、公网地址。
         """
         parsed = urlparse(url)
         if parsed.scheme not in ("http", "https"):
@@ -64,7 +89,14 @@ class NovelGenerator(ABC):
         # 允许 IPv6 回环的带方括号形式
         if hostname == "::1" or hostname == "0:0:0:0:0:0:0:1":
             return url
-        # 拒绝 IP 地址（含内网、云元数据地址）与任意主机名
+        # 内网/回环 IP 字面量（非白名单）一律拒绝，防 SSRF；云元数据在内网段同理被拒
+        try:
+            ipaddress.ip_address(hostname.strip("[]"))
+            raise ValueError(f"AI服务地址 {hostname} 不在允许的白名单内，已阻止 SSRF 请求")
+        except ValueError as exc:
+            if "不在允许的白名单内" in str(exc):
+                raise
+        # 拒绝任意外部主机名
         raise ValueError(f"AI服务地址 {hostname} 不在允许的白名单内，已阻止 SSRF 请求")
 
     @abstractmethod
@@ -90,12 +122,28 @@ class NovelGenerator(ABC):
         pass
 
     async def _call_ai_service(self, endpoint: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        """调用AI服务"""
+        """调用AI服务
+
+        内部调用需带上认证头：ai-service 默认 ENABLE_AUTH=true，
+        不带 X-API-Key 会被 401 拒绝（此前内部调用完全没有头，容器内链路必失败）。
+        """
         import httpx
 
         try:
+            from ..core.ai_internal import ai_service_headers
+        except ImportError:  # pragma: no cover - 仅按文件路径单独加载时发生
+
+            def ai_service_headers() -> Dict[str, str]:
+                return {}
+
+        try:
             async with httpx.AsyncClient() as client:
-                response = await client.post(f"{self.ai_service_url}{endpoint}", json=data, timeout=30.0)
+                response = await client.post(
+                    f"{self.ai_service_url}{endpoint}",
+                    json=data,
+                    headers=ai_service_headers(),
+                    timeout=30.0,
+                )
                 response.raise_for_status()
                 return response.json()
         except Exception as e:
@@ -191,7 +239,7 @@ class GenericNovelGenerator(NovelGenerator):
         genre_name: str,
         features: List[str],
         style_desc: str,
-        ai_service_url: str = "http://localhost:8001",
+        ai_service_url: str | None = None,
     ):
         super().__init__(ai_service_url)
         self.novel_type = novel_type
@@ -336,7 +384,7 @@ class SciFiNovelGenerator(GenericNovelGenerator):
     }
     _type_name = "科幻小说"
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.SCIFI,
             "科幻",
@@ -359,7 +407,7 @@ class MysteryNovelGenerator(GenericNovelGenerator):
     }
     _type_name = "悬疑推理小说"
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.MYSTERY,
             "悬疑推理",
@@ -382,7 +430,7 @@ class RomanceNovelGenerator(GenericNovelGenerator):
     }
     _type_name = "言情小说"
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.ROMANCE,
             "言情",
@@ -405,7 +453,7 @@ class FantasyNovelGenerator(GenericNovelGenerator):
     }
     _type_name = "奇幻小说"
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.FANTASY,
             "奇幻",
@@ -428,7 +476,7 @@ class UrbanNovelGenerator(GenericNovelGenerator):
     }
     _type_name = "都市小说"
 
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.URBAN,
             "都市",
@@ -439,7 +487,7 @@ class UrbanNovelGenerator(GenericNovelGenerator):
 
 
 class HistoryNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.HISTORY,
             "历史",
@@ -450,7 +498,7 @@ class HistoryNovelGenerator(GenericNovelGenerator):
 
 # 武侠小说生成器
 class MartialArtsNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.MARTIAL_ARTS,
             "武侠",
@@ -461,7 +509,7 @@ class MartialArtsNovelGenerator(GenericNovelGenerator):
 
 # 仙侠小说生成器
 class XianxiaNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.XIANXIA,
             "仙侠",
@@ -472,7 +520,7 @@ class XianxiaNovelGenerator(GenericNovelGenerator):
 
 # 恐怖小说生成器
 class HorrorNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.HORROR,
             "恐怖",
@@ -483,7 +531,7 @@ class HorrorNovelGenerator(GenericNovelGenerator):
 
 # 军事小说生成器
 class MilitaryNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.MILITARY,
             "军事",
@@ -494,7 +542,7 @@ class MilitaryNovelGenerator(GenericNovelGenerator):
 
 # 游戏小说生成器
 class GameNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.GAME,
             "游戏",
@@ -505,7 +553,7 @@ class GameNovelGenerator(GenericNovelGenerator):
 
 # 体育小说生成器
 class SportsNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.SPORTS,
             "体育",
@@ -516,7 +564,7 @@ class SportsNovelGenerator(GenericNovelGenerator):
 
 # 穿越小说生成器
 class TimeTravelNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.TIME_TRAVEL,
             "穿越",
@@ -527,7 +575,7 @@ class TimeTravelNovelGenerator(GenericNovelGenerator):
 
 # 系统流小说生成器
 class SystemFlowNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.SYSTEM_FLOW,
             "系统流",
@@ -538,7 +586,7 @@ class SystemFlowNovelGenerator(GenericNovelGenerator):
 
 # 末日小说生成器
 class ApocalypseNovelGenerator(GenericNovelGenerator):
-    def __init__(self, ai_service_url: str = "http://localhost:8001"):
+    def __init__(self, ai_service_url: str | None = None):
         super().__init__(
             NovelType.APOCALYPSE,
             "末日",
@@ -552,7 +600,7 @@ class NovelGeneratorFactory:
     """小说生成器工厂"""
 
     @staticmethod
-    def create_generator(novel_type: NovelType, ai_service_url: str = "http://localhost:8001") -> NovelGenerator:
+    def create_generator(novel_type: NovelType, ai_service_url: str | None = None) -> NovelGenerator:
         """创建小说生成器"""
         generators = {
             # 基础类型

@@ -4,11 +4,38 @@
 
 import os
 import secrets
-from typing import List
+from typing import Annotated, List
 
 from loguru import logger
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, NoDecode
+
+
+def _parse_cors_origins(value: object) -> list[str]:
+    """把 CORS_ORIGINS 统一成列表。
+
+    pydantic-settings 对 `List[str]` 环境变量默认只接受 JSON 数组
+    （`["http://a","http://b"]`），而运维更习惯写 `http://a,http://b` ——
+    后者会让 Settings 初始化直接抛 SettingsError、整个服务起不来。
+    这里两种写法都接受：JSON 数组先尝试解析，其次按逗号切分并去空白。
+    """
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            import json
+
+            try:
+                parsed = json.loads(raw)
+            except (ValueError, TypeError):
+                parsed = None
+            if isinstance(parsed, list):
+                return [str(item).strip() for item in parsed if str(item).strip()]
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    if isinstance(value, (list, tuple, set)):
+        return [str(item).strip() for item in value if str(item).strip()]
+    return []
 
 
 class Settings(BaseSettings):
@@ -32,7 +59,16 @@ class Settings(BaseSettings):
         return self.ENV == "production" or os.getenv("NODE_ENV", "").lower() == "production"
 
     # CORS配置 - 生产环境应限制来源
-    CORS_ORIGINS: List[str] = Field(default=["http://localhost:3000", "http://localhost:80"], env="CORS_ORIGINS")
+    # NoDecode：阻止 pydantic-settings 把环境变量按 JSON 解码，交给下面的
+    # validator 统一处理（兼容 JSON 数组与逗号分隔两种写法）
+    CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
+        default=["http://localhost:3000", "http://localhost:80"], env="CORS_ORIGINS"
+    )
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _normalize_cors_origins(cls, v):
+        return _parse_cors_origins(v)
 
     # 数据库配置
     DATABASE_URL: str = Field(default="", env="DATABASE_URL")

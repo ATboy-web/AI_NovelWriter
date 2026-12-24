@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { AI_API_BASE, apiPost } from '../api'
 
 export default function Editor() {
   const [content, setContent] = useState('')
@@ -20,24 +21,20 @@ export default function Editor() {
     setAiLoading(true)
     setAiResult('')
     try {
-      const res = await fetch('http://localhost:8001/api/v1/generate/chapter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          novel_type: 'scifi',
-          chapter_title: 'AI辅助',
-          chapter_outline: aiPrompt || content.substring(0, 200),
-          previous_content: content,
-          model_type: 'local',
-          max_tokens: 1000,
-          temperature: 0.8,
-        }),
+      // 走统一的 API client：读取构建期 base、附带 X-API-Key、正确解析 detail 错误
+      const res = await apiPost<Record<string, unknown>>(AI_API_BASE, '/v1/generate/chapter', {
+        novel_type: 'scifi',
+        chapter_title: 'AI辅助',
+        chapter_outline: aiPrompt || content.substring(0, 200),
+        previous_content: content,
+        model_type: 'local',
+        max_tokens: 1000,
+        temperature: 0.8,
       })
-      const data = await res.json()
-      if (data.success) {
-        setAiResult(data.content)
+      if (res.ok && res.data) {
+        setAiResult(String(res.data.content ?? ''))
       } else {
-        setAiResult(`AI生成失败: ${data.error || '未知错误'}`)
+        setAiResult(`AI生成失败: ${res.error || '未知错误'}`)
       }
     } catch (err) {
       setAiResult(`请求失败: ${err}`)

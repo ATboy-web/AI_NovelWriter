@@ -90,7 +90,11 @@ class ReadingManager:
         try:
             resolved = path.resolve()
             books_resolved = self.books_dir.resolve()
-            if not str(resolved).startswith(str(books_resolved)):
+            # #15：旧实现用 `str(resolved).startswith(str(books_resolved))` 判断
+            # "文件是否在书库目录内"，字符串前缀会把 `/books-evil/x.txt`
+            # 误判成在 `/books` 内（`/books` 是 `/books-evil` 的前缀）。
+            # `Path.is_relative_to` 按路径段比较，没有这个误判。
+            if not resolved.is_relative_to(books_resolved):
                 # 如果文件不在书库目录内，使用时间戳前缀避免覆盖
                 import time
 
@@ -331,10 +335,9 @@ class ReadingManager:
         return results
 
     def export_bookmarks(self, file_path: str):
-        """导出书签到文件"""
+        """导出书签到文件（原子写：临时文件 + `os.replace`，中途失败不会留下半截 JSON）。"""
         bookmarks = self.get_bookmarks()
-        with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(bookmarks, f, indent=2, ensure_ascii=False)
+        atomic_write_json(file_path, bookmarks, indent=2)
 
     def import_bookmarks(self, file_path: str):
         """从文件导入书签（与现有书签合并、按 id 去重）。

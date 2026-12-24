@@ -164,6 +164,7 @@ class TestLoadModuleSpecFailure:
         monkeypatch.setattr(ps.importlib.util, "spec_from_file_location", lambda *_a, **_kw: None)
 
         plugin = ps.Plugin(plugin_dir, enabled=False)
+        plugin.ensure_loaded()
 
         assert plugin.module is None
         assert plugin.load_error, "加载失败但 load_error 是空的"

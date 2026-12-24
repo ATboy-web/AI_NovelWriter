@@ -3,6 +3,9 @@
 支持: TXT / HTML / EPUB / PDF / DOCX / Markdown
 """
 
+import hashlib
+import inspect
+import json
 import os
 import re
 import tempfile
@@ -87,8 +90,70 @@ class FormatConverter:
         self.degradations.append(message)
         logger.warning("[format_converter] {}", message)
 
+    # ------------------------------------------------------------------ 插件导出器
+
+    #: 插件导出的格式 key 前缀（与内置 6 种格式的 key 不会撞名）。
+    PLUGIN_FORMAT_PREFIX = "plugin:"
+
+    @staticmethod
+    def _sanitize_ext(ext: str) -> str:
+        """把插件声明的扩展名规范为 `.ext`（只留字母数字）；空/非法回落到 `.bin`。"""
+        cleaned = re.sub(r"[^A-Za-z0-9]+", "", str(ext or "").strip().lstrip("."))
+        return f".{cleaned.lower()}" if cleaned else ".bin"
+
+    @staticmethod
+    def _plugin_exporter_key(plugin_name: str, exporter_name: str, ext: str) -> str:
+        digest = hashlib.sha1(f"{plugin_name}:{exporter_name}:{ext}".encode("utf-8")).hexdigest()[:6]
+        return f"plugin:{digest}"
+
+    def _plugin_exporters(self) -> Dict[str, Dict]:
+        """已启用插件声明的导出器（只读，不触发插件管理器懒建）。
+
+        只保留「有可调用 handler」的条目：没有 handler 的导出格式只是个名字，
+        摆进下拉里点下去也导不出东西 —— 那是"看得见、用不了"的假能力。
+        """
+        try:
+            from .plugin_system import loaded_plugin_manager
+
+            manager = loaded_plugin_manager()
+            if manager is None:
+                return {}
+            declared = manager.all_exporters()
+        except Exception as exc:  # noqa: BLE001 - 插件不可用不该阻断导出
+            logger.debug("[format_converter] 读取插件导出器失败：{}", exc)
+            return {}
+
+        out: Dict[str, Dict] = {}
+        for index, item in enumerate(declared):
+            if not isinstance(item, dict):
+                continue
+            handler = item.get("handler")
+            if not callable(handler):
+                continue
+            plugin_name = str(item.get("plugin") or "plugin")
+            exporter_name = str(item.get("name") or f"插件格式{index + 1}").strip() or f"插件格式{index + 1}"
+            ext = self._sanitize_ext(item.get("ext") or "")
+            key = self._plugin_exporter_key(plugin_name, exporter_name, ext)
+            out[key] = {
+                "name": str(item.get("desc") or exporter_name),
+                "ext": ext,
+                "desc": f"由插件「{plugin_name}」提供" + (f"：{item.get('desc')}" if item.get("desc") else ""),
+                # 私有字段：只给 convert() 分发用；UI 渲染只读 name/ext/desc
+                "_handler": handler,
+                "_plugin": plugin_name,
+            }
+        return out
+
     def get_formats(self) -> Dict:
-        return self.SUPPORTED_FORMATS
+        """内置 6 种格式 + 已启用插件声明的导出格式（键集与 `SUPPORTED_FORMATS` 分开）。
+
+        ❗ `SUPPORTED_FORMATS` 仍是"出厂 6 种"的字面量（守卫测试断言键集精确等于 6），
+        插件格式只在运行时经本方法合并进来，`convert()` 也按同一个前缀分发。
+        """
+        formats = dict(self.SUPPORTED_FORMATS)
+        for key, info in self._plugin_exporters().items():
+            formats[key] = {"name": info["name"], "ext": info["ext"], "desc": info["desc"]}
+        return formats
 
     def convert(
         self,
@@ -111,11 +176,17 @@ class FormatConverter:
         """
         self.degradations = []
         self.last_error = ""
-        if format_type not in self.SUPPORTED_FORMATS:
-            self.last_error = f"不支持的格式：{format_type}"
-            return None
-
-        ext = self.SUPPORTED_FORMATS[format_type]["ext"]
+        plugin_info = None
+        if format_type in self.SUPPORTED_FORMATS:
+            ext = self.SUPPORTED_FORMATS[format_type]["ext"]
+        else:
+            # 插件导出格式走动态通道：`SUPPORTED_FORMATS` 保持"出厂 6 种"字面量，
+            # 运行时由 `get_formats()` 合并、这里按同一 key 找到 handler。
+            plugin_info = self._plugin_exporters().get(format_type)
+            if plugin_info is None:
+                self.last_error = f"不支持的格式：{format_type}"
+                return None
+            ext = plugin_info["ext"]
         if output_file is not None:
             # 指定了路径就照用，**不要**再被下面的默认命名覆盖
             output_file = Path(output_file)
@@ -138,15 +209,123 @@ class FormatConverter:
                 return self._to_pdf(content, title, output_file, chapters, metadata)
             elif format_type == "docx":
                 return self._to_docx(content, title, output_file, chapters, metadata)
+            elif plugin_info is not None:
+                return self._to_plugin(
+                    plugin_info,
+                    content,
+                    title,
+                    output_file,
+                    chapters,
+                    metadata,
+                    images,
+                )
         except Exception as e:
             self.last_error = str(e)
             logger.error("[format_converter] 格式转换失败: {}", e)
             return None
 
-        # 不可达：上面第 118 行已用 `self.SUPPORTED_FORMATS[format_type]` 取过 ext，
-        # 未知格式在那里就抛 KeyError 了；而 `SUPPORTED_FORMATS` 的键与
-        # 上面六个分支**一一对应**（由 tests 里的键集断言钉住，新增格式会先红）。
+        # 不可达：内置格式的键与上面六个分支**一一对应**（由 tests 里的键集断言钉住），
+        # 插件格式必须带 handler 才会进 `_plugin_exporters()`，否则在第 183 行就返回 None。
         return None  # pragma: no cover - 键集与分支一一对应，见守卫测试
+
+    def _to_plugin(
+        self,
+        info: Dict,
+        content: str,
+        title: str,
+        output_file: Path,
+        chapters: List[Dict] = None,
+        metadata: Dict = None,
+        images: Dict[str, bytes] = None,
+    ) -> str:
+        """调用插件声明的导出 handler，并保持与内置格式一致的原子落盘语义。
+
+        handler 的三种可接受形态（按 `inspect.signature` 适配，插件写起来最省事）：
+
+        - `handler(output_file, content=..., title=..., chapters=..., metadata=..., images=...)`
+          —— 自己写文件；
+        - `handler(content, title, chapters=..., metadata=...)` 返回 `str`/`bytes`
+          —— 由这里写进同目录临时文件再原子替换；
+        - `handler(**kwargs)` 吞掉所有关键字。
+
+        失败一律抛回给 `convert()` 的 `except`（记 `last_error` 并返回 None），
+        临时文件由 `_discard_output` 清掉 —— 不能留下半个插件格式的输出。
+        """
+        handler = info["_handler"]
+        kwargs = {
+            "content": content,
+            "title": title,
+            "chapters": chapters,
+            "metadata": metadata,
+            "images": images,
+        }
+
+        # 先按关键字探测 handler 是否自己写文件（有 output_file/output_path 形参）
+        try:
+            params = inspect.signature(handler).parameters
+        except (TypeError, ValueError):  # 内置函数等拿不到签名：按"返回内容"处理
+            params = {}
+
+        wants_output_file = any(
+            name in params for name in ("output_file", "output_path", "file_path", "path", "out")
+        )
+
+        if wants_output_file:
+            accepted = {k: v for k, v in kwargs.items() if k in params or any(p.kind == p.VAR_KEYWORD for p in params.values())}
+            accepted["output_file"] = str(output_file)
+            result = handler(**accepted)
+            target = Path(result) if isinstance(result, (str, os.PathLike)) and str(result) else output_file
+            if target != output_file:
+                # handler 返回了另一个路径：按约定把它搬到请求的 output_file
+                if target.is_file():
+                    tmp = self._tmp_output(output_file)
+                    try:
+                        tmp.write_bytes(target.read_bytes())
+                        self._commit_output(tmp, output_file)
+                    except Exception:
+                        self._discard_output(tmp)
+                        raise
+                else:
+                    raise FileNotFoundError(f"插件导出器返回的路径不存在：{target}")
+            return str(output_file)
+
+        # 返回内容型：只传 handler 能接受的参数
+        accepted = {}
+        var_kw = any(p.kind == p.VAR_KEYWORD for p in params.values())
+        for name, value in kwargs.items():
+            if var_kw or name in params:
+                accepted[name] = value
+        if not params:  # 拿不到签名时按最保守的 (content=..., title=...) 调
+            accepted = {"content": content, "title": title}
+        produced = handler(**accepted)
+
+        if isinstance(produced, str) and Path(produced).is_file() and len(produced) < 4096 and "\n" not in produced:
+            # handler 自己写了文件并把路径返回
+            if Path(produced).resolve() != output_file.resolve():
+                tmp = self._tmp_output(output_file)
+                try:
+                    tmp.write_bytes(Path(produced).read_bytes())
+                    self._commit_output(tmp, output_file)
+                except Exception:
+                    self._discard_output(tmp)
+                    raise
+            return str(output_file)
+
+        if isinstance(produced, bytes):
+            payload: bytes = produced
+        elif isinstance(produced, str):
+            payload = produced.encode("utf-8")
+        else:
+            payload = json.dumps(produced, ensure_ascii=False, indent=2).encode("utf-8")
+
+        tmp = self._tmp_output(output_file)
+        try:
+            tmp.write_bytes(payload)
+            self._commit_output(tmp, output_file)
+        except Exception:
+            self._discard_output(tmp)
+            raise
+        return str(output_file)
 
     def _to_txt(self, content: str, title: str, output_file: Path, chapters: List[Dict] = None) -> str:
         """转换为TXT"""

@@ -52,7 +52,9 @@ DEFAULT_CONFIG = {
     "theme": "shadcn",
     "adult_content": False,
     "edge_content": False,
-    # 文生图：2026-12 起所有 AI 服务商按全模态配置（支持文生图），默认 auto = 跟随当前 AI 服务商；
+    # 文生图：默认 auto = 跟随当前 AI 服务商；但**只有真实提供生图接口的服务商**才会被采纳
+    # （openai/glm/qwen/dashscope/siliconflow/together + 实验性 ollama/custom；deepseek/kimi/mimo/claude/groq
+    # 官方无生图接口，会得到 image_unsupported 提示，见 docs/MULTIMODAL_PROVIDERS.md）。
     # 也仍可显式设为 comfyui / sdapi / 任一服务商 key / disabled。base/model 留空时按所选服务商默认值取。
     "img_provider": "auto",
     "img_api_base": "",

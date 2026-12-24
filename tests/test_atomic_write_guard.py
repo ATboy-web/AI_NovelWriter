@@ -52,12 +52,11 @@ ALLOWED_RAW_WRITES: tuple[tuple[str, str, str], ...] = (
     ("plugin_system.py", "open(dest,", "解压/复制插件文件"),
     ("cloud_storage.py", "open(tmp,", "下载先落 tmp"),
     # ---- 低价值状态：坏了重新开始的代价可接受，暂不动
-    ("reading_manager.py", "bookmarks_file", "书签/阅读历史，重建成本低"),
-    ("reading_manager.py", "reading_history_file", "同上"),
-    ("reading_manager.py", "open(file_path,", "导入书籍时写入"),
-    ("note_manager.py", "open(self.sticky_file", "便签，单行文本"),
-    ("note_manager.py", "open(self.project_note_file", "工程笔记"),
-    ("note_manager.py", "open(note_file", "文档笔记"),
+    # reading_manager 的 bookmarks/reading_history 也已升级为 atomic_write_json（本轮加固）
+    ("reading_manager.py", "open(file_path,", "导出书签（用户主动导出，失败可重做）"),
+    # note_manager.py 三条（sticky_notes / project_notes / doc_notes）已升级为
+    # atomic_write_json —— 2026-12 全面检查发现"读坏 JSON 直接抛 + 写一半截断"，
+    # 已加固并移出白名单（本守卫是双向的，条目消失必须删，否则它会变成谎话）。
     ("performance_monitor.py", "open(filepath,", "性能采样落盘"),
     ("timeline_ui.py", "main_file.write_text(", "初始化空世界线（仅文件不存在时）"),
     ("mcp_panel.py", "path.write_text(", "创建示例配置文件"),

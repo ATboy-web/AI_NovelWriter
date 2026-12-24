@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/ATboy-web/AI_NovelWriter?label=release&color=blue)](https://github.com/ATboy-web/AI_NovelWriter/releases/latest)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT%20Modified-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-9106%20passed-brightgreen.svg)](#开发)
+[![Tests](https://img.shields.io/badge/tests-9125%20passed-brightgreen.svg)](#开发)
 
 基于 AI 的长篇小说创作工坊 —— **135 类内置题材（可自定义）**、**5 Agent 协作**、
 **21 面板工作台**、**世界线分支与世代传承**、**多 AI 服务适配与用量成本统计**、

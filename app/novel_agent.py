@@ -64,6 +64,8 @@ from .domain.plot import CONTEXT_RATIOS, PLOT_TYPES, normalize_plot_analysis  # 
 from .domain.prose import looks_truncated
 from .memory_manager import MemoryManager
 from .parsing import parse_characters_payload, parse_json_response
+from .text_stats import WORD_COUNT_SKIP_CHARS
+from .text_stats import count_words as _count_words_unique
 from .usage_tracker import task_tracker
 
 # 诊断日志
@@ -1085,7 +1087,8 @@ class NovelAgent:
         return content or f"# 第{chapter_num}章 {chapter_title}\n\n（内容生成失败，请重试）"
 
     #: 统计字数时需要剔除的 Markdown 标记字符（它们不是"字"）。
-    _WORD_COUNT_SKIP_CHARS = frozenset("#*`>~[]()_")
+    #: 与 `text_stats.count_words` 共用同一份集合（单一来源，避免两处漂移）。
+    _WORD_COUNT_SKIP_CHARS = WORD_COUNT_SKIP_CHARS
 
     @classmethod
     def _count_words(cls, content: str) -> int:
@@ -1101,11 +1104,11 @@ class NovelAgent:
 
         现在只统计**非空白、非 Markdown 标记**的字符 ——
         这与"中文字数"的直觉一致，也让闸门与界面报告用同一个可信数字。
+
+        2026-12 收敛：实现已下沉到 `app.text_stats.count_words`（全仓唯一口径），
+        本方法只保留类方法签名以兼容既有调用点/测试（`cls._count_words(...)`）。
         """
-        if not content:
-            return 0
-        skip = cls._WORD_COUNT_SKIP_CHARS
-        return sum(1 for ch in content if not ch.isspace() and ch not in skip)
+        return _count_words_unique(content)
 
     def _has_excessive_repetition(self, content: str, target_words: int) -> tuple:
         """检测是否存在过度重复，返回 (has_repetition, actual_word_count)"""

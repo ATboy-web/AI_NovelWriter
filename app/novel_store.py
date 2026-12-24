@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -48,7 +49,20 @@ _PATH_LOCKS_GUARD = threading.Lock()
 
 
 def _lock_for(path: Path) -> threading.RLock:
-    key = str(path.resolve()) if path.exists() else str(path.absolute())
+    """取（或创建）该路径的进程内锁（同一路径恒等一把）。
+
+    ❗ key 必须**不随「文件是否已存在」而变化**：旧写法是
+    `str(path.resolve()) if path.exists() else str(path.absolute())` ——
+    首次写入（文件尚不存在）用 `absolute()`，之后写入用 `resolve()`。
+    两者在 Windows 上可能不同（`resolve()` 会规范化盘符大小写、短路径与符号链接），
+    于是同一文件先后拿到**两把不同的锁** ⇒ 并发读-改-写重新出现丢失更新窗口
+    （正是本模块要消灭的 R4 问题）。现在统一用 `resolve()`（strict=False 对
+    不存在的路径同样可用）+ `normcase` 抹平大小写差异，失败才退回 `absolute()`。
+    """
+    try:
+        key = os.path.normcase(str(path.resolve()))
+    except OSError:
+        key = os.path.normcase(str(path.absolute()))
     with _PATH_LOCKS_GUARD:
         lock = _PATH_LOCKS.get(key)
         if lock is None:

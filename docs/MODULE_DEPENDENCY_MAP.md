@@ -9,7 +9,7 @@
 | 指标 | 值 |
 |---|---|
 | 内部模块数 | 161 |
-| 依赖边数 | 481 |
+| 依赖边数 | 487 |
 | 其中函数内延迟导入 | 101 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -54,7 +54,7 @@
 
 | 模块 | 被引用次数 |
 |---|---|
-| `storage` | 39 |
+| `storage` | 42 |
 | `app` | 36 |
 | `dialogs` | 30 |
 | `async_runner` | 28 |
@@ -66,6 +66,7 @@
 | `parsing` | 11 |
 | `application` | 9 |
 | `diagnostic_logger` | 8 |
+| `text_stats` | 8 |
 | `config` | 7 |
 | `domain.lineage` | 7 |
 | `ai_client` | 6 |
@@ -73,7 +74,6 @@
 | `memory_manager` | 6 |
 | `novel_toolkit` | 6 |
 | `providers.base` | 6 |
-| `token_estimator` | 6 |
 
 > 这些模块被最多人依赖 ⇒ 改它们的破坏面最大，应当优先保证测试覆盖。
 
@@ -132,7 +132,7 @@
 | `application.prose_view` | 🔴`application.prose_check`, 🔴`domain.prose` |
 | `application.review_policy` | 🔴`application.config_read` |
 | `application.revision_patch` | — |
-| `application.save_chapter` | 🔴`storage` |
+| `application.save_chapter` | 🔴`storage`, 🔴`text_stats` |
 | `application.threshold_presets` | — |
 | `application.timeline_events` | 🔴`memory_manager`, 🔴`storage` |
 | `application.tool_governance` | 🔴`application.tool_policy` |
@@ -142,7 +142,7 @@
 | `async_runner` | ⚪`app`, ⚪`dialogs` |
 | `biography` | 🔴`storage` |
 | `bulk_rewrite` | ⚪`app`, ⚪`ai_client`, 🔴`application`, 🔴`async_runner`, 🔴`parsing`, 🔴`rework`, 🔴`storage`, 🔴`text_stats`, ⚪`writing_presets` |
-| `chapter_ui` | 🔴`app`, 🔴`application`, 🔴`dialogs`, 🔴`events`, ⚪`format_converter` |
+| `chapter_ui` | 🔴`app`, 🔴`application`, 🔴`dialogs`, 🔴`events`, ⚪`format_converter`, 🔴`text_stats` |
 | `character_enrichment` | — |
 | `character_system` | 🔴`parsing`, 🔴`storage` |
 | `character_ui` | 🔴`app`, 🔴`async_runner`, 🔴`biography`, 🔴`character_enrichment`, 🔴`character_system`, 🔴`dialogs`, 🔴`format_converter`, 🔴`memory_manager`, 🔴`parsing`, 🔴`storage`, 🔴`timeline_store` |
@@ -178,16 +178,16 @@
 | `generation_ui` | 🔴`app`, 🔴`application`, ⚪`application.consistency_policy`, 🔴`async_runner`, ⚪`consistency`, 🔴`diagnostic_logger`, 🔴`dialogs`, 🔴`parsing`, ⚪`review_store`, 🔴`storage` |
 | `genres` | 🔴`genres_data`, ⚪`storage` |
 | `genres_data` | — |
-| `image_generator` | 🔴`config`, 🔴`providers.base`, ⚪`providers.registry` |
+| `image_generator` | 🔴`config`, 🔴`providers.base`, ⚪`providers.registry`, 🔴`storage` |
 | `lifecycle_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`events`, 🔴`genres`, ⚪`image_generator`, 🔴`novel_store`, ⚪`providers.registry`, 🔴`storage`, ⚪`theme_switch`, ⚪`theme_system` |
 | `lineage` | 🔴`adapters`, 🔴`application`, 🔴`domain.lineage`, 🔴`storage` |
 | `live_data` | — |
 | `mcp_system` | 🔴`extension_registry` |
 | `memory_manager` | 🔴`events`, 🔴`storage` |
 | `navigation` | — |
-| `note_manager` | 🔴`config` |
+| `note_manager` | 🔴`config`, 🔴`storage` |
 | `note_ui` | 🔴`app`, 🔴`dialogs` |
-| `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, ⚪`application.consistency_policy`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`consistency`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, ⚪`novel_store`, 🔴`parsing`, ⚪`plugin_system`, ⚪`prompt_library`, ⚪`scene_detector`, 🔴`usage_tracker`, ⚪`writing_skills` |
+| `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, ⚪`application.consistency_policy`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`consistency`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, ⚪`novel_store`, 🔴`parsing`, ⚪`plugin_system`, ⚪`prompt_library`, ⚪`scene_detector`, 🔴`text_stats`, 🔴`usage_tracker`, ⚪`writing_skills` |
 | `novel_store` | 🔴`events`, 🔴`storage` |
 | `novel_toolkit` | 🔴`storage` |
 | `outline_ui` | 🔴`app`, 🔴`application`, 🔴`dialogs`, 🔴`token_estimator` |
@@ -208,7 +208,7 @@
 | `providers.reasoning` | 🔴`providers.base`, 🔴`providers.openai_compat` |
 | `providers.registry` | 🔴`providers.anthropic`, 🔴`providers.base`, 🔴`providers.ollama`, 🔴`providers.openai_compat`, 🔴`providers.reasoning` |
 | `reader_ui` | 🔴`app`, 🔴`dialogs` |
-| `reading_manager` | 🔴`config` |
+| `reading_manager` | 🔴`config`, 🔴`storage` |
 | `review_store` | 🔴`domain.review_dimensions`, 🔴`storage`, ⚪`writing_presets` |
 | `rework` | 🔴`application`, 🔴`domain.rework`, ⚪`parsing`, ⚪`review_store`, 🔴`storage`, 🔴`text_stats`, ⚪`writing_presets` |
 | `scene_detector` | — |

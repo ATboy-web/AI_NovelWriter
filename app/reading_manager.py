@@ -18,6 +18,7 @@ except ImportError:
     logger = logging.getLogger(__name__)
 
 from .config import AppConfig
+from .storage import atomic_write_json
 
 # 文件格式支持（条件导入）
 try:
@@ -224,14 +225,31 @@ class ReadingManager:
         return None
 
     def get_bookmarks(self) -> List[Dict]:
-        """获取所有书签"""
-        if self.bookmarks_file.exists():
-            with open(self.bookmarks_file, "r", encoding="utf-8") as f:
-                return json.load(f)
-        return []
+        """获取所有书签。
+
+        文件损坏 / 根节点不是列表时按空列表处理并记 warning（旧实现裸 `json.load`
+        会把 `JSONDecodeError` 冒到 Tk 回调，书签面板直接报错打不开）。
+        """
+        return self._read_json_list(self.bookmarks_file)
+
+    @staticmethod
+    def _read_json_list(path: Path) -> List[Dict]:
+        """读取 JSON 列表文件；缺失/损坏/非列表都返回 `[]`（不抛异常）。"""
+        try:
+            if not path.exists():
+                return []
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as exc:
+            logger.warning(f"[阅读管理] 读取 {path.name} 失败，按空列表处理：{exc}")
+            return []
+        if not isinstance(data, list):
+            logger.warning(f"[阅读管理] {path.name} 根节点应为列表，实际是 {type(data).__name__}，按空列表处理")
+            return []
+        return data
 
     def add_bookmark(self, file_path: str, position: int, title: str = ""):
-        """添加书签"""
+        """添加书签（原子写盘：旧实现裸写，写一半被杀会留下截断的 bookmarks.json）。"""
         bookmarks = self.get_bookmarks()
         bookmark = {
             "id": int(time.time() * 1000),
@@ -241,32 +259,27 @@ class ReadingManager:
             "created_at": datetime.now().isoformat(),
         }
         bookmarks.append(bookmark)
-        with open(self.bookmarks_file, "w", encoding="utf-8") as f:
-            json.dump(bookmarks, f, indent=2, ensure_ascii=False)
+        atomic_write_json(self.bookmarks_file, bookmarks, indent=2)
         return bookmark
 
     def delete_bookmark(self, bookmark_id: int):
-        """删除书签"""
+        """删除书签（原子写盘）。"""
         bookmarks = self.get_bookmarks()
-        bookmarks = [b for b in bookmarks if b.get("id") != bookmark_id]
-        with open(self.bookmarks_file, "w", encoding="utf-8") as f:
-            json.dump(bookmarks, f, indent=2, ensure_ascii=False)
+        bookmarks = [b for b in bookmarks if isinstance(b, dict) and b.get("id") != bookmark_id]
+        atomic_write_json(self.bookmarks_file, bookmarks, indent=2)
 
     def get_reading_history(self) -> List[Dict]:
-        """获取阅读历史"""
-        if self.reading_history_file.exists():
-            with open(self.reading_history_file, "r", encoding="utf-8") as f:
-                return json.load(f)
-        return []
+        """获取阅读历史（损坏/非列表按空列表处理，理由同 `get_bookmarks`）。"""
+        return self._read_json_list(self.reading_history_file)
 
     def update_reading_progress(self, file_path: str, position: int, progress: float):
-        """更新阅读进度"""
+        """更新阅读进度（原子写盘；旧实现裸写，写一半截断后下次读返回空 ⇒ 进度全丢）。"""
         history = self.get_reading_history()
 
         # 查找现有记录
         found = False
         for record in history:
-            if record.get("file_path") == file_path:
+            if isinstance(record, dict) and record.get("file_path") == file_path:
                 record["position"] = position
                 record["progress"] = progress
                 record["last_read"] = datetime.now().isoformat()
@@ -285,8 +298,7 @@ class ReadingManager:
             )
 
         # 保存
-        with open(self.reading_history_file, "w", encoding="utf-8") as f:
-            json.dump(history, f, indent=2, ensure_ascii=False)
+        atomic_write_json(self.reading_history_file, history, indent=2)
 
     def get_library_books(self) -> List[Dict]:
         """获取书库中的所有书籍"""
@@ -325,17 +337,34 @@ class ReadingManager:
             json.dump(bookmarks, f, indent=2, ensure_ascii=False)
 
     def import_bookmarks(self, file_path: str):
-        """从文件导入书签"""
-        with open(file_path, "r", encoding="utf-8") as f:
-            bookmarks = json.load(f)
+        """从文件导入书签（与现有书签合并、按 id 去重）。
+
+        容错（本轮加固）：
+        - 导入文件读不了 / 根节点不是列表 ⇒ 直接返回（旧实现抛 `JSONDecodeError`/`TypeError`）；
+        - 条目不是对象或缺少 `id` ⇒ 跳过 / 补一个新 id —— 旧实现 `bookmark["id"]`
+          遇坏条目直接 `KeyError`，整批导入中断；
+        - 写盘改走 `atomic_write_json`，避免合并后的书签只写了一半。
+        """
+        data = self._read_json_list(Path(file_path))
+        if not data:
+            return
 
         existing = self.get_bookmarks()
-        existing_ids = {b["id"] for b in existing}
+        existing_ids = {b.get("id") for b in existing if isinstance(b, dict)}
+        changed = False
 
         # 合并书签，避免重复
-        for bookmark in bookmarks:
-            if bookmark["id"] not in existing_ids:
+        for bookmark in data:
+            if not isinstance(bookmark, dict):
+                continue
+            bid = bookmark.get("id")
+            if bid is None:
+                bid = int(time.time() * 1000)
+                bookmark = {**bookmark, "id": bid}
+            if bid not in existing_ids:
                 existing.append(bookmark)
+                existing_ids.add(bid)
+                changed = True
 
-        with open(self.bookmarks_file, "w", encoding="utf-8") as f:
-            json.dump(existing, f, indent=2, ensure_ascii=False)
+        if changed:
+            atomic_write_json(self.bookmarks_file, existing, indent=2)

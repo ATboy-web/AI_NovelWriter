@@ -16,11 +16,15 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["HANZI_RE", "count_hanzi", "per_ktx"]
+__all__ = ["HANZI_RE", "WORD_COUNT_SKIP_CHARS", "count_hanzi", "count_words", "per_ktx"]
 
 #: 汉字（CJK 统一表意文字基本区）。刻意**不含**标点、数字、英文 ——
 #: 技能包的口径就是"汉字数"，中英混排时按汉字折算才不会把英文段落算成正文。
 HANZI_RE = re.compile(r"[\u4e00-\u9fff]")
+
+#: 统计正文"字数"时需要剔除的 Markdown 标记字符（它们不是"字"）。
+#: 单一来源：`NovelAgent._WORD_COUNT_SKIP_CHARS` 与 `count_words` 都引用这一份。
+WORD_COUNT_SKIP_CHARS = frozenset("#*`>~[]()_")
 
 
 def count_hanzi(text: str) -> int:
@@ -28,6 +32,23 @@ def count_hanzi(text: str) -> int:
     if not text:
         return 0
     return len(HANZI_RE.findall(str(text)))
+
+
+def count_words(text: str) -> int:
+    """正文"字数"的唯一口径：统计**非空白、非 Markdown 标记**的字符数。
+
+    为什么要有它（D17 修复的延续 + 2026-12 全面检查）：
+    - 旧实现散落在 `NovelAgent._count_words` / `SaveChapter(words=len(text))` /
+      `chapter_ui._announce_chapter_saved(words=len(content))` 三处：
+      前两处对 `#`、`*` 等标记字符与空白的处理不一致 ⇒ 同一章在"落盘事件载荷"
+      与"质量门禁字数"里是两个数（「同一事实写两处必然漂移」第 N 次）。
+    - `len()` 会把换行、Markdown 标题号都算进去：既高估字数（让"字数不达标"
+      的闸门失效），又让用户看到"字数 6000"但实际正文只有 4000 多。
+    现在 `App` 内所有"正文字数"都从这里取；`NovelAgent._count_words` 只是薄委托。
+    """
+    if not text:
+        return 0
+    return sum(1 for ch in str(text) if not ch.isspace() and ch not in WORD_COUNT_SKIP_CHARS)
 
 
 def per_ktx(count: int, hanzi: int) -> float:

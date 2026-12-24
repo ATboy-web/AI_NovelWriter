@@ -1199,8 +1199,14 @@ class AIClient:
             system=system or "",
             max_tokens=kwargs.get("max_tokens", self._cfg_int("max_tokens", 4096)),
             temperature=kwargs.get("temperature", self._cfg_float("temperature", 0.8)),
-            thinking_enabled=self._as_bool(
-                kwargs.get("thinking_enabled", self.config.get("thinking_enabled", True)), True
+            # ❗ 与 `chat()` 必须走同一判据 `resolve_thinking_enabled`（不传 ⇒ 不思考）。
+            # 旧写法 `self._as_bool(kwargs.get("thinking_enabled", self.config.get("thinking_enabled", True)), True)`
+            # 在"不传参数"时会继承配置里的默认 True ⇒ 默认就开思考，
+            # 思考与正文共用 max_tokens 预算，会把流式正文吃成空串（与 `chat()` 的
+            # "默认不思考"硬约束直接矛盾；见 `resolve_thinking_enabled` 文档）。
+            thinking_enabled=resolve_thinking_enabled(
+                kwargs.get("thinking_enabled", None),
+                self._as_bool(self.config.get("thinking_enabled", True), True),
             ),
             reasoning_effort=kwargs.get("reasoning_effort", self.config.get("reasoning_effort", "high")),
             stream=True,

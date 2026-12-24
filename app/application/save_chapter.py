@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from app.storage import atomic_write_text
+from app.text_stats import count_words
 
 __all__ = ["SaveChapter", "SaveChapterResult", "CHAPTER_FILE_FMT", "chapter_file_name"]
 
@@ -87,5 +88,10 @@ class SaveChapter:
             ok=True,
             chapter=chapter,
             path=target,
-            words=len(text),
+            # 字数统一走 `text_stats.count_words`（非空白、非 Markdown 标记）。
+            # 旧实现用 `len(text)`：会把换行与 `#`/`*` 等标记算进去，与
+            # `NovelAgent._count_words` 的质量门禁口径不一致 —— 同一章在事件载荷
+            # 与门禁判定里是两个数。事件订阅方（时间线/回炉/插图工坊）读到的
+            # `words` 必须与"是否达标"用的是同一个数。
+            words=count_words(text),
         )

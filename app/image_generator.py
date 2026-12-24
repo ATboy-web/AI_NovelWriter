@@ -44,6 +44,7 @@ import httpx
 
 from .config import AppConfig
 from .providers.base import AuthStyle, ProviderSpec
+from .storage import safe_filename
 
 __all__ = [
     "AUTO_PROVIDER",
@@ -59,7 +60,8 @@ __all__ = [
 #: 未配置/明确关闭时使用的占位值。单独提出是因为它在"读配置"与"写配置"两端都要用。
 DISABLED_PROVIDER = "disabled"
 
-#: 「跟随当前 AI 服务商」：现在所有 AI 服务商都按全模态配置，默认直接复用它们生图。
+#: 「跟随当前 AI 服务商」：默认直接复用当前 AI 服务商；是否真能生图由
+#: `ProviderSpec.supports.image_generation` 决定（deepseek/kimi 等没有生图接口，会被拦下并给提示）。
 AUTO_PROVIDER = "auto"
 
 #: 这些服务商的生图接口**不接受** `response_format`（传了要么 400，要么被静默忽略）：
@@ -291,7 +293,7 @@ class ImageGenerator:
         return self.provider() != DISABLED_PROVIDER
 
     def backend(self) -> Optional[ImageBackend]:
-        """本地的 ComfyUI / SD API 后端；AI 服务商（全模态生图）返回 None。"""
+        """本地的 ComfyUI / SD API 后端；AI 服务商（由 `provider_spec()` 处理）返回 None。"""
         return IMAGE_BACKENDS.get(self.provider())
 
     def provider_spec(self) -> Optional[ProviderSpec]:
@@ -447,7 +449,17 @@ class ImageGenerator:
                         "或将图片后端设为 auto 跟随当前 AI 服务商"
                     ),
                 )
-            model = self.model_name() or "未指定"
+            model = self.model_name()
+            if not model:
+                # 「没有模型」不等于「已就绪」：custom 服务商没填 img_model 时，
+                # generate_result 会在请求前报错，这里若返回 ok=True 就会让用户
+                # 以为一切正常、点「生成插图」才看到失败。提前把同一件事说清楚。
+                return ImageGenResult(
+                    ok=False,
+                    provider=spec.key,
+                    error="missing_model",
+                    message=f"{spec.name} 未指定生图模型：请在「设置 → 文生图」填写图片模型（img_model）",
+                )
             return ImageGenResult(ok=True, provider=spec.key, message=f"{spec.name} 文生图已就绪（模型 {model}）")
 
         base = self.base_url()
@@ -494,6 +506,11 @@ class ImageGenerator:
         """
         spec = self._image_provider_spec()
         if spec is not None:
+            if not spec.supports.image_generation:
+                # 「能力以真实为准」：deepseek/kimi 等官方没有生图接口，
+                # 若照样返回 [model_name()]，它会回退到 default_model，把文本模型名
+                # （如 deepseek-v4-flash）当成"可选生图模型"展示 ⇒ 与能力声明矛盾。
+                return []
             # AI 服务商不另发探测请求：直接给出内置的默认生图模型建议
             model = self.model_name()
             return [model] if model else []
@@ -721,7 +738,15 @@ class ImageGenerator:
                 hist_resp = httpx.get(f"{api_base}/history/{prompt_id}", headers=self._headers(), timeout=5)
                 if hist_resp.status_code != 200:
                     continue
-                history = hist_resp.json()
+                try:
+                    history = hist_resp.json()
+                except ValueError:
+                    # 轮询期间后端可能正忙/重启，返回了非 JSON 的半成品响应：
+                    # 这是瞬时状态，继续下一轮；若直接抛出会被外层当成"生成失败"
+                    # 提前终止，把本来能成功的任务判死。
+                    continue
+                if not isinstance(history, dict):
+                    continue
                 outputs = (history.get(prompt_id) or {}).get("outputs", {})
                 if "9" in outputs:
                     img_info = outputs["9"]["images"][0]
@@ -735,6 +760,13 @@ class ImageGenerator:
                         headers=self._headers(),
                         timeout=10,
                     )
+                    # 必须检查状态码：/view 返回 404/500 时 body 是一段 JSON/HTML 错误文本，
+                    # 旧实现直接 `return img_resp.content, ""`，于是错误页被当成 PNG
+                    # 落盘（result.ok=True，文件打不开），把失败伪装成成功。
+                    if img_resp.status_code != 200:
+                        return None, f"下载 ComfyUI 生成图失败：HTTP {img_resp.status_code}"
+                    if not img_resp.content:
+                        return None, "下载 ComfyUI 生成图失败：响应为空"
                     return img_resp.content, ""
             return None, "等待生成结果超时（4 分钟）—— 后端可能排队过长或模型加载失败"
         except KeyError as exc:
@@ -776,10 +808,19 @@ class ImageGenerator:
     # ------------------------------------------------------------ 落盘
 
     def save_image(self, img_data: bytes, save_dir: Path, name: str) -> Path:
-        """保存图片到 `<save_dir>/images/<name>.png`。"""
+        """保存图片到 `<save_dir>/images/<name>.png`。
+
+        `name` 一律经 `storage.safe_filename` 清洗后再拼路径：它常来自提示词文件名
+        （`scene_prompts/ch0001_xxx.txt` 的 stem），也可能是调用方传入的任意名字。
+        不清洗时含 `/`、`\\`、`..` 或 Windows 保留名（CON 等）会写到 `images/` 之外
+        或直接抛 `OSError` —— 图片是用户要的产物，路径安全不该靠调用方自觉。
+
+        Returns:
+            实际落盘路径（文件名可能因清洗而与入参不同）。
+        """
         img_dir = Path(save_dir) / "images"
         img_dir.mkdir(parents=True, exist_ok=True)
-        filepath = img_dir / f"{name}.png"
+        filepath = img_dir / f"{safe_filename(name)}.png"
         with open(filepath, "wb") as f:
             f.write(img_data)
         return filepath

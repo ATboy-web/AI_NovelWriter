@@ -11,6 +11,7 @@ from tkinter import filedialog
 from app import dialogs
 from app.application import SaveChapter, SaveChapterResult, chapter_file_name
 from app.events import TOPIC_CHAPTER_SAVED
+from app.text_stats import count_words
 
 
 class ChapterUIMixin:
@@ -22,7 +23,10 @@ class ChapterUIMixin:
         当前订阅方：插画面板（重扫可出图场景）、时间线面板（重读事件）、回炉面板（重载队列）。
         发布方不需要知道有谁在听 —— 将来加第 5 个消费者时，这里一行都不用改。
         """
-        payload = SaveChapterResult(ok=True, chapter=int(chapter_num), words=len(content or "")).event_payload(
+        # `words` 与 `application.SaveChapter` 用同一个字数口径（text_stats.count_words）：
+        # 旧写法 `len(content or "")` 把换行/空白/Markdown 标记都算进去，
+        # 同一次保存经不同入口广播时字数会不一样。
+        payload = SaveChapterResult(ok=True, chapter=int(chapter_num), words=count_words(content or "")).event_payload(
             str(self.current_novel_dir or "")
         )
         self._publish_event(TOPIC_CHAPTER_SAVED, payload)

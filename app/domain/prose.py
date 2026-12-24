@@ -542,6 +542,26 @@ def prose_metrics(text: str, language: Optional[str] = None) -> Dict[str, Any]:
     return metrics
 
 
+def _threshold_float(config: Mapping[str, Any], base: Mapping[str, Any], key: str, fallback: float) -> float:
+    """取浮点阈值；非法值退回语言默认（`base`）里的同名值或 `fallback`。
+
+    阈值可被用户配置覆盖（`prose_lint_genre_thresholds` / 调用方入参）。
+    旧实现直接 `float(config.get(...))`：配置被手改成 `"30%"`、`null`、
+    `"abc"` 之类非数字时抛 `ValueError` —— 体检在展示层被当成"体检失败"，
+    整份报告消失（一个坏配置废掉整条链）。这里对单键做容错，其余键照常生效。
+    """
+    raw = config.get(key, base.get(key, fallback))
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return float(base.get(key, fallback))
+
+
+def _threshold_int(config: Mapping[str, Any], base: Mapping[str, Any], key: str, fallback: int) -> int:
+    """取整数阈值（容错口径同 `_threshold_float`；`"25.0"` 这类值也能接受）。"""
+    return int(_threshold_float(config, base, key, float(fallback)))
+
+
 def prose_lint(
     text: str,
     thresholds: Optional[Mapping[str, Any]] = None,
@@ -555,7 +575,8 @@ def prose_lint(
     """
     body = text or ""
     lang = language or detect_language(body)
-    config = thresholds_for(lang)
+    base = thresholds_for(lang)
+    config = dict(base)
     if thresholds:
         config.update(dict(thresholds))
     metrics, sentences, lengths, para_sentence_counts = _analyze(body, lang, config)
@@ -588,25 +609,27 @@ def prose_lint(
         )
 
     # 2) 对话占比（只在足够长的文本上判）
-    min_chars = int(config.get("min_chars_for_style", 300) or 0)
+    min_chars = _threshold_int(config, base, "min_chars_for_style", 300)
     dialog_ratio = float(metrics["dialog_ratio"])
-    if chars >= min_chars and dialog_ratio < float(config["dialog_ratio_min"]):
+    dialog_min = _threshold_float(config, base, "dialog_ratio_min", 0.40)
+    if chars >= min_chars and dialog_ratio < dialog_min:
         issues.append(
             LintIssue(
                 code="dialog_ratio_low",
                 severity="warning",
-                message=f"对话占比 {dialog_ratio:.0%} 低于下限 {float(config['dialog_ratio_min']):.0%}",
+                message=f"对话占比 {dialog_ratio:.0%} 低于下限 {dialog_min:.0%}",
                 suggestion="增加人物对白、缩短纯说明段落；若本章本就是独处/战斗，可忽略",
                 value=dialog_ratio,
             )
         )
 
     # 3) 超长句
-    sentence_max = int(config.get("sentence_max", 25))
+    sentence_max = _threshold_int(config, base, "sentence_max", 25)
     over = [(sentence, length) for sentence, length in zip(sentences, lengths) if length > sentence_max]
     if sentences:
         ratio = len(over) / len(sentences)
-        if ratio > float(config.get("long_sentence_ratio_max", 0.20)):
+        long_ratio_max = _threshold_float(config, base, "long_sentence_ratio_max", 0.20)
+        if ratio > long_ratio_max:
             longest = max(over, key=lambda pair: pair[1])[0] if over else ""
             issues.append(
                 LintIssue(
@@ -614,7 +637,7 @@ def prose_lint(
                     severity="warning",
                     message=(
                         f"{len(over)}/{len(sentences)} 句超过 {sentence_max} {length_unit}（占比 {ratio:.0%}，"
-                        f"上限 {float(config.get('long_sentence_ratio_max', 0.20)):.0%}）"
+                        f"上限 {long_ratio_max:.0%}）"
                     ),
                     evidence=longest[:40],
                     suggestion="把长句拆成短句，或在中间加动作/停顿",
@@ -623,7 +646,7 @@ def prose_lint(
             )
 
     # 4) 段落过密
-    para_max = int(config.get("para_max", 3))
+    para_max = _threshold_int(config, base, "para_max", 3)
     dense = [count for count in para_sentence_counts if count > para_max]
     if dense:
         issues.append(
@@ -644,16 +667,14 @@ def prose_lint(
     )
     adverb_hits = _count_terms(haystack, adverb_terms)
     adverb_density = float(metrics["ai_adverb_density"])
-    if adverb_density > float(config.get("ai_adverb_max_per_1000", 8.0)):
+    adverb_max = _threshold_float(config, base, "ai_adverb_max_per_1000", 8.0)
+    if adverb_density > adverb_max:
         top = sorted(adverb_hits.items(), key=lambda pair: (-pair[1], pair[0]))[:5]
         issues.append(
             LintIssue(
                 code="ai_adverb_density_high",
                 severity="warning",
-                message=(
-                    f"AI 腔副词密度 {adverb_density} / {density_unit}"
-                    f"（上限 {float(config.get('ai_adverb_max_per_1000', 8.0))}）"
-                ),
+                message=(f"AI 腔副词密度 {adverb_density} / {density_unit}（上限 {adverb_max}）"),
                 evidence="、".join(f"{term}×{count}" for term, count in top),
                 suggestion="删掉不承担信息的副词，改用具体动作或细节",
                 value=adverb_density,
@@ -662,15 +683,13 @@ def prose_lint(
 
     # 6) 句首过渡词密度
     transition_density = float(metrics["transition_density"])
-    if transition_density > float(config.get("transition_max_per_1000", 6.0)):
+    transition_max = _threshold_float(config, base, "transition_max_per_1000", 6.0)
+    if transition_density > transition_max:
         issues.append(
             LintIssue(
                 code="transition_overuse",
                 severity="warning",
-                message=(
-                    f"句首过渡词密度 {transition_density} / {density_unit}"
-                    f"（上限 {float(config.get('transition_max_per_1000', 6.0))}）"
-                ),
+                message=(f"句首过渡词密度 {transition_density} / {density_unit}（上限 {transition_max}）"),
                 suggestion=(
                     "删去句首的 However / Moreover / Therefore，让句子靠语义衔接"
                     if fold
@@ -688,16 +707,14 @@ def prose_lint(
     )
     metaphor_hits = _count_terms(haystack, metaphor_terms)
     metaphor_density = float(metrics["metaphor_density"])
-    if metaphor_density > float(config.get("metaphor_max_per_1000", 12.0)):
+    metaphor_max = _threshold_float(config, base, "metaphor_max_per_1000", 12.0)
+    if metaphor_density > metaphor_max:
         top = sorted(metaphor_hits.items(), key=lambda pair: (-pair[1], pair[0]))[:5]
         issues.append(
             LintIssue(
                 code="metaphor_overuse",
                 severity="warning",
-                message=(
-                    f"比喻密度 {metaphor_density} / {density_unit}"
-                    f"（上限 {float(config.get('metaphor_max_per_1000', 12.0))}）"
-                ),
+                message=(f"比喻密度 {metaphor_density} / {density_unit}（上限 {metaphor_max}）"),
                 evidence="、".join(f"{term}×{count}" for term, count in top),
                 suggestion="保留最新鲜的一两处比喻，其余改成直接描写",
                 value=metaphor_density,

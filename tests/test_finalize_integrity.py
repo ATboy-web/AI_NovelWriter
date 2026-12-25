@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from app import chapter_ui as chapter_ui_module
+from app import generation_outline_ui as generation_outline_ui_module
 from app import generation_style_ui as generation_style_ui_module
 from app import generation_ui as generation_ui_module
 from app import novel_agent as na
@@ -131,8 +132,8 @@ class TestD1MetaOverwriteDoesNotWipeFields:
         上游就必须保证入参里有 protagonist。
         """
         for fn in (
-            generation_ui_module.GenerationMixin._generate_overall_outline,
-            generation_ui_module.GenerationMixin._generate_story_outlines,
+            generation_outline_ui_module.GenerationOutlineMixin._generate_overall_outline,
+            generation_outline_ui_module.GenerationOutlineMixin._generate_story_outlines,
         ):
             src = inspect.getsource(fn)
             assert 'meta.get("protagonist"' in src, f"{fn.__name__} 不再从入参取主角"

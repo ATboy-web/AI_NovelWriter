@@ -40,6 +40,7 @@ a = Analysis(
         'app.generation_style_ui',
         'app.novel_synopsis_ui',
         'app.settings_dialog_ui',
+        'app.generation_outline_ui',
         'app.character_ui',
         'app.outline_ui',
         'app.chapter_ui',

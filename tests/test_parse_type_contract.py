@@ -22,6 +22,7 @@ import ast
 import inspect
 import textwrap
 
+import app.generation_outline_ui as generation_outline_ui
 import app.generation_ui as generation_ui
 import app.novel_agent as novel_agent
 from app.memory_manager import MemoryManager
@@ -260,7 +261,9 @@ class TestReviewerUsageIsGuardedBeforeUse:
 
 class TestGenerationUiGuardsRemain:
     def test_outline_path_guards_with_isinstance(self):
-        src = inspect.getsource(generation_ui)
+        # 拆分批次 4a：两个大纲生成方法已平移到 `app/generation_outline_ui.py`；
+        # 两处源码拼起来查，保证守卫无论住在哪个文件都生效。
+        src = inspect.getsource(generation_ui) + inspect.getsource(generation_outline_ui)
         assert "isinstance(result, dict)" in src or "isinstance(result, list)" in src, (
             "generation_ui 的解析结果守卫被移除了"
         )

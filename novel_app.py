@@ -73,6 +73,7 @@ from app.editor_ui import EditorUIMixin
 
 # 小说工具集
 from app.events import EventBus
+from app.generation_outline_ui import GenerationOutlineMixin
 from app.generation_style_ui import GenerationStyleMixin
 from app.generation_ui import GenerationMixin
 from app.lifecycle_ui import NovelLifecycleMixin
@@ -156,6 +157,7 @@ class NovelWriterApp(
     AISettingsMixin,
     GenerationMixin,
     GenerationStyleMixin,
+    GenerationOutlineMixin,
     CharacterUIMixin,
     OutlineUIMixin,
     ChapterUIMixin,

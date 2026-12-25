@@ -8,8 +8,8 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 168 |
-| 依赖边数 | 517 |
+| 内部模块数 | 169 |
+| 依赖边数 | 519 |
 | 其中函数内延迟导入 | 109 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -57,7 +57,7 @@
 | `storage` | 44 |
 | `app` | 40 |
 | `dialogs` | 34 |
-| `async_runner` | 30 |
+| `async_runner` | 31 |
 | `ui_style` | 22 |
 | `events` | 18 |
 | `ui.panels` | 18 |
@@ -176,6 +176,7 @@
 | `first_run` | ⚪`storage` |
 | `format_converter` | ⚪`plugin_system` |
 | `fullscreen_writer` | 🔴`ai_client`, 🔴`async_runner`, 🔴`config`, 🔴`storage`, 🔴`ui_style` |
+| `generation_outline_ui` | 🔴`async_runner` |
 | `generation_style_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`storage` |
 | `generation_ui` | 🔴`app`, 🔴`application`, ⚪`application.consistency_policy`, 🔴`async_runner`, ⚪`consistency`, 🔴`diagnostic_logger`, 🔴`dialogs`, 🔴`parsing`, ⚪`review_store`, 🔴`storage` |
 | `genres` | 🔴`genres_data`, ⚪`storage` |
@@ -268,7 +269,7 @@
 | `writing_presets` | ⚪`semantic_candidates`, ⚪`skill_library`, 🔴`storage`, ⚪`style_dna`, 🔴`text_stats` |
 | `writing_skills` | ⚪`plugin_system`, 🔴`storage` |
 | `writing_skills_panel` | 🔴`app`, 🔴`dialogs`, ⚪`ui_style`, ⚪`writing_skills` |
-| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_style_ui`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_synopsis_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`persistence_ui`, 🔴`reader_ui`, ⚪`runtime_cleanup`, 🔴`settings_dialog_ui`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`ui.panels`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
+| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_outline_ui`, 🔴`generation_style_ui`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_synopsis_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`persistence_ui`, 🔴`reader_ui`, ⚪`runtime_cleanup`, 🔴`settings_dialog_ui`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`ui.panels`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
 
 ## 6. 动态加载说明
 

@@ -172,6 +172,9 @@ omit = [
     "app/shell_ui.py",
     "app/lifecycle_ui.py",
     "app/generation_ui.py",
+    # 拆分批次 1a/1b：从 generation_ui / lifecycle_ui 平移出的 UI 粘合层
+    "app/generation_style_ui.py",
+    "app/novel_synopsis_ui.py",
     "app/character_ui.py",
     "app/outline_ui.py",
     "app/chapter_ui.py",

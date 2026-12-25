@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from app import chapter_ui as chapter_ui_module
+from app import generation_style_ui as generation_style_ui_module
 from app import generation_ui as generation_ui_module
 from app import novel_agent as na
 from app.novel_agent import _COT_MARKERS, _SUMMARY_MAX_CHARS, _looks_like_chain_of_thought
@@ -408,7 +409,8 @@ class TestD4NoFabricatedSummary:
 
     def test_summary_reader_uses_five_digits(self):
         """唯一读取方必须与权威写入方（`memory_manager.py:378`，05d）一致。"""
-        src = inspect.getsource(generation_ui_module.GenerationMixin)
+        # 拆分批次 1a：章节回顾 `_chapter_review` 已平移到 `app/generation_style_ui.py`
+        src = inspect.getsource(generation_style_ui_module.GenerationStyleMixin)
         assert "chapter_{n:05d}_summary.txt" in src, "章节回顾读的位数与写入方不一致了"
 
 

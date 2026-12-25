@@ -8,8 +8,8 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 165 |
-| 依赖边数 | 504 |
+| 内部模块数 | 167 |
+| 依赖边数 | 513 |
 | 其中函数内延迟导入 | 109 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -54,10 +54,10 @@
 
 | 模块 | 被引用次数 |
 |---|---|
-| `storage` | 43 |
-| `app` | 37 |
-| `dialogs` | 31 |
-| `async_runner` | 28 |
+| `storage` | 44 |
+| `app` | 39 |
+| `dialogs` | 33 |
+| `async_runner` | 30 |
 | `ui_style` | 22 |
 | `ui.panels` | 18 |
 | `events` | 17 |
@@ -176,6 +176,7 @@
 | `first_run` | ⚪`storage` |
 | `format_converter` | ⚪`plugin_system` |
 | `fullscreen_writer` | 🔴`ai_client`, 🔴`async_runner`, 🔴`config`, 🔴`storage`, 🔴`ui_style` |
+| `generation_style_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`storage` |
 | `generation_ui` | 🔴`app`, 🔴`application`, ⚪`application.consistency_policy`, 🔴`async_runner`, ⚪`consistency`, 🔴`diagnostic_logger`, 🔴`dialogs`, 🔴`parsing`, ⚪`review_store`, 🔴`storage` |
 | `genres` | 🔴`genres_data`, ⚪`storage` |
 | `genres_data` | — |
@@ -190,6 +191,7 @@
 | `note_ui` | 🔴`app`, 🔴`dialogs` |
 | `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, ⚪`application.consistency_policy`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`consistency`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, ⚪`novel_store`, 🔴`parsing`, ⚪`plugin_system`, ⚪`prompt_library`, ⚪`scene_detector`, 🔴`text_stats`, 🔴`usage_tracker`, ⚪`writing_skills` |
 | `novel_store` | 🔴`events`, 🔴`storage` |
+| `novel_synopsis_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `novel_toolkit` | 🔴`storage` |
 | `outline_ui` | 🔴`app`, 🔴`application`, 🔴`dialogs`, 🔴`token_estimator` |
 | `panels` | — |
@@ -265,7 +267,7 @@
 | `writing_presets` | ⚪`semantic_candidates`, ⚪`skill_library`, 🔴`storage`, ⚪`style_dna`, 🔴`text_stats` |
 | `writing_skills` | ⚪`plugin_system`, 🔴`storage` |
 | `writing_skills_panel` | 🔴`app`, 🔴`dialogs`, ⚪`ui_style`, ⚪`writing_skills` |
-| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`persistence_ui`, 🔴`reader_ui`, ⚪`runtime_cleanup`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`ui.panels`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
+| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_style_ui`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_synopsis_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`persistence_ui`, 🔴`reader_ui`, ⚪`runtime_cleanup`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`ui.panels`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
 
 ## 6. 动态加载说明
 

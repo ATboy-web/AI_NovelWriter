@@ -73,10 +73,12 @@ from app.editor_ui import EditorUIMixin
 
 # 小说工具集
 from app.events import EventBus
+from app.generation_style_ui import GenerationStyleMixin
 from app.generation_ui import GenerationMixin
 from app.lifecycle_ui import NovelLifecycleMixin
 from app.navigation import NavigationManager
 from app.note_ui import NoteUIMixin
+from app.novel_synopsis_ui import NovelSynopsisMixin
 from app.novel_toolkit import BridgeLibrary, DescriptionLibrary, ElementLibrary
 from app.outline_ui import OutlineUIMixin
 from app.persistence_ui import PersistenceMixin
@@ -148,8 +150,10 @@ class _UnavailableCloudStorage:
 class NovelWriterApp(
     ShellMixin,
     NovelLifecycleMixin,
+    NovelSynopsisMixin,
     AISettingsMixin,
     GenerationMixin,
+    GenerationStyleMixin,
     CharacterUIMixin,
     OutlineUIMixin,
     ChapterUIMixin,

@@ -36,6 +36,9 @@ a = Analysis(
         'app.shell_ui',
         'app.lifecycle_ui',
         'app.generation_ui',
+        # 拆分批次 1a/1b：从 generation_ui / lifecycle_ui 平移出的 UI 混入
+        'app.generation_style_ui',
+        'app.novel_synopsis_ui',
         'app.character_ui',
         'app.outline_ui',
         'app.chapter_ui',

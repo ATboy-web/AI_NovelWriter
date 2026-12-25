@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from app import chapter_ui as chapter_ui_module
+from app import generation_exp_ui as generation_exp_ui_module
 from app import generation_outline_ui as generation_outline_ui_module
 from app import generation_style_ui as generation_style_ui_module
 from app import generation_ui as generation_ui_module
@@ -429,7 +430,8 @@ class TestD5WorldlineExampleEchoFiltered:
     }
 
     def _run(self, tmp_path, decisions):
-        agent = generation_ui_module.GenerationMixin.__new__(generation_ui_module.GenerationMixin)
+        # 拆分批次 4b：`_auto_detect_decisions` 已平移到 `app/generation_exp_ui.py`
+        agent = generation_exp_ui_module.GenerationExpMixin.__new__(generation_exp_ui_module.GenerationExpMixin)
         agent.current_novel_dir = tmp_path
         agent._log = lambda *a, **k: logs.append(a[0] if a else "")
         logs = []
@@ -485,6 +487,6 @@ class TestD5WorldlineExampleEchoFiltered:
 
     def test_prompt_forbids_copying_the_example(self):
         """提示词本身要明确禁止照抄 —— 过滤是兜底，不是唯一防线。"""
-        src = inspect.getsource(generation_ui_module.GenerationMixin._auto_detect_decisions)
+        src = inspect.getsource(generation_exp_ui_module.GenerationExpMixin._auto_detect_decisions)
         assert "勿照抄" in src, "提示词里的示例没有「勿照抄」标记，模型又可能原样返回"
         assert "禁止" in src, "提示词没有显式禁止原样输出示例"

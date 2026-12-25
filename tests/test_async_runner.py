@@ -485,7 +485,9 @@ class TestCancellationWiring:
 
     def test_stop_handler_cancels_token(self):
         """❗ 只创建令牌而不在「停止」里 cancel，等于没做 —— 必须钉住。"""
-        body = _scan.method_body("app/generation_ui.py", "def _stop_generate", "def _auto_detect_decisions")
+        # 拆分批次 4b：`_auto_detect_decisions` 已平移到 `app/generation_exp_ui.py`，
+        # `_stop_generate` 的下一个方法变为 `_regen_current_chapter`
+        body = _scan.method_body("app/generation_ui.py", "def _stop_generate", "def _regen_current_chapter")
         assert ".cancel(" in body, "「停止」按钮没有触发取消令牌"
 
     def test_loop_checks_token(self):

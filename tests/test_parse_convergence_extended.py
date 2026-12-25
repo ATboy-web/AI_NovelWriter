@@ -27,6 +27,7 @@ import inspect
 import pytest
 
 from app import character_system as character_system_module
+from app import generation_exp_ui as generation_exp_ui_module
 from app import generation_ui as generation_ui_module
 from app import novel_agent as novel_agent_module
 from app.application import character_progression as progression_module
@@ -169,8 +170,12 @@ class TestHandRolledParsersStayDeleted:
         assert "end_idx = -1" not in src
 
     def test_generation_ui_keeps_decisions_salvage(self):
-        """`"decisions"` 定点抽取是 parsing 覆盖不到的，必须保留。"""
-        src = _code_only(generation_ui_module)
+        """`"decisions"` 定点抽取是 parsing 覆盖不到的，必须保留。
+
+        拆分批次 4b：`_auto_detect_decisions` 已平移到 `app/generation_exp_ui.py`；
+        两处源码拼起来查，保证守卫无论住在哪个文件都生效。
+        """
+        src = _code_only(generation_ui_module) + _code_only(generation_exp_ui_module)
         assert r'"decisions"\s*:\s*\[' in src
 
 

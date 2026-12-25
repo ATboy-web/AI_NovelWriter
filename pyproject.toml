@@ -177,6 +177,7 @@ omit = [
     "app/novel_synopsis_ui.py",
     "app/settings_dialog_ui.py",
     "app/generation_outline_ui.py",
+    "app/generation_exp_ui.py",
     "app/character_ui.py",
     "app/outline_ui.py",
     "app/chapter_ui.py",

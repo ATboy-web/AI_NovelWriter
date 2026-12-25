@@ -337,7 +337,8 @@ class TestModuleLevelSingletonCallersAreKnown:
     #: 模块相对路径 -> 建单例的模块级变量名
     _KNOWN = {
         "app/ai_client.py": "_diag_logger",
-        "app/generation_ui.py": "_diag",
+        # 拆分批次 4b：`_award_chapter_exp` 已平移到 `app/generation_exp_ui.py`
+        "app/generation_exp_ui.py": "_diag",
         "app/novel_agent.py": "_diag",
     }
 

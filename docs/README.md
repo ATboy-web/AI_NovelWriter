@@ -58,6 +58,7 @@
 | [UI_DESIGN.md](UI_DESIGN.md) | UI 设计（v3.0 历史布局方案，视觉取值以 THEME_SYSTEM.md 为准） |
 | [ROADMAP_V3_PANELS_AND_PROVIDERS.md](ROADMAP_V3_PANELS_AND_PROVIDERS.md) | v3 改造方案与实施进度：面板化框架与联动 · 多 API 适配与用量统计 · 模块整合去重（**P0–P4b 已随 v3.0.0 发布**，P5 样式收敛待做） |
 | [MODULE_DEPENDENCY_MAP.md](MODULE_DEPENDENCY_MAP.md) | **模块依赖关系图**（由 `scripts/module_graph.py` 从源码生成，勿手工编辑） |
+| [BIG_FILE_SPLIT_PLAN.md](BIG_FILE_SPLIT_PLAN.md) | **超大文件拆分方案与回滚点**（generation_ui / lifecycle_ui / novel_agent，分批 + 守卫清单 + tag 回滚） |
 | [NEXT_STEPS.md](NEXT_STEPS.md) | 下一步行动计划：优先级的建议 / 目标 / 风险 / 执行顺序（含 S1–S7 执行情况与两轮面板 UI 改造记录） |
 
 ## 功能模块

@@ -314,7 +314,8 @@ class TestWiringGuards:
         assert 'UIStyle.apply_theme(self.root, theme=self.config.get("theme"' in source
 
     def test_settings_dialog_has_theme_picker_with_rollback(self):
-        source = (REPO / "app" / "lifecycle_ui.py").read_text(encoding="utf-8")
+        # 拆分批次 2：设置对话框已平移到 `app/settings_dialog_ui.py`
+        source = (REPO / "app" / "settings_dialog_ui.py").read_text(encoding="utf-8")
         assert "theme_combo" in source, "设置对话框缺主题选择控件"
         assert "switch_theme(self.root, tid)" in source, "选择后应即时预览"
         assert "revert_theme" in source, "取消/关窗必须回滚预览"

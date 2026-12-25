@@ -276,20 +276,21 @@ class TestMcpSelfCheckEntry:
 
 
 class TestImageModelDropdown:
+    # 拆分批次 2：设置对话框已平移到 `app/settings_dialog_ui.py`
     def test_settings_page_uses_combobox_and_probe(self):
-        src = (REPO_ROOT / "app" / "lifecycle_ui.py").read_text(encoding="utf-8")
+        src = (REPO_ROOT / "app" / "settings_dialog_ui.py").read_text(encoding="utf-8")
         assert "img_model_combo" in src and "ttk.Combobox" in src
         assert "gen.list_models()" in src, "拉取模型列表没有接 ImageGenerator"
         assert "拉取模型列表" in src
 
     def test_save_writes_combobox_variable(self):
-        src = (REPO_ROOT / "app" / "lifecycle_ui.py").read_text(encoding="utf-8")
+        src = (REPO_ROOT / "app" / "settings_dialog_ui.py").read_text(encoding="utf-8")
         assert 'self.config.set("img_model", img_model_var.get().strip())' in src
         assert "img_model_entry" not in src, "旧 Entry 的引用应已全部移除（否则保存时 NameError）"
 
     def test_probe_does_not_mutate_config(self):
         """拉取模型只探测，不得把未保存的界面值写进 config。"""
-        code = _code("app/lifecycle_ui.py")
+        code = _code("app/settings_dialog_ui.py")
         block = code[code.index("def refresh_image_models") : code.index('text="拉取模型列表"')]
         assert "config.set(" not in block, "探测过程改了配置（取消设置会留下脏值）"
         assert "_ProbeConfig" in block, "没有用只读配置代理做探测"

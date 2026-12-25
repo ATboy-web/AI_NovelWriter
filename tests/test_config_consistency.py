@@ -125,7 +125,8 @@ class TestImageSizeIsWiredBothEnds:
         `_safe_import` 延迟加载的模块不一定拿得到源码，会让断言无故失败
         （第一版就踩了这个）。查源码文件本身最稳。
         """
-        src = (_REPO_ROOT / "app" / "lifecycle_ui.py").read_text(encoding="utf-8")
+        # 拆分批次 2：设置对话框已平移到 `app/settings_dialog_ui.py`
+        src = (_REPO_ROOT / "app" / "settings_dialog_ui.py").read_text(encoding="utf-8")
         assert "img_width_entry" in src and "img_height_entry" in src, "设置页没有尺寸输入框"
         # 保存是循环写的（键在循环变量里），所以断言"两个键都出现在源码中"
         # 且确实有一处把循环变量交给 config.set —— 不能只断言字面量形式。

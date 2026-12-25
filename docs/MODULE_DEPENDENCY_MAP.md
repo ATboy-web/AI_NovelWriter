@@ -8,8 +8,8 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 167 |
-| 依赖边数 | 513 |
+| 内部模块数 | 168 |
+| 依赖边数 | 517 |
 | 其中函数内延迟导入 | 109 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -55,12 +55,12 @@
 | 模块 | 被引用次数 |
 |---|---|
 | `storage` | 44 |
-| `app` | 39 |
-| `dialogs` | 33 |
+| `app` | 40 |
+| `dialogs` | 34 |
 | `async_runner` | 30 |
 | `ui_style` | 22 |
+| `events` | 18 |
 | `ui.panels` | 18 |
-| `events` | 17 |
 | `ui.panels.ui_kit` | 15 |
 | `ui.panels.base` | 13 |
 | `parsing` | 11 |
@@ -181,7 +181,7 @@
 | `genres` | 🔴`genres_data`, ⚪`storage` |
 | `genres_data` | — |
 | `image_generator` | 🔴`config`, 🔴`providers.base`, ⚪`providers.registry`, 🔴`storage` |
-| `lifecycle_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`events`, 🔴`genres`, ⚪`image_generator`, 🔴`novel_store`, ⚪`providers.registry`, 🔴`storage`, ⚪`theme_switch`, ⚪`theme_system` |
+| `lifecycle_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs`, 🔴`events`, 🔴`genres`, 🔴`novel_store`, 🔴`storage` |
 | `lineage` | 🔴`adapters`, 🔴`application`, 🔴`domain.lineage`, 🔴`storage` |
 | `live_data` | — |
 | `mcp_system` | 🔴`extension_registry` |
@@ -218,6 +218,7 @@
 | `scene_detector` | — |
 | `secure_config` | 🔴`config_defaults`, 🔴`storage` |
 | `semantic_candidates` | ⚪`parsing`, ⚪`text_stats` |
+| `settings_dialog_ui` | 🔴`app`, 🔴`dialogs`, 🔴`events`, ⚪`image_generator`, ⚪`providers.registry`, ⚪`theme_switch`, ⚪`theme_system` |
 | `shell_ui` | 🔴`app`, ⚪`ai_client`, 🔴`async_runner`, ⚪`diagnostic_logger`, 🔴`dialogs`, ⚪`first_run`, ⚪`performance_monitor`, ⚪`ui.panels`, ⚪`ui.panels.ui_kit`, 🔴`ui_scroll`, ⚪`version_check` |
 | `skill_library` | 🔴`domain.skill`, ⚪`plugin_system`, 🔴`storage`, 🔴`token_estimator` |
 | `storage` | — |
@@ -267,7 +268,7 @@
 | `writing_presets` | ⚪`semantic_candidates`, ⚪`skill_library`, 🔴`storage`, ⚪`style_dna`, 🔴`text_stats` |
 | `writing_skills` | ⚪`plugin_system`, 🔴`storage` |
 | `writing_skills_panel` | 🔴`app`, 🔴`dialogs`, ⚪`ui_style`, ⚪`writing_skills` |
-| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_style_ui`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_synopsis_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`persistence_ui`, 🔴`reader_ui`, ⚪`runtime_cleanup`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`ui.panels`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
+| `novel_app` | 🔴`app`, 🔴`ai_settings_ui`, 🔴`chapter_ui`, 🔴`character_ui`, 🔴`cloud_storage`, ⚪`crash_reporter`, 🔴`editor_ui`, 🔴`events`, 🔴`generation_style_ui`, 🔴`generation_ui`, 🔴`lifecycle_ui`, 🔴`navigation`, 🔴`note_ui`, 🔴`novel_synopsis_ui`, 🔴`novel_toolkit`, 🔴`outline_ui`, 🔴`persistence_ui`, 🔴`reader_ui`, ⚪`runtime_cleanup`, 🔴`settings_dialog_ui`, 🔴`shell_ui`, 🔴`timeline_ui`, 🔴`toolkit_ui`, 🔴`ui.panels`, 🔴`usage_tracker`, 🔴`usage_ui`, 🔴`writing_skills_panel` |
 
 ## 6. 动态加载说明
 

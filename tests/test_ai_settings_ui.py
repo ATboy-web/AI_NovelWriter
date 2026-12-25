@@ -329,12 +329,13 @@ class TestSettingsSourceGuards:
     """P5 / P11 的回归守卫（只扫真实代码，跳过注释与文档字符串）。"""
 
     def test_no_second_provider_list_in_settings(self):
-        src = code_only("app/lifecycle_ui.py")
+        # 拆分批次 2：设置对话框已平移到 `app/settings_dialog_ui.py`
+        src = code_only("app/settings_dialog_ui.py")
         assert "MODEL_PRESETS" not in src, "模型预设清单已收敛到注册表"
         assert "API_PRESETS" not in src, "API 地址预设清单已收敛到注册表"
 
     def test_settings_delegates_ai_tab(self):
-        src = code_only("app/lifecycle_ui.py")
+        src = code_only("app/settings_dialog_ui.py")
         assert "_build_ai_settings_tab" in src
 
     def test_single_temperature_control(self):

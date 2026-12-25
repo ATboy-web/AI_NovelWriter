@@ -444,7 +444,8 @@ class TestGenerateViaProvider:
 
 class TestImageSettingsUiExposesMultimodalConfig:
     def test_provider_dropdown_dynamic_and_api_key_field_saved(self):
-        src = (REPO / "app" / "lifecycle_ui.py").read_text(encoding="utf-8")
+        # 拆分批次 2：设置对话框已平移到 `app/settings_dialog_ui.py`
+        src = (REPO / "app" / "settings_dialog_ui.py").read_text(encoding="utf-8")
         assert '"auto"' in src and "provider_keys" in src
         assert "img_api_key_entry" in src
         assert 'self.config.set("img_api_key"' in src

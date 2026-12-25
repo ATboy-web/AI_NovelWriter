@@ -325,7 +325,8 @@ class TestWiringSites:
 
     def test_settings_save_broadcasts_config_changed(self):
         """用 `count_normalized`：`ruff format` 会把长调用拆行，裸 `str.count` 会假红。"""
-        code = _scan.code_only("app/lifecycle_ui.py")
+        # 拆分批次 2：设置对话框已平移到 `app/settings_dialog_ui.py`
+        code = _scan.code_only("app/settings_dialog_ui.py")
         assert _scan.count_normalized(code, "self._publish_event(TOPIC_CONFIG_CHANGED") == 1
         assert "TOPIC_CONFIG_CHANGED" in code
 

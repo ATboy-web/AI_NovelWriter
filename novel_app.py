@@ -83,6 +83,7 @@ from app.novel_toolkit import BridgeLibrary, DescriptionLibrary, ElementLibrary
 from app.outline_ui import OutlineUIMixin
 from app.persistence_ui import PersistenceMixin
 from app.reader_ui import ReaderUIMixin
+from app.settings_dialog_ui import SettingsDialogMixin
 
 # ==================== P2-1 拆分出的功能域 Mixin ====================
 from app.shell_ui import ShellMixin
@@ -151,6 +152,7 @@ class NovelWriterApp(
     ShellMixin,
     NovelLifecycleMixin,
     NovelSynopsisMixin,
+    SettingsDialogMixin,
     AISettingsMixin,
     GenerationMixin,
     GenerationStyleMixin,

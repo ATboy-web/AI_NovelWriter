@@ -296,3 +296,57 @@ def test_release_notes_cli_writes_file(tmp_path, version):
     assert module.main([version, "--out", str(out)]) == 0
     assert out.read_text(encoding="utf-8").startswith("**发布日期**")
     assert module.main(["999.999.999", "--out", str(out)]) == 1, "未知版本应返回非零退出码"
+
+
+def test_frontend_version_is_derived_not_hardcoded(version):
+    """Web 前端侧栏版本必须派生自 `pyproject.toml`，不能写死。
+
+    回归：`frontend-react/src/App.tsx` 曾写死 `v2.5.0`，而 `pyproject.toml` 已是 3.4.2
+    —— 门禁只查了 Python 侧几处，前端这处长期漂移且没有任何运行时症状。
+    现在 `vite.config.ts` 读取 pyproject 注入 `__APP_VERSION__`，`App.tsx` 引用它。
+    """
+    app_tsx = (REPO_ROOT / "frontend-react" / "src" / "App.tsx").read_text(encoding="utf-8")
+    vite = (REPO_ROOT / "frontend-react" / "vite.config.ts").read_text(encoding="utf-8")
+    dts = (REPO_ROOT / "frontend-react" / "src" / "vite-env.d.ts").read_text(encoding="utf-8")
+
+    assert "__APP_VERSION__" in app_tsx, "App.tsx 未引用构建期注入的版本变量"
+    assert "__APP_VERSION__" in vite, "vite.config.ts 未定义 __APP_VERSION__"
+    assert "define:" in vite and "pyproject.toml" in vite, "版本应读自 pyproject.toml"
+    assert "declare const __APP_VERSION__" in dts, "缺少 __APP_VERSION__ 的类型声明（tsc 会报错）"
+    # 不能再有任何形如 v<数字>.<数字>.<数字> 的硬编码版本字面量
+    import re
+
+    hardcoded = re.findall(r"v\d+\.\d+\.\d+", app_tsx)
+    assert not hardcoded, f"App.tsx 仍有硬编码版本：{hardcoded}"
+
+
+def test_frontend_package_version_matches_pyproject(version):
+    """`frontend-react/package.json` 的 version 必须等于 `pyproject.toml`。
+
+    为什么需要它：Docker 镜像构建的上下文只有 `frontend-react/`（见
+    `frontend-react/Dockerfile` 与 compose 的 `context: ./frontend-react`），
+    容器里看不到 `../pyproject.toml`，所以 `vite.config.ts` 会退回读
+    `package.json` 的 version 来注入 `__APP_VERSION__`。
+    两条路径若不一致，**本地与镜像里的界面会显示不同版本号** ——
+    和"README 下载表指向旧版本"同型的静默漂移。
+    """
+    import json
+
+    pkg = json.loads((REPO_ROOT / "frontend-react" / "package.json").read_text(encoding="utf-8"))
+    assert pkg["version"] == version, (
+        f"frontend-react/package.json 的 version={pkg['version']!r} 与 pyproject.toml 的 {version!r} 不一致；"
+        "改版本号时两处都要改（Docker 构建只带 frontend-react/ 上下文）"
+    )
+
+
+def test_frontend_vite_config_has_docker_fallback():
+    """`vite.config.ts` 必须为「容器里没有 ../pyproject.toml」留退路。
+
+    回归风险：只读 `../pyproject.toml` 会让 `frontend-react` 的 Docker 构建
+    直接抛错（文件不存在）⇒ 生产镜像打不出来，而本地 `npm run build` 一切正常
+    —— 这类"只在容器里炸"的缺陷本地永远复现不了。
+    """
+    vite = (REPO_ROOT / "frontend-react" / "vite.config.ts").read_text(encoding="utf-8")
+    assert "existsSync" in vite, "vite.config.ts 未用 existsSync 判断 pyproject 是否存在"
+    assert "package.json" in vite, "vite.config.ts 未提供 package.json 回退（Docker 构建会失败）"
+    assert "0.0.0" in vite, "应拒绝 package.json 里未改的模板版本 0.0.0"

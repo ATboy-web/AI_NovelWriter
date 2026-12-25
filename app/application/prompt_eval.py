@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from app.domain.prose import detail_retention, prose_lint
@@ -112,21 +111,3 @@ def evaluate_samples(samples: Iterable[Any]) -> List[Dict[str, Any]]:
         card["name"] = name
         cards.append(card)
     return cards
-
-
-def summarize_directory(path: str | Path) -> List[Dict[str, Any]]:
-    """读取目录下 `.txt/.md` 并按文件名排序批量评估（`reference:` 前缀文件按同基名匹配）。"""
-    root = Path(path)
-    samples: List[Dict[str, Any]] = []
-    for file in sorted(root.glob("*")):
-        if file.suffix.lower() not in {".txt", ".md"} or file.name.endswith(".reference.txt"):
-            continue
-        ref_file = file.with_name(f"{file.stem}.reference{file.suffix}")
-        samples.append(
-            {
-                "name": file.name,
-                "text": file.read_text(encoding="utf-8", errors="replace"),
-                "reference": ref_file.read_text(encoding="utf-8", errors="replace") if ref_file.exists() else "",
-            }
-        )
-    return evaluate_samples(samples)

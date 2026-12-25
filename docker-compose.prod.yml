@@ -40,9 +40,9 @@ services:
       - LOG_LEVEL=info
       # 生产环境 ai-service 会强制校验 SECRET_KEY / DATABASE_URL，缺失直接拒绝启动
       - SECRET_KEY=${JWT_SECRET:?请先设置 JWT_SECRET（见 .env.example）}
-      - DATABASE_URL=postgresql://novel:${DB_PASSWORD}@postgres:5432/noveldb
+      - DATABASE_URL=postgresql://novel:${DB_PASSWORD:?请先设置 DB_PASSWORD（见 .env.example）}@postgres:5432/noveldb
       # novel-service 调用本服务时需携带 X-API-Key（ENABLE_AUTH 默认 true）
-      - API_KEYS=${API_KEYS:-}
+      - API_KEYS=${API_KEYS:?请先设置 API_KEYS（见 .env.example）}
       - ENABLE_AUTH=${ENABLE_AUTH:-true}
       # CORS 支持逗号分隔（后端已兼容 JSON 数组 / 逗号分隔两种写法）
       - CORS_ORIGINS=${CORS_ORIGINS:-https://novel.example.com}
@@ -73,11 +73,11 @@ services:
     environment:
       - NODE_ENV=production
       - APP_ENV=production
-      - DATABASE_URL=postgresql://novel:${DB_PASSWORD}@postgres:5432/noveldb
+      - DATABASE_URL=postgresql://novel:${DB_PASSWORD:?请先设置 DB_PASSWORD（见 .env.example）}@postgres:5432/noveldb
       - REDIS_URL=redis://redis:6379
       - AI_SERVICE_URL=http://ai-service:8001
       - SECRET_KEY=${JWT_SECRET:?请先设置 JWT_SECRET（见 .env.example）}
-      - API_KEYS=${API_KEYS:-}
+      - API_KEYS=${API_KEYS:?请先设置 API_KEYS（见 .env.example）}
       - ENABLE_AUTH=${ENABLE_AUTH:-true}
       - CORS_ORIGINS=${CORS_ORIGINS:-https://novel.example.com}
       - LOG_LEVEL=info
@@ -110,7 +110,7 @@ services:
     environment:
       - POSTGRES_DB=noveldb
       - POSTGRES_USER=novel
-      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?请先设置 DB_PASSWORD（见 .env.example）}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql
@@ -125,7 +125,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: novel-redis
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?请先设置 REDIS_PASSWORD（见 .env.example）}
     volumes:
       - redis-data:/data
     restart: always
@@ -149,7 +149,7 @@ services:
     image: grafana/grafana:11.1.0
     container_name: novel-grafana
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:?请先设置 GRAFANA_PASSWORD（见 .env.example）}
     volumes:
       - grafana-data:/var/lib/grafana
       - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards

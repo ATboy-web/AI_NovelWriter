@@ -73,6 +73,11 @@ a = Analysis(
         # 回炉重造：面板 + 核心状态机（面板模块级 import，静态可见，但显式列出更稳）
         'app.ui.panels.rework_panel',
         'app.rework',
+        # 伏笔账本：面板由 registry.NATIVE_PANEL_MODULES 按字符串导入，
+        # PyInstaller 静态分析看不到 ⇒ 必须显式列出，否则 EXE 里少第 22 个面板
+        'app.ui.panels.foreshadow_panel',
+        'app.application.foreshadow_ledger',
+        'app.domain.foreshadow',
         # 旧书导入：面板 + 用例对象（面板模块级 import 用例，仍显式列出更稳）
         'app.ui.panels.import_panel',
         'app.application.import_book',
@@ -91,6 +96,11 @@ a = Analysis(
         'app.text_stats',
         'app.timeline_store',
         'app.lineage',
+        # 版本检查 / 新手引导：都由 app.shell_ui 在**函数内** import
+        # （`from app import version_check` / `first_run`），显式列出更稳，
+        # 否则 EXE 里「帮助 → 检查更新 / 新手引导」会静默失效。
+        'app.version_check',
+        'app.first_run',
         # v2 面板模块（legacy.py 按字符串导入）
         'app.ui.panels.elements_panel',
         'app.ui.panels.bridges_panel',

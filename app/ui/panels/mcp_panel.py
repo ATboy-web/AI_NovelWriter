@@ -187,6 +187,13 @@ class MCPPanel(BasePanel):
         ui_kit.button(bar["left"], "打开配置文件", self._on_open_file, kind="ghost").pack(
             side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0)
         )
+        # 本应用自身作为 MCP 服务端：`MCPServer` 此前只在测试里实例化（审计 §3.5）。
+        # 这里给一个「本应用工具自检」入口 —— 用真实 JSON-RPC 消息走一遍
+        # initialize / tools/list / tools/call，把"是否有东西可暴露"变成可观察事实。
+        self._self_server_btn = ui_kit.button(
+            bar["left"], "本应用 MCP 工具自检", self._on_self_server_check, kind="ghost"
+        )
+        self._self_server_btn.pack(side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0))
         self._count_badge = ui_kit.badge(bar["right"], "未加载", kind="info")
         self._count_badge.pack(side=tk.RIGHT)
 
@@ -375,6 +382,48 @@ class MCPPanel(BasePanel):
         self._disable_btn.config(state=tk.NORMAL if spec.enabled else tk.DISABLED)
 
     # ------------------------------------------------------------------ 动作
+
+    def _on_self_server_check(self) -> None:
+        """自检：把本应用的 Agent 工具当 MCP 服务端跑一遍（`initialize` / `tools/list` / `tools/call`）。
+
+        `MCPServer` 只是"收到 JSON-RPC → 回 JSON-RPC"的纯函数语义，**不监听端口**
+        （把桌面应用变成网络服务是另一个安全面）。所以这里做的是"自检它现在能暴露什么"，
+        既能证明这条链路是通的，也让用户看到本应用有哪些工具可被外部客户端调用。
+        """
+        from app.mcp_system import MCPServer
+
+        registry = None
+        agent = getattr(self.app, "agent", None) if self.app is not None else None
+        registry = getattr(agent, "tools", None) if agent is not None else None
+        if registry is None:
+            self._set_effect("尚未初始化 Agent 工具表 —— 请先打开一本小说", "info")
+            return
+
+        server = MCPServer(registry, name="ai-novel-writer")
+        try:
+            init = server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+            listed = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        except Exception as exc:  # noqa: BLE001 - 自检失败要显示原因，不能炸面板
+            self._set_effect(f"MCP 自检失败：{type(exc).__name__}: {exc}", "error")
+            return
+
+        tools = ((listed or {}).get("result") or {}).get("tools") or []
+        info = ((init or {}).get("result") or {}).get("serverInfo") or {}
+        names = [str(t.get("name", "")) for t in tools if t.get("name")]
+        preview = "\n".join(f"  · {name}" for name in names[:30])
+        if len(names) > 30:
+            preview += f"\n  …另有 {len(names) - 30} 个"
+        self._set_effect(
+            f"本应用可作为 MCP 服务端暴露 {len(names)} 个工具（{info.get('name', 'ai-novel-writer')}）",
+            "success",
+        )
+        dialogs.show_text(
+            self._host_widget(),
+            "本应用 MCP 服务端自检",
+            "协议：MCP（JSON-RPC 2.0，进程内语义，不监听端口）\n"
+            f"服务名：{info.get('name', 'ai-novel-writer')} · 版本：{info.get('version', '?')}\n"
+            f"tools/list 返回：{len(names)} 个工具\n\n" + (preview or "（当前工具表为空）"),
+        )
 
     def _on_open_file(self) -> None:
         mgr = self._manager()

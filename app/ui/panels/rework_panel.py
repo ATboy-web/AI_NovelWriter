@@ -35,7 +35,7 @@ from loguru import logger
 
 from app.async_runner import BackgroundRunner, CancelToken
 from app.bulk_rewrite import BulkProgress, BulkRewriter
-from app.dialogs import askyesno, show_text
+from app.dialogs import ask_text, askyesno, show_text
 from app.events import TOPIC_CHAPTER_SAVED, TOPIC_NOVEL_CLOSED, TOPIC_NOVEL_OPENED
 from app.rework import (
     MAX_ATTEMPTS,
@@ -124,12 +124,40 @@ class ReworkPanel(BasePanel):
         ui_kit.button(bar["left"], "刷新", self._on_refresh, kind="ghost").pack(
             side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0)
         )
+        ui_kit.button(bar["left"], "打开归档目录", self._on_open_archive, kind="ghost").pack(
+            side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0)
+        )
         self._count_badge = ui_kit.badge(bar["right"], "未扫描", kind="info")
         self._count_badge.pack(side=tk.RIGHT)
 
         # ---- 全书重写区
         # 与"回炉"的分工：回炉只把章**打回队列**（改状态），这里才真的**调模型重写正文**。
         # 两者串起来是完整流水线：扫描 → 入炉 → 整书重写 → 审核 → 定稿。
+        filter_row = tk.Frame(body, bg=C["bg_dark"])
+        filter_row.pack(fill=tk.X, pady=(ui_kit.SPACE["xs"], 0))
+        ui_kit.section_title(filter_row, "队列筛选").pack(side=tk.LEFT)
+        self._status_filter_var = tk.StringVar(value="全部")
+        for label, statuses in (
+            ("全部", ()),
+            ("处理中", ("pending_rework", "reworking")),
+            ("待审", ("pending_review",)),
+            ("已结", ("published", "discarded")),
+        ):
+            tk.Radiobutton(
+                filter_row,
+                text=label,
+                value=label,
+                variable=self._status_filter_var,
+                command=lambda s=statuses: self._on_filter_changed(s),
+                font=UIStyle.font("caption"),
+                bg=C["bg_dark"],
+                fg=C["text_secondary"],
+                selectcolor=C["bg_light"],
+                activebackground=C["bg_dark"],
+                activeforeground=C["text_primary"],
+            ).pack(side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0))
+        self._active_statuses: tuple[str, ...] = ()
+
         bulk = tk.Frame(body, bg=C["bg_dark"])
         bulk.pack(fill=tk.X, pady=(ui_kit.SPACE["xs"], 0))
         ui_kit.section_title(bulk, "全书重写").pack(side=tk.LEFT)
@@ -203,6 +231,10 @@ class ReworkPanel(BasePanel):
         self._reopen_btn.pack(side=tk.LEFT, padx=(0, ui_kit.SPACE["xs"]))
         self._discard_btn = ui_kit.button(actions, "废弃", self._on_discard, kind="danger")
         self._discard_btn.pack(side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0))
+        # 归档版本查看：`list_versions` / `read_version` 此前只在详情文本里列出文件名，
+        # 没有任何地方能真的看到"那一版正文写了什么"（回炉前原文的唯一副本）。
+        self._archive_btn = ui_kit.button(actions, "查看归档…", self._on_view_archive, kind="ghost")
+        self._archive_btn.pack(side=tk.LEFT, padx=(ui_kit.SPACE["sm"], 0))
 
         # ---- 底部
         self._effect_line = ui_kit.hint(body, "")
@@ -234,7 +266,9 @@ class ReworkPanel(BasePanel):
         store = self._store()
         if store is None:
             return
-        for record in store.all():
+        statuses = getattr(self, "_active_statuses", ())
+        records = store.by_status(*statuses) if statuses else store.all()
+        for record in records:
             tree.insert(
                 "",
                 tk.END,
@@ -274,6 +308,8 @@ class ReworkPanel(BasePanel):
             button.config(state=tk.NORMAL if enabled else tk.DISABLED)
         self._reopen_btn.config(state=tk.NORMAL if "draft" in allowed else tk.DISABLED)
         self._discard_btn.config(state=tk.NORMAL if (record is not None and "discarded" in allowed) else tk.DISABLED)
+        has_versions = bool(store is not None and chapter and store.list_versions(chapter))
+        self._archive_btn.config(state=tk.NORMAL if has_versions else tk.DISABLED)
 
     def _render_detail(self) -> None:
         store = self._store()
@@ -349,6 +385,31 @@ class ReworkPanel(BasePanel):
     def _on_pick(self) -> None:
         self._update_actions()
         self._render_detail()
+
+    def _on_filter_changed(self, statuses: tuple[str, ...]) -> None:
+        """状态筛选（走 `ReworkStore.by_status`，此前零调用）。"""
+        self._active_statuses = tuple(statuses)
+        self._fill_tree()
+        self._update_actions()
+        self._render_detail()
+
+    def _on_open_archive(self) -> None:
+        """在文件管理器打开归档目录（`ReworkStore.archive_dir` 此前零调用）。"""
+        store = self._store()
+        target = store.archive_dir if store is not None else None
+        if target is None:
+            self._set_effect("没有打开的作品", "info")
+            return
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self._set_effect(f"无法创建归档目录：{exc}", "error")
+            return
+        opener = getattr(self.app, "_open_path", None) if self.app is not None else None
+        if callable(opener):
+            opener(target)
+            return
+        self._set_effect(f"归档目录：{target}", "info")
 
     def _on_open_chapter(self) -> None:
         """双击队列行 → 让主编辑器打开该章（不在本面板改正文）。"""
@@ -690,3 +751,62 @@ class ReworkPanel(BasePanel):
             return
         self._on_refresh()
         self._set_effect(f"第 {chapter} 章已标记废弃（原文与归档保留）", "success")
+
+    def _on_view_archive(self) -> None:
+        """查看某章的回炉归档版本（`read_version` / `list_versions` 的界面入口）。
+
+        归档是回炉前原文的**唯一副本**（只增不删）。此前它只在详情里列个文件名，
+        真正要回滚时用户找不到"哪一版是什么内容" —— 这里给一个只读查看。
+        """
+        store = self._store()
+        chapter = self._selected_chapter()
+        if store is None or not chapter:
+            self._set_effect("先在左侧选中一章", "info")
+            return
+        versions = store.list_versions(chapter)
+        if not versions:
+            self._set_effect("该章没有归档版本（归档在入炉时生成）", "info")
+            return
+
+        def detail(version: int) -> str:
+            body = store.read_version(chapter, version)
+            return body if body.strip() else "（该版本正文为空或读取失败）"
+
+        # 版本多时给一个选择；只有一版直接展示。用数字选择避免弹窗嵌套。
+        choice = versions[-1]["version"]
+        if len(versions) > 1:
+            listing = "\n".join(
+                f"  v{row['version']} · {row.get('chars', 0)} 字 · {str(row.get('at', ''))[:16]} · {row.get('note') or '—'}"
+                for row in versions
+            )
+            picked = ask_text(
+                self._host_widget(),
+                "查看归档版本",
+                f"第 {chapter} 章共有 {len(versions)} 个归档版本：\n{listing}\n\n输入要查看的版本号：",
+                initial=str(choice),
+                validate=lambda raw: self._validate_version(raw, versions),
+            )
+            if picked is None:
+                return
+            choice = int(picked)
+        show_text(
+            self._host_widget(),
+            f"第 {chapter} 章归档 v{choice}",
+            detail(choice),
+            width=80,
+            height=24,
+        )
+
+    @staticmethod
+    def _validate_version(raw: str, versions: list[dict]) -> Optional[str]:
+        text = (raw or "").strip()
+        if not text:
+            return "版本号不能为空"
+        try:
+            value = int(text)
+        except ValueError:
+            return "版本号必须是整数"
+        known = {int(row["version"]) for row in versions}
+        if value not in known:
+            return f"该章没有 v{value}（可选：{', '.join('v' + str(v) for v in sorted(known))}）"
+        return None

@@ -517,8 +517,10 @@ class MCPClient:
             proc.kill()
             try:
                 proc.communicate()
-            except Exception:  # noqa: BLE001 - 清理阶段的失败不影响超时判定
-                pass
+            except Exception as cleanup_exc:  # noqa: BLE001 - 清理阶段的失败不影响超时判定
+                logger.debug(
+                    f"[MCP] 超时后清理 {method} 子进程失败（忽略）: {type(cleanup_exc).__name__}: {cleanup_exc}"
+                )
             raise _JsonRpcError(f"{method} 超时（>{timeout:.0f}s）") from None
         finally:
             # 不可达：`communicate()` 会一直等到子进程退出（这一点在
@@ -568,8 +570,8 @@ class MCPClient:
                 proc.kill()
                 try:
                     proc.communicate()
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as cleanup_exc:  # noqa: BLE001 - 清理阶段的失败不影响超时判定
+                    logger.debug(f"[MCP] 通知超时后清理 {method} 子进程失败（忽略）: {type(cleanup_exc).__name__}")
                 self._log(f"[MCP] 通知 {method} 超时，已终止子进程")
             except Exception as e:  # noqa: BLE001 - 通知失败不影响主流程
                 self._log(f"[MCP] 通知 {method} 发送失败：{e}")

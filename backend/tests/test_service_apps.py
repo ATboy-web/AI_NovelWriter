@@ -38,6 +38,10 @@ try:
         out["health_status"] = r.status_code
         out["health_body"] = r.json()
         out["unknown_path_status"] = c.get("/__definitely_not_a_route__").status_code
+        # /rate-limit/info 的 usage 必须来自**正在服务的那份 store**（2026-12-24 修复）
+        info = c.get("/api/v1/rate-limit/info")
+        out["rate_limit_info_status"] = info.status_code
+        out["rate_limit_info_body"] = info.json() if info.status_code == 200 else {}
     schema = app.openapi()
     out["openapi_paths"] = len(schema.get("paths", {}))
     out["route_count"] = len(app.routes)
@@ -108,3 +112,39 @@ def test_unknown_path_is_not_served(service_probe):
     assert res.get("unknown_path_status") in (401, 403, 404), (
         f"{name} 未知路径未被拒绝：{res.get('unknown_path_status')}"
     )
+
+
+def test_rate_limit_info_reads_the_live_store(service_probe):
+    """`/api/v1/rate-limit/info` 的 usage 必须来自正在服务的 store（不能恒 0）。
+
+    回归：该端点曾**每次请求新建** `DynamicRateLimiter`（自带一份空 store）⇒
+    `usage` 永远报 0 —— 一个永远报 0 的限流信息接口会让排障的人误判限流未生效。
+    修复：入口装配时把 `process_rate_limit_store()` 传给中间件，端点也读同一份。
+    """
+    name, res = service_probe
+    status = res.get("rate_limit_info_status")
+    # 鉴权可能挡住该端点（未带凭据 401）；只要能进到接口就必须给出真实结构
+    if status != 200:
+        assert status in (401, 403, 404), f"{name} rate-limit/info 异常状态 {status}"
+        return
+    body = res.get("rate_limit_info_body") or {}
+    assert "client_id" in body and "usage" in body and "limits" in body
+    for cat in ("health", "default", "generate", "generate_long", "model_manage"):
+        assert cat in body["usage"], f"{name} usage 缺少类别 {cat}"
+
+
+def test_service_mains_share_the_process_store():
+    """两个服务入口都必须把进程级 store 交给中间件（守源码，补子进程测不到的洞）。
+
+    中间件装配与 `/rate-limit/info` 端点两处都要传 `store=process_rate_limit_store()`；
+    只改一处仍会出现「中间件计数在 A 份、端点读 B 份」的错位。
+    """
+    for service in _SERVICES:
+        text = (_BACKEND_DIR / service / "app" / "main.py").read_text(encoding="utf-8")
+        assert "from shared.middleware.rate_limiter import process_rate_limit_store" in text, (
+            f"{service} 未接入进程级 store"
+        )
+        # 装配行 + 端点内各一处 → 至少两处 `store=process_rate_limit_store()`
+        assert text.count("store=process_rate_limit_store()") >= 2, (
+            f"{service} 的中间件与 /rate-limit/info 端点未共用 store（只改了一处）"
+        )

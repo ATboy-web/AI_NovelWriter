@@ -48,6 +48,9 @@ class NavigationManager:
         # （内容高 1733px、可视 852px），放在那里用户根本翻不到。
         create_menu.add_command(label="补全角色人设", command=self.app._enrich_all_empty_characters)
         create_menu.add_command(label="生成书籍简介", command=self.app._generate_synopsis)
+        create_menu.add_separator()
+        # 整卷名场面：`SceneDetector.detect_for_volume` 此前无界面入口（审计 F-系列）
+        create_menu.add_command(label="整卷名场面检测", command=self.app._detect_volume_scenes)
 
         # 设置菜单
         settings_menu = tk.Menu(menubar, tearoff=0)
@@ -58,4 +61,9 @@ class NavigationManager:
         help_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label="帮助", menu=help_menu)
         help_menu.add_command(label="使用说明", command=self.app._show_help)
+        help_menu.add_command(
+            label="新手引导",
+            command=lambda: self.app._show_welcome(manual=True),
+        )
+        help_menu.add_command(label="检查更新", command=self.app._check_update)
         help_menu.add_command(label="关于", command=self.app._show_about)

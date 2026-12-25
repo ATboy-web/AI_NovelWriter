@@ -77,6 +77,8 @@ NATIVE_PANEL_MODULES: tuple[str, ...] = (
     "app.ui.panels.rework_panel",
     # 旧书导入：把旧书抽成待审回执（角色 / 世界观 / 时间线），逐条批准后才入库
     "app.ui.panels.import_panel",
+    # 伏笔账本：让"已实现但无入口"的 resolve / abandon 可达（审计 §3.2）
+    "app.ui.panels.foreshadow_panel",
 )
 
 

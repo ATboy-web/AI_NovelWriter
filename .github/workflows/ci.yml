@@ -237,6 +237,57 @@ jobs:
           path: mobile-app/novel-app/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+  # ---------- Web 前端（React）构建与 lint ----------
+  # 为什么要有这一条：`frontend-react/` 此前**完全没有 CI** ——
+  # 2026-12-24 的复查在这个盲区里一次发现 4 个「本地能跑、用户一用就坏」的缺陷：
+  #   Editor 四个 AI 按钮共用同一请求（action 参数从未使用）、
+  #   Tools 的「快速操作」4 个按钮没有任何 onClick、
+  #   Settings 只写 localStorage 且 API Key 无输入框（默认开鉴权时永远 401）、
+  #   侧栏版本号写死 v2.5.0（实际 3.4.2）。
+  # 这些都不是类型错误 —— 只有真实构建 + lint 才能拦住回归。
+  # ⚠️ `npm run build` 会读 `../pyproject.toml` 注入版本号；Docker 上下文里没有它，
+  #    vite.config.ts 对此有 package.json 回退（见 tests/test_version_consistency.py）。
+  build-frontend:
+    name: Frontend (lint + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [ lint ]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend-react/package-lock.json
+
+      - name: Install deps
+        working-directory: frontend-react
+        run: npm ci
+
+      - name: ESLint
+        working-directory: frontend-react
+        run: npm run lint
+
+      - name: Type-check + build
+        working-directory: frontend-react
+        run: npm run build
+
+      - name: Bundle sanity (version injected)
+        # 构建产物里必须出现 pyproject 的真实版本号；出现旧硬编码值说明注入没生效
+        working-directory: frontend-react
+        run: |
+          VER=$(python3 -c "import re;print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('../pyproject.toml').read(), re.M).group(1))")
+          echo "pyproject version: $VER"
+          if ! grep -rq "$VER" dist/assets; then
+            echo "❌ 构建产物里找不到版本号 $VER —— __APP_VERSION__ 注入失效"
+            exit 1
+          fi
+          if grep -rq "2.5.0" dist/assets; then
+            echo "❌ 构建产物里仍有旧的硬编码版本 2.5.0"
+            exit 1
+          fi
+
   # ---------- 打包冒烟（Windows）----------
   # 为什么要有这一条：`app/__init__.py` 对导入失败是 `_ImportStub` **降级**而非崩溃，
   # 所以"缺依赖 / 少 hiddenimports"在打包时**不报错**，只是对应功能静默失效
@@ -373,23 +424,31 @@ jobs:
     name: CI Status
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [ lint, test, build-android, build-exe, security, release ]
+    needs: [ lint, test, build-android, build-frontend, build-exe, security, release ]
     if: always()
     steps:
       - name: Check status
-        # 四个作业**全部**参与判定。
+        # **每个参与判定的作业都要在下面的循环里出现**。
         # 旧实现漏了 `security`：它失败了这一步仍然打印 "CI passed"，
         # 于是仓库徽章是绿的、真实漏洞扫描却是红的 —— 比没有汇总更糟。
+        # 2026-12-24 又发现同一类漏洞：`needs` 里有 `release`、注释也写了它，
+        # 但循环里**没有它**、`RELEASE` 变量也没定义 ⇒ tag 上发版失败时汇总照样绿。
+        # 现在用一份显式清单驱动，并断言 needs 中的名字与循环中的名字一一对应
+        # （`tests/test_ci_status_summary.py` 守住这条）。
         # 同时不再把 `cancelled` 当成通过（超时/手动取消都在这里显形）。
         env:
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
           ANDROID: ${{ needs.build-android.result }}
+          FRONTEND: ${{ needs.build-frontend.result }}
           EXE: ${{ needs.build-exe.result }}
           SECURITY: ${{ needs.security.result }}
+          RELEASE: ${{ needs.release.result }}
         run: |
           failed=0
-          for pair in "lint=$LINT" "test=$TEST" "build-android=$ANDROID" "build-exe=$EXE" "security=$SECURITY"; do
+          for pair in \
+            "lint=$LINT" "test=$TEST" "build-android=$ANDROID" "build-frontend=$FRONTEND" \
+            "build-exe=$EXE" "security=$SECURITY" "release=$RELEASE"; do
             name="${pair%%=*}"
             result="${pair#*=}"
             echo "- $name: $result"

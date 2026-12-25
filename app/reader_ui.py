@@ -3,7 +3,6 @@
 从 novel_app.py (P2-1 巨石拆分) 自动产生；方法体逐字节复制自原 NovelWriterApp，行为保持不变。
 """
 
-import json
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
@@ -142,6 +141,16 @@ class ReaderUIMixin:
             padx=5,
             command=self._export_bookmarks,
         ).pack(side=tk.LEFT, padx=2)
+        tk.Button(
+            bookmark_btn_frame,
+            text="删除书签",
+            font=UIStyle.font("caption"),
+            bg=C["bg_light"],
+            fg=C["text_primary"],
+            relief=tk.FLAT,
+            padx=5,
+            command=self._delete_bookmark,
+        ).pack(side=tk.LEFT, padx=2)
 
         # 右侧阅读区域
         right_frame = tk.Frame(main_frame, bg=C["bg_dark"])
@@ -211,6 +220,10 @@ class ReaderUIMixin:
         self.reader_text.configure(yscrollcommand=reader_scrollbar.set)
         reader_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.reader_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # 滚动即记录阅读进度（`ReadingManager.update_reading_progress` 此前无调用方）
+        self.reader_text.bind("<ButtonRelease-1>", self._on_reader_scroll_stop)
+        self.reader_text.bind("<MouseWheel>", self._on_reader_scroll_stop, add="+")
+        self._progress_recorded: dict[str, int] = {}
 
         # 当前书籍信息
         self.current_book_path = None
@@ -219,6 +232,61 @@ class ReaderUIMixin:
         # 初始化书库
         self._refresh_library()
         self._refresh_bookmarks()
+
+    def _current_progress_percent(self) -> int:
+        """当前阅读位置（按首行/总行数估算的百分比，夹在 0–100）。"""
+        try:
+            first_visible = self.reader_text.index("@0,0")
+            line_num = int(first_visible.split(".")[0])
+            total_lines = int(self.reader_text.index(tk.END).split(".")[0])
+            if total_lines <= 0:
+                return 0
+            return max(0, min(100, int(line_num / total_lines * 100)))
+        except (tk.TclError, ValueError, ZeroDivisionError):
+            return 0
+
+    def _save_reading_progress(self) -> None:
+        """把当前书的阅读位置写进阅读历史（`reading_history.json`）。
+
+        只在位置百分比变化时写盘：鼠标滚一下就会触发一次事件，逐次写盘是浪费。
+        """
+        path = getattr(self, "current_book_path", None)
+        if not path:
+            return
+        position = self._current_progress_percent()
+        recorded = getattr(self, "_progress_recorded", None)
+        if recorded is not None and recorded.get(path) == position:
+            return
+        try:
+            self.reading_manager.update_reading_progress(path, position, position / 100.0)
+        except Exception as exc:  # noqa: BLE001 - 进度只是增强，失败不能打断阅读
+            logger.debug(f"[reader_ui] 保存阅读进度失败：{exc}")
+            return
+        if recorded is not None:
+            recorded[path] = position
+
+    def _on_reader_scroll_stop(self, _event=None):
+        """滚动/点击后记一下进度。"""
+        self._save_reading_progress()
+
+    def _restore_reading_progress(self, path: str) -> int:
+        """查这本书上次读到哪（找不到返回 0）。
+
+        数据源是 `get_reading_history()`（history 里 `position` 是百分比），
+        书签是"作者主动标记的点"，不该替代"上次读到哪"。
+        """
+        try:
+            history = self.reading_manager.get_reading_history()
+        except Exception as exc:  # noqa: BLE001 - 历史损坏按从头开始
+            logger.debug(f"[reader_ui] 读取阅读历史失败：{exc}")
+            return 0
+        for record in history:
+            if isinstance(record, dict) and record.get("file_path") == path:
+                try:
+                    return max(0, min(100, int(record.get("position", 0))))
+                except (TypeError, ValueError):
+                    return 0
+        return 0
 
     def _import_book(self):
         """导入书籍"""
@@ -285,9 +353,15 @@ class ReaderUIMixin:
                 self._load_book(bookmark["file_path"], bookmark.get("position", 0))
 
     def _load_book(self, file_path: str, position: int = 0):
-        """加载书籍内容"""
+        """加载书籍内容。
+
+        `position` 为 0 时**自动恢复上次阅读进度**（`get_reading_history()`），
+        这样"关掉软件再打开"不会每次都从头开始读。
+        """
         content = self.reading_manager.read_book(file_path)
         if content:
+            if not position:
+                position = self._restore_reading_progress(file_path)
             self.current_book_path = file_path
             self.current_book_content = content
 
@@ -303,6 +377,7 @@ class ReaderUIMixin:
                 char_pos = int(len(content) * position / 100)
                 self.reader_text.see(f"1.0+{char_pos}c")
 
+            self._progress_recorded[file_path] = position
             self._log(f"已加载书籍: {Path(file_path).name}")
         else:
             dialogs.showerror("错误", "无法读取书籍内容")
@@ -333,24 +408,33 @@ class ReaderUIMixin:
             dialogs.showinfo("提示", "请先打开一本书")
             return
 
-        # 获取当前位置（百分比）
-        # 简单估算：基于滚动位置
-        try:
-            first_visible = self.reader_text.index("@0,0")
-            # 解析行号
-            line_num = int(first_visible.split(".")[0])
-            total_lines = int(self.reader_text.index(tk.END).split(".")[0])
-            position = int(line_num / total_lines * 100) if total_lines > 0 else 0
-        except (tk.TclError, ValueError, ZeroDivisionError):
-            position = 0
-
+        position = self._current_progress_percent()
         title = f"书签 - {Path(self.current_book_path).stem} - {position}%"
         self.reading_manager.add_bookmark(self.current_book_path, position, title)
         self._refresh_bookmarks()
         self._log(f"已添加书签: {title}")
 
+    def _delete_bookmark(self):
+        """删除选中的书签（`ReadingManager.delete_bookmark` 此前无调用方）。"""
+        selection = self.bookmark_list.curselection()
+        if not selection:
+            dialogs.showinfo("提示", "请先在书签列表中选中一条")
+            return
+        bookmarks = self.reading_manager.get_bookmarks()
+        idx = selection[0]
+        if idx >= len(bookmarks):
+            return
+        bookmark = bookmarks[idx]
+        bookmark_id = bookmark.get("id")
+        if bookmark_id is None:
+            dialogs.showerror("错误", "该书签缺少 id，无法删除")
+            return
+        self.reading_manager.delete_bookmark(bookmark_id)
+        self._refresh_bookmarks()
+        self._log(f"已删除书签: {bookmark.get('title', bookmark_id)}")
+
     def _import_bookmarks(self):
-        """导入书签"""
+        """导入书签（统一走 `ReadingManager.import_bookmarks`：合并去重 + 原子写盘 + 损坏文件容错）。"""
         file_path = filedialog.askopenfilename(
             title="导入书签", filetypes=[("JSON文件", "*.json"), ("所有文件", "*.*")]
         )
@@ -358,25 +442,17 @@ class ReaderUIMixin:
             return
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                bookmarks = json.load(f)
-
-            if isinstance(bookmarks, list):
-                for bm in bookmarks:
-                    if "book_path" in bm and "position" in bm:
-                        self.reading_manager.add_bookmark(
-                            bm["book_path"], bm["position"], bm.get("title", "导入的书签")
-                        )
-                self._refresh_bookmarks()
-                self._log(f"已导入 {len(bookmarks)} 个书签")
-                dialogs.showinfo("成功", f"已导入 {len(bookmarks)} 个书签")
-            else:
-                dialogs.showerror("错误", "无效的书签文件格式")
-        except Exception as e:
+            before = len(self.reading_manager.get_bookmarks())
+            self.reading_manager.import_bookmarks(file_path)
+            after = len(self.reading_manager.get_bookmarks())
+            self._refresh_bookmarks()
+            self._log(f"已导入书签（新增 {after - before} 条，共 {after} 条）")
+            dialogs.showinfo("成功", f"已导入书签：新增 {after - before} 条，共 {after} 条")
+        except Exception as e:  # noqa: BLE001 - 文件权限等环境错误要提示用户而不是崩界面
             dialogs.showerror("错误", f"导入失败: {str(e)}")
 
     def _export_bookmarks(self):
-        """导出书签"""
+        """导出书签（统一走 `ReadingManager.export_bookmarks`：原子写盘，失败不留半截文件）。"""
         bm_list = self.reading_manager.get_bookmarks()
         if not bm_list:
             dialogs.showinfo("提示", "没有可导出的书签")
@@ -389,11 +465,10 @@ class ReaderUIMixin:
             return
 
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(bm_list, f, indent=2, ensure_ascii=False)
+            self.reading_manager.export_bookmarks(file_path)
             self._log(f"已导出 {len(bm_list)} 个书签")
             dialogs.showinfo("成功", f"已导出 {len(bm_list)} 个书签")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             dialogs.showerror("错误", f"导出失败: {str(e)}")
 
     def _search_in_book(self):

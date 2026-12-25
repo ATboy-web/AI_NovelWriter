@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Dict, Iterable
+from typing import Dict
 
 __all__ = [
     "GENRE_STYLE_HINTS",
@@ -349,7 +349,3 @@ def build_outline_continuation_system(
         context=str(context or ""),
         protagonist_hint=str(protagonist_hint or ""),
     )
-
-
-def iter_template_names() -> Iterable[str]:
-    return TEMPLATES.keys()

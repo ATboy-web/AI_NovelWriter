@@ -12,7 +12,7 @@ function App() {
         <nav className="sidebar">
           <div className="logo">
             <h2>AI小说工坊</h2>
-            <span className="version">v2.5.0</span>
+            <span className="version">v{__APP_VERSION__}</span>
           </div>
           <ul>
             <li><NavLink to="/" end>首页</NavLink></li>

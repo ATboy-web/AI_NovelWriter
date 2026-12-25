@@ -36,7 +36,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent / "app"
 ALLOWED_RAW_WRITES: tuple[tuple[str, str, str], ...] = (
     # ---- 用户主动导出：失败可重做，不涉及应用状态
     ("editor_ui.py", "f.write_text(", "导出场景提示词，用户重导即可"),
-    ("reader_ui.py", "open(file_path,", "导出书内内容"),
     ("shell_ui.py", "filepath.write_text(", "导出用户内容"),
     ("toolkit_ui.py", "cover_file.write_text(", "生成封面 HTML"),
     ("toolkit_ui.py", "cover_preview.html", "生成封面预览"),
@@ -52,11 +51,12 @@ ALLOWED_RAW_WRITES: tuple[tuple[str, str, str], ...] = (
     ("plugin_system.py", "open(dest,", "解压/复制插件文件"),
     ("cloud_storage.py", "open(tmp,", "下载先落 tmp"),
     # ---- 低价值状态：坏了重新开始的代价可接受，暂不动
-    # reading_manager 的 bookmarks/reading_history 也已升级为 atomic_write_json（本轮加固）
-    ("reading_manager.py", "open(file_path,", "导出书签（用户主动导出，失败可重做）"),
-    # note_manager.py 三条（sticky_notes / project_notes / doc_notes）已升级为
-    # atomic_write_json —— 2026-12 全面检查发现"读坏 JSON 直接抛 + 写一半截断"，
-    # 已加固并移出白名单（本守卫是双向的，条目消失必须删，否则它会变成谎话）。
+    # 已移出白名单（双向守卫：条目消失必须删，否则它会变成谎话）：
+    # - reading_manager 的 bookmarks / reading_history / export_bookmarks 已全部
+    #   改走 atomic_write_json（2026-12 加固）⇒ `open(file_path,` 这条不再存在。
+    # - reader_ui 的导出书签已委托给 `ReadingManager.export_bookmarks`
+    #   （同一份原子写），自身不再裸写 ⇒ `open(file_path,` 这条不再存在。
+    # - note_manager.py 三条（sticky_notes / project_notes / doc_notes）同上。
     ("performance_monitor.py", "open(filepath,", "性能采样落盘"),
     ("timeline_ui.py", "main_file.write_text(", "初始化空世界线（仅文件不存在时）"),
     ("mcp_panel.py", "path.write_text(", "创建示例配置文件"),

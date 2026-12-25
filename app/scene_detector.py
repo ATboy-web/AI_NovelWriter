@@ -12,6 +12,52 @@
 import json
 from typing import Any, Dict, List, Tuple
 
+#: 场景类型 → 中文标签（写进提示词文件给人看；未命中的类型回落"名场面"）
+SCENE_TYPE_LABELS: Dict[str, str] = {
+    "battle": "战斗场面",
+    "beauty": "人物特写",
+    "emotion": "情感场景",
+    "epic_scene": "震撼场面",
+    "character_closeup": "角色特写",
+    "landscape": "风景全景",
+    "confrontation": "对峙场面",
+    "sacrifice": "牺牲时刻",
+}
+
+
+def build_scene_prompt_text(scene: Dict[str, Any], chapter_num: int) -> str:
+    """把一条检测结果拼成 `scene_prompts/*.txt` 的正文（纯函数，便于测试）。"""
+    type_name = SCENE_TYPE_LABELS.get(str(scene.get("type", "")), "名场面")
+    prompt_text = str(scene.get("prompt", "") or "")
+    scene_text = str(scene.get("text", "") or "")[:300]
+    aspect_ratio = str(scene.get("aspect_ratio", "16:9") or "16:9")
+    size = str(scene.get("size", "1024x576") or "1024x576")
+    shot_type = str(scene.get("shot_type", "") or "")
+    composition = str(scene.get("composition", "") or "")
+    style = str(scene.get("style", "") or "")
+    characters_in = scene.get("characters", []) or []
+    char_desc = ""
+    if characters_in:
+        char_desc = "人物: " + ", ".join(str(c) for c in characters_in[:5])
+
+    return (
+        f"章节: 第{int(chapter_num)}章\n"
+        f"类型: {type_name}\n"
+        f"场景: {scene_text}\n"
+        f"{char_desc}\n\n"
+        f"画面比例: {aspect_ratio} ({size})\n"
+        f"镜头: {shot_type}\n"
+        f"构图: {composition}\n"
+        f"质感: {style}\n\n"
+        f"AI提示词:\n{prompt_text}"
+    )
+
+
+def scene_prompt_filename(scene: Dict[str, Any], chapter_num: int, index: int) -> str:
+    """提示词文件名（与 `ToolkitUIMixin._detect_and_prompt_image` 的命名一致）。"""
+    scene_type = str(scene.get("type", "scene") or "scene")
+    return f"ch{int(chapter_num):04d}_{scene_type}_{int(index)}_prompt.txt"
+
 
 class CinematicPromptGenerator:
     """电影级提示词生成器"""
@@ -290,12 +336,23 @@ class SceneDetector:
         return unique_scenes[:5]
 
     @staticmethod
-    def detect_for_volume(chapters: List[str], volume_num: int, ai_client=None) -> List[Dict]:
-        """为整卷检测名场面（AI增强版）"""
+    def detect_for_volume(chapters: List[str], volume_num: int, ai_client=None, volume_size: int = 100) -> List[Dict]:
+        """为整卷检测名场面（AI增强版）。
+
+        `volume_size` = 每卷章节数（来自配置 `chapters_per_volume`，默认 100）。
+        此前这里写死 `* 100`：用户把每卷改成 50 章后，卷内章号会整体错位
+        （第 2 卷第 1 章被标成第 101 章，写出的提示词文件名也跟着错）。
+        """
+        try:
+            size = int(volume_size)
+        except (TypeError, ValueError):
+            size = 0
+        if size <= 0:
+            size = 100
         all_scenes = []
 
         for ch_idx, ch_content in enumerate(chapters):
-            ch_num = volume_num * 100 + ch_idx + 1
+            ch_num = volume_num * size + ch_idx + 1
             scenes = SceneDetector.detect(ch_content)
             for scene in scenes:
                 scene["chapter"] = ch_num

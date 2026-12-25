@@ -255,16 +255,31 @@ class NovelWriterApp(
         self._create_widgets()
         self._update_status()
 
-        # 绑定快捷键
+        # 绑定快捷键（主窗口级；面板内的 F5 / Ctrl+F 由 PanelHost 各自绑定）
+        #   Ctrl+S 保存章节 · Ctrl+N 新建 · Ctrl+O 打开 · Ctrl+E 设置 · F11 全屏写作
+        #   F1 使用说明 · F5 刷新当前面板（无面板宿主时只提示） · Ctrl+Q 退出
         self.root.bind("<Control-s>", lambda e: self._save_chapter())
         self.root.bind("<Control-n>", lambda e: self._new_novel())
         self.root.bind("<Control-o>", lambda e: self._open_novel())
+        self.root.bind("<Control-e>", lambda e: self._show_settings())
         self.root.bind("<F11>", lambda e: self._open_fullscreen_writer())
+        self.root.bind("<F1>", lambda e: self._show_help())
+        self.root.bind("<Control-q>", lambda e: self._on_close())
+        self.root.bind("<F5>", lambda e: self._refresh_active_panel())
 
 
 # ==================== 入口 ====================
 
 if __name__ == "__main__":
+    # 打包态启动：回收上一次异常退出遗留的 `_MEI*` 解包目录（一次性解包可达几十 MB）。
+    # 只在 `sys.frozen` 为真时执行 —— 源码运行时这段什么都不做。
+    try:
+        from app.runtime_cleanup import cleanup_for_frozen_start
+
+        cleanup_for_frozen_start()
+    except Exception as _cleanup_exc:  # noqa: BLE001 - 清理失败绝不影响启动
+        logger.debug(f"运行时清理未执行：{_cleanup_exc}")
+
     # 崩溃报告必须在建窗口**之前**装好：Tk 主循环里抛出的异常不会再回到这里，
     # 只有提前接管 excepthook / threading.excepthook / faulthandler 才留得下现场。
     # 只装在脚本入口，不在 `NovelWriterApp.__init__` 里：那会让测试跑一次就

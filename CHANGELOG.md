@@ -3,6 +3,80 @@
 > 版本号单一权威源为 `pyproject.toml`，`app.__version__` 与 README 均与之一致
 > （由 `tests/test_version_consistency.py` 守护）。
 
+## 未发布 (2026-12-24) · 除移动端外全面优化
+
+**范围**：`mobile-app/` 不动，其余全线收口 —— ① 已实现却没入口的能力补入口；
+② 产品层补完；③ 体验打磨；④ 工程质量与文档；⑤ 安全运维。
+
+### 功能补入口（「实现得再完整，没有入口就等于不存在」）
+
+- **伏笔账本**（第 22 个面板 `app/ui/panels/foreshadow_panel.py`，441 行）：
+  `ForeshadowLedger.resolve / abandon` 此前**零生产调用**，现在三状态列表 +
+  新增 / 回收 / 放弃三条路径全部可达；登记进 `registry.NATIVE_PANEL_MODULES`
+  与 PyInstaller `hiddenimports`，面板数门禁 21 → 22。
+- **回炉归档**（`rework_panel`）：历史版本查看、按状态筛选、打开归档目录。
+- **MCP 自检**（`mcp_panel`）：一键跑「本应用 MCP 工具自检」。
+- **阅读器**（`reader_ui`）：阅读进度保存/恢复、删书签、统一导入导出委托。
+- **云同步增量**（`toolkit_ui`）：`CloudStorageManager.sync_novel` 接上按钮。
+- **生图模型下拉**（`lifecycle_ui`）：`list_models` + 「拉取模型列表」按钮，
+  探测走只读配置代理，不污染 `self.config`。
+- **整卷名场面**（`navigation` + `scene_detector`）：菜单入口 + `detect_for_volume`
+  支持整卷（`SCENE_TYPE_LABELS` / `build_scene_prompt_text` / `scene_prompt_filename`）。
+
+### 产品层
+
+- **Web 端四处真缺陷**（`frontend-react/`）：
+  - `Editor.tsx`：续写/扩写/润色/改写**四个按钮共用同一个请求**（`action` 从未
+    被使用）→ 按动作分别构造请求（续写走 `/v1/generate/chapter`，其余走
+    `/v1/optimize/content` 且 `optimization_type` 各不相同）；续写结果为**追加**、
+    其余为**替换**；
+  - `Tools.tsx`：四个「快速操作」按钮**没有 onClick** → 全部接上真实接口
+    （名场面/对话/大纲/风格）并渲染结果；
+  - `Settings.tsx`：只写 localStorage，`setApiKey` **全仓零调用** —— 默认
+    `ENABLE_AUTH=true` 下 Web 端必然 401 → 新增「后端访问凭据」卡片并真正落盘；
+  - `App.tsx`：版本号硬编码 `v2.5.0`（实际 3.4.2）→ `define __APP_VERSION__`，
+    Vite 从 `../pyproject.toml` 注入（Docker 构建上下文只有 `frontend-react/`，
+    故回退 `package.json`，拒绝 `0.0.0`）。
+  - 顺带：编辑器快捷键卡片写着未绑定的 Ctrl+S/F11 → 改为真实可用的
+    Ctrl+Enter 与导出按钮；`wordCount` 由 state+effect 改为派生。
+- **版本检查**（`app/version_check.py`）：查 GitHub Releases 判断有没有新版本。
+  检查**失败 ≠ 已是最新**（`UpdateInfo.ok` 与 `has_update` 分开），网络异常
+  一律转成 `error` 不抛；菜单「帮助 → 检查更新」+ 关于弹窗按钮，均走
+  `BackgroundRunner` 后台线程。
+- **新手引导**（`app/first_run.py`）：首次启动 5 步（先配 AI → 新建 → 大纲 →
+  生成/回炉 → 22 面板），标记独立存 `~/.ai_novel_writer/first_run.json`，
+  损坏/缺失按"没看过"处理，写不进去静默（返回 `False`）。
+- **插件信任边界文档**（`docs/PLUGIN_SYSTEM.md`）：装 / 启 / 跑三层责任划分表
+  + 给插件作者的约定（能力函数名经源码核对）。
+
+### 体验与安全运维
+
+- **`_MEI*` 残留清理**（`app/runtime_cleanup.py`）：打包态启动回收异常退出遗留的
+  解包目录（只删陈旧 `_MEI*`，自身目录永不删，失败静默）。
+- **8 条主窗口快捷键**（`novel_app.py`）：Ctrl+S/N/O/E、F11、F1、Ctrl+Q、F5，
+  每条都有"目标处理函数存在"守卫。
+- **生产 compose 密钥强制**：`JWT_SECRET / DB_PASSWORD / API_KEYS /
+  REDIS_PASSWORD / GRAFANA_PASSWORD` 一律 `${VAR:?}`，不再 `:-` 静默回落空值。
+- **nginx 死路由清理**：删掉 `location /api/novel/auth/login`（代理到后端
+  **不存在**的 `/api/v1/auth/login`，S5 声明全仓无 /login）+ 孤立的 `zone=login`。
+
+### 工程质量
+
+- **CI**：新增 `build-frontend` 作业（npm ci + lint + build + 产物版本注入校验）；
+  修掉 `status` 汇总**漏检 `release`** 的既有缺陷（needs 里有、循环里没有）。
+- **后端限流真实缺陷**：`/api/v1/rate-limit/info` 此前**每请求新建空限流器 ⇒
+  usage 恒 0**。新增 `process_rate_limit_store()` 让中间件与端点共用同一份；
+  `DynamicRateLimiter.__init__` 新增 `store=` 参数（默认仍自建，保持测试隔离）。
+- **后端测试**：新增 `backend/tests/test_rate_limiter_dispatch.py`（10 条），
+  `rate_limiter.py` 75.6% → 96.3%，后端 TOTAL 83.7% → **87.8%**（165 passed）。
+- **文档收口**：`README.md` 徽章与面板数（21→22）/用例数、`docs/PROJECT_CHARTER.md`
+  （v1.1、15 处 `[待填写]` 清零、覆盖率 ≥97%）、`docs/RISK_REGISTER.md`
+  （看板数字与登记表自洽，删掉无来源的 75%/月度增减）、
+  `docs/MODULE_DEPENDENCY_MAP.md` 重算（165 模块 / 503 边 / 2 latent 环）。
+- **新增回归守卫**：`tests/test_full_optimization_20261224.py`（52 条）、
+  `tests/test_version_check.py`（49 条）、`tests/test_first_run.py`（22 条）、
+  `tests/test_ci_status_summary.py`（4 条）。
+
 ## 未发布 (2026-12-16)
 
 **本轮定位**：按《上司的意见》第六节的收敛顺序，把剩余三项（世界线分支创建端到端、

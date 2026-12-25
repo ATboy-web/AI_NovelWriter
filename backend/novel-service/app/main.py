@@ -65,7 +65,13 @@ app.add_middleware(
 app.add_middleware(RequestLogger, config=RequestLoggerConfig())
 
 # 添加动态限流中间件
-app.add_middleware(DynamicRateLimiter, config=RateLimitConfig())
+#
+# ⚠️ 显式传入 `store=process_rate_limit_store()`：中间件与 `/rate-limit/info`
+# 端点必须看**同一份**计数，否则端点会把 usage 报成 0（2026-12-24 修复的缺陷）。
+# 不传时 DynamicRateLimiter 会自建一份私有 store（测试靠这个隔离）。
+from shared.middleware.rate_limiter import process_rate_limit_store  # noqa: E402
+
+app.add_middleware(DynamicRateLimiter, config=RateLimitConfig(), store=process_rate_limit_store())
 
 # 添加认证中间件（可选，通过环境变量控制）
 if settings.ENABLE_AUTH:
@@ -333,10 +339,24 @@ async def get_metrics():
 
 @app.get("/api/v1/rate-limit/info", tags=["限流"])
 async def get_rate_limit_info(request: Request):
-    """获取限流信息"""
-    from .middleware.rate_limiter import DynamicRateLimiter, RateLimitConfig, RateLimitInfo
+    """获取限流信息
 
-    limiter = DynamicRateLimiter(app, RateLimitConfig())
+    ⚠️ 计数必须来自**正在服务的那份 store**（`process_rate_limit_store()`）。
+    2026-12-24 修复：此前每次请求都 `DynamicRateLimiter(app, RateLimitConfig())`
+    新建一个实例，它自带一份空 store ⇒ `usage` 恒为 0。
+    一个永远报 0 的"限流信息"接口比不提供更糟 —— 它会让排障的人误判限流未生效。
+    """
+    from shared.middleware.rate_limiter import (
+        DynamicRateLimiter as _Limiter,
+    )
+    from shared.middleware.rate_limiter import (
+        RateLimitConfig,
+        RateLimitInfo,
+        process_rate_limit_store,
+    )
+
+    # 只为了拿 store + _get_dynamic_limits；**传入进程级 store 才是关键**
+    limiter = _Limiter(app, RateLimitConfig(), store=process_rate_limit_store())
     rate_info = RateLimitInfo(limiter)
 
     # 获取客户端ID（仅信任 socket 层真实地址，不信任 X-Forwarded-For）

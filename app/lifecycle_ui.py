@@ -1309,9 +1309,64 @@ class NovelLifecycleMixin:
         ).pack(anchor=tk.W, padx=20, pady=(3, 10))
 
         ttk.Label(img_frame, text="生图模型（留空 = 服务商默认生图模型）:").pack(anchor=tk.W, padx=20, pady=(5, 3))
-        img_model_entry = ttk.Entry(img_frame, width=52)
-        img_model_entry.insert(0, self.config.get("img_model", ""))
-        img_model_entry.pack(padx=20, pady=3)
+        # 模型名可手填也可从后端拉取（`ImageGenerator.list_models` 此前零界面调用）。
+        # 组合框保留可编辑：拉不到列表（本地后端没起、服务商不列模型）时照样能手填。
+        img_model_row = tk.Frame(img_frame)
+        img_model_row.pack(anchor=tk.W, padx=20, pady=3)
+        img_model_var = tk.StringVar(value=self.config.get("img_model", ""))
+        img_model_combo = ttk.Combobox(img_model_row, textvariable=img_model_var, width=44)
+        img_model_combo.pack(side=tk.LEFT)
+
+        # 探测反馈用标签而不是模态窗：设置页里弹模态会打断后续操作
+        img_model_hint = ttk.Label(img_model_row, text="", foreground="gray")
+        img_model_hint.pack(side=tk.LEFT, padx=(8, 0))
+
+        def refresh_image_models() -> None:
+            """探测后端可用模型并填进下拉框（失败静默：保留手填）。
+
+            ⚠️ 探测必须用**界面当前**的后端/地址，而不是已落盘的旧值；
+            但又不能把未保存的界面值写进 `self.config`（取消设置会留下脏配置）。
+            做法：在内存里造一个只覆写了这两个键的只读配置代理，交给临时
+            `ImageGenerator` 发探测请求。
+            """
+
+            class _ProbeConfig:
+                """只覆写 `img_provider` / `img_api_base` 的只读配置视图。"""
+
+                def __init__(self, base, overrides):
+                    self._base = base
+                    self._overrides = overrides
+
+                def get(self, key, default=None):
+                    if key in self._overrides:
+                        return self._overrides[key]
+                    return self._base.get(key, default)
+
+            try:
+                provider = img_provider_var.get().strip() or "auto"
+                probe = _ProbeConfig(
+                    self.config,
+                    {
+                        "img_provider": provider,
+                        "img_api_base": img_base_entry.get().strip(),
+                        # 探测时用当前输入框里的模型名做回退（未保存也不影响落盘）
+                        "img_model": img_model_var.get().strip(),
+                    },
+                )
+                gen = ImageGenerator(probe)
+                models = gen.list_models() or []
+            except Exception as exc:  # noqa: BLE001 - 探测失败不应打断设置页
+                logger.debug(f"[文生图] 拉取模型列表失败：{exc}")
+                models = []
+            img_model_combo["values"] = models
+            if models and not img_model_var.get().strip():
+                img_model_var.set(models[0])
+            if models:
+                img_model_hint.config(text=f"已发现 {len(models)} 个模型")
+            else:
+                img_model_hint.config(text="未发现可选模型，可手动填写")
+
+        ttk.Button(img_model_row, text="拉取模型列表", command=refresh_image_models).pack(side=tk.LEFT, padx=(8, 0))
 
         ttk.Label(img_frame, text="图片 API Key（留空 = auto/当前服务商复用 AI 配置的 Key）:").pack(
             anchor=tk.W, padx=20, pady=(10, 3)
@@ -1615,7 +1670,7 @@ class NovelLifecycleMixin:
             try:
                 self.config.set("img_provider", img_provider_var.get())
                 self.config.set("img_api_base", img_base_entry.get().strip())
-                self.config.set("img_model", img_model_entry.get().strip())
+                self.config.set("img_model", img_model_var.get().strip())
                 self.config.set("img_api_key", img_api_key_entry.get().strip())
                 # 尺寸：与 `ImageGenerator._dimension` 的读取端配套。
                 # 8 的倍数是 SD 系后端的硬要求（不满足会生成失败或出怪图），

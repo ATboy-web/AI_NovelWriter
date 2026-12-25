@@ -157,6 +157,16 @@ class ToolkitUIMixin:
             return
         host.refresh()
 
+    def _refresh_active_panel(self):
+        """F5：刷新当前面板（没有面板宿主时退化为刷新工具页）。"""
+        host = getattr(self, "panel_host", None)
+        if host is not None:
+            host.refresh()
+            return
+        refresh = getattr(self, "_refresh_toolkit", None)
+        if callable(refresh):
+            refresh()
+
     def _show_tool_result(self, widget, text):
         widget.delete("1.0", tk.END)
         widget.insert("1.0", text)
@@ -548,57 +558,111 @@ h1{{font-size:24px;margin:20px 0;color:{accent};}}p{{font-size:12px;opacity:0.7;
         img_dir = self.current_novel_dir / "scene_prompts"
         img_dir.mkdir(exist_ok=True)
 
-        scene_type_cn = {
-            "battle": "战斗场面",
-            "beauty": "人物特写",
-            "emotion": "情感场景",
-            "epic_scene": "震撼场面",
-            "character_closeup": "角色特写",
-            "landscape": "风景全景",
-            "confrontation": "对峙场面",
-            "sacrifice": "牺牲时刻",
-        }
+        from app.scene_detector import build_scene_prompt_text, scene_prompt_filename
 
         for i, scene in enumerate(scenes):
-            type_name = scene_type_cn.get(scene["type"], "名场面")
-            prompt_text = scene.get("prompt", "")
-            scene_text = scene.get("text", "")[:300]
-            aspect_ratio = scene.get("aspect_ratio", "16:9")
-            size = scene.get("size", "1024x576")
-            shot_type = scene.get("shot_type", "")
-            composition = scene.get("composition", "")
-            style = scene.get("style", "")
-            characters_in = scene.get("characters", [])
-
-            # 包含人物描写
-            char_desc = ""
-            if characters_in:
-                char_desc = "人物: " + ", ".join(str(c) for c in characters_in[:5])
-
-            prompt_file = img_dir / f"ch{chapter_num:04d}_{scene['type']}_{i + 1}_prompt.txt"
-            prompt_content = (
-                f"章节: 第{chapter_num}章\n"
-                f"类型: {type_name}\n"
-                f"场景: {scene_text}\n"
-                f"{char_desc}\n\n"
-                f"画面比例: {aspect_ratio} ({size})\n"
-                f"镜头: {shot_type}\n"
-                f"构图: {composition}\n"
-                f"质感: {style}\n\n"
-                f"AI提示词:\n{prompt_text}"
-            )
-            prompt_file.write_text(prompt_content, encoding="utf-8")
+            prompt_file = img_dir / scene_prompt_filename(scene, chapter_num, i + 1)
+            prompt_file.write_text(build_scene_prompt_text(scene, chapter_num), encoding="utf-8")
             self._log(f"[提示词] 已保存: {prompt_file.name}")
 
+    def _detect_volume_scenes(self):
+        """整卷名场面：批量扫描本卷章节，挑出最具画面感的候选并生成提示词。
+
+        此前 `SceneDetector.detect_for_volume` **全仓零界面调用**（只有测试和
+        Agent 的 `detect_scenes` 工具用的是单章 `detect`）。本入口把"按卷批量生成"
+        这个声明过的能力接上：读本卷已有章节 → 检测 → 质量筛选 → 写 scene_prompts/。
+        """
+        if not getattr(self, "current_novel_dir", None):
+            dialogs.showwarning("提示", "请先新建或打开小说")
+            return
+
+        from app.application.save_chapter import chapter_file_name
+
+        size = 100
+        try:
+            size = int(self.config.get("chapters_per_volume", 100) or 100)
+        except (TypeError, ValueError):
+            size = 100
+        if size <= 0:
+            size = 100
+
+        # 当前章所在卷（第 1 卷起）：与 `MemoryManager._chapter_to_volume` 同口径
+        current_ch = 1
+        try:
+            current_ch = max(1, int(getattr(self, "current_chapter", 0) or 1))
+        except (TypeError, ValueError):
+            current_ch = 1
+        volume_num = (current_ch - 1) // size  # 0 基，与 detect_for_volume 的约定一致
+
+        chapters_dir = self.current_novel_dir / "chapters"
+        texts: list[str] = []
+        if chapters_dir.is_dir():
+            base = volume_num * size
+            for idx in range(size):
+                ch_num = base + idx + 1
+                f = chapters_dir / chapter_file_name(ch_num)
+                if not f.is_file():
+                    continue
+                try:
+                    body = f.read_text(encoding="utf-8").strip()
+                except OSError as exc:
+                    self._log(f"[整卷名场面] 读取第{ch_num}章失败：{exc}")
+                    continue
+                if body:
+                    texts.append(body)
+
+        if not texts:
+            dialogs.showinfo("提示", f"第 {volume_num + 1} 卷还没有可检测的章节正文")
+            return
+
+        try:
+            scenes = SceneDetector.detect_for_volume(texts, volume_num, ai_client=None, volume_size=size)
+        except Exception as exc:  # noqa: BLE001 - 检测失败要说人话，不打断界面
+            logger.debug(f"[整卷名场面] 检测失败：{exc}")
+            dialogs.showerror("检测失败", f"整卷名场面检测失败：{type(exc).__name__}: {exc}")
+            return
+
+        if not scenes:
+            dialogs.showinfo("提示", f"第 {volume_num + 1} 卷未检测到可用的名场面（共检查 {len(texts)} 章）")
+            return
+
+        # 只保留质量最高的前 10 个（与 detect_for_volume 的候选上限一致）
+        scored = []
+        for s in scenes:
+            prompt_len = len(str(s.get("prompt", "") or ""))
+            text_len = len(str(s.get("text", "") or ""))
+            score = (text_len * 0.3 + prompt_len * 0.7) if prompt_len > 50 else 0
+            scored.append((score, s))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        best = [s for score, s in scored[:10] if score > 30]
+
+        from app.scene_detector import build_scene_prompt_text, scene_prompt_filename
+
+        img_dir = self.current_novel_dir / "scene_prompts"
+        img_dir.mkdir(exist_ok=True)
+        for i, scene in enumerate(best):
+            ch_num = int(scene.get("chapter") or (volume_num * size + 1))
+            prompt_file = img_dir / scene_prompt_filename(scene, ch_num, i + 1)
+            prompt_file.write_text(build_scene_prompt_text(scene, ch_num), encoding="utf-8")
+
+        names = ", ".join(sorted({f"第{int(scene.get('chapter') or 0)}章" for scene in best}, key=lambda x: x)[:6])
+        msg = (
+            f"第 {volume_num + 1} 卷共扫描 {len(texts)} 章，选出 {len(best)} 个高质量场景。\n"
+            "提示词已写入 scene_prompts/，可在「插图工坊」面板中生成插图。\n"
+            f"涉及章节：{names}"
+        )
+        self._log(f"[整卷名场面] 第{volume_num + 1}卷 扫描{len(texts)}章，写入{len(best)}条提示词（{names}）")
+        dialogs.showinfo("整卷名场面检测完成", msg)
+
     def _cloud_sync(self):
-        """云端上传/下载对话框（整本上传或从云端拉回；没有增量同步入口）。"""
+        """云端传输对话框：上传 / 下载 / **增量同步**（M-6：增量同步此前只有管理端 API 没有入口）。"""
         if not self.current_novel_dir:
             dialogs.showwarning("提示", "请先新建或打开小说")
             return
 
         dialog = tk.Toplevel(self.root)
-        dialog.title("云端上传 / 下载")
-        dialog.geometry("400x300")
+        dialog.title("云端上传 / 下载 / 增量同步")
+        dialog.geometry("420x340")
         dialog.configure(bg=UIStyle.COLORS["bg_dark"])
         C = UIStyle.COLORS
 
@@ -660,6 +724,20 @@ h1{{font-size:24px;margin:20px 0;color:{accent};}}p{{font-size:12px;opacity:0.7;
                         ),
                     )
 
+            def do_sync():
+                """增量同步：只传新增/变更的文件（远端支持递归列举时按大小比对，否则按本地清单）。"""
+                provider_name = provider_var.get()
+                provider_id = next((p["id"] for p in configured if p["name"] == provider_name), None)
+                if provider_id:
+                    self._run_cloud_transfer(
+                        started=f"开始增量同步到 {provider_name}（仅新增/变更文件）...",
+                        done_log="增量同步成功！",
+                        fail_log="增量同步失败",
+                        ok_text=f"增量同步到 {provider_name} 完成",
+                        fail_text="增量同步失败，请检查网络和配置",
+                        action=lambda: self.cloud_storage.sync_novel(self.current_novel_dir, provider_id),
+                    )
+
             btn_frame = tk.Frame(dialog, bg=C["bg_dark"])
             btn_frame.pack(fill=tk.X, padx=30, pady=15)
 
@@ -682,6 +760,16 @@ h1{{font-size:24px;margin:20px 0;color:{accent};}}p{{font-size:12px;opacity:0.7;
                 relief=tk.FLAT,
                 padx=15,
                 command=do_download,
+            ).pack(side=tk.LEFT, padx=5)
+            tk.Button(
+                btn_frame,
+                text="增量同步",
+                font=UIStyle.font("body"),
+                bg=C["info_bg"],
+                fg=C["info_text"],
+                relief=tk.FLAT,
+                padx=15,
+                command=do_sync,
             ).pack(side=tk.LEFT, padx=5)
 
         tk.Button(

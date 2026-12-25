@@ -126,13 +126,40 @@ class RateLimitStore:
         return len(self._store)
 
 
+#: 进程级共享 store —— 中间件与 `/api/v1/rate-limit/info` 端点必须看同一份计数。
+#:
+#: 为什么需要（2026-12-24 发现的真实缺陷）：端点此前在**每次请求里**
+#: `DynamicRateLimiter(app, RateLimitConfig())` 新建一个实例，新实例自带一份
+#: 空 store ⇒ `usage` 永远报 0。加了限流之后用户仍看到"已用 0 次"，
+#: 这个"限流信息"接口等于在报假数据（比不提供更糟：会误导排障）。
+#:
+#: 注意：store 是**进程内**内存结构（见 `RateLimitStore` 文档），单进程语义。
+_PROCESS_STORE: Optional[RateLimitStore] = None
+
+
+def process_rate_limit_store() -> RateLimitStore:
+    """取（必要时建）本进程唯一的限流 store。"""
+    global _PROCESS_STORE
+    if _PROCESS_STORE is None:
+        _PROCESS_STORE = RateLimitStore()
+    return _PROCESS_STORE
+
+
+def reset_process_rate_limit_store() -> None:
+    """丢弃进程级 store（仅供测试：避免用例间共享计数）。"""
+    global _PROCESS_STORE
+    _PROCESS_STORE = None
+
+
 class DynamicRateLimiter(BaseHTTPMiddleware):
     """动态限流中间件"""
 
-    def __init__(self, app, config: Optional[RateLimitConfig] = None):
+    def __init__(self, app, config: Optional[RateLimitConfig] = None, store: Optional[RateLimitStore] = None):
         super().__init__(app)
         self.config = config or RateLimitConfig()
-        self.store = RateLimitStore()
+        # 默认每个实例自带一份 store（测试靠这个隔离）；生产入口会显式传入
+        # `process_rate_limit_store()`，让中间件与 /rate-limit/info 端点共用同一份。
+        self.store = store if store is not None else RateLimitStore()
 
     def _get_endpoint_category(self, path: str, method: str) -> str:
         """根据路径和方法确定端点类别"""

@@ -1,40 +1,97 @@
-import { useState, useRef, useEffect } from 'react'
-import { AI_API_BASE, apiPost } from '../api'
+import { useState, useRef } from 'react'
+import { AI_API_BASE, NOVEL_API_BASE, apiPost } from '../api'
+
+/**
+ * 四个 AI 动作各自对应真实后端端点。
+ *
+ * 修复前的缺陷：`handleAiAction(action)` 收了 action 却**从不使用** ——
+ * 「续写 / 扩写 / 润色 / 改写」发的是同一个 `POST /v1/generate/chapter`，
+ * 四个按钮行为完全一致，用户点"润色"得到的是"再生成一章"。
+ *
+ * 现在的路由（均为后端真实存在的端点）：
+ * - 续写 → ai-service `POST /v1/generate/chapter`（previous_content 接续写）
+ * - 扩写 → novel-service `POST /v1/optimize/content`（optimization_type=comprehensive）
+ * - 润色 → novel-service `POST /v1/optimize/content`（optimization_type=language）
+ * - 改写 → novel-service `POST /v1/optimize/content`（optimization_type=plot）
+ */
+type AiAction = 'continue' | 'expand' | 'polish' | 'rewrite'
+
+interface AiCall {
+  base: string
+  path: string
+  body: Record<string, unknown>
+  /** 从响应里取正文的字段名（两个端点的字段名不同） */
+  pick: string
+}
+
+const ACTION_LABELS: Record<AiAction, string> = {
+  continue: '续写',
+  expand: '扩写',
+  polish: '润色',
+  rewrite: '改写',
+}
+
+function buildAiCall(action: AiAction, prompt: string, content: string): AiCall {
+  // 所有动作都以「已填指令」优先，其次用正文前 200 字作为提示上下文
+  const instruction = prompt.trim() || content.substring(0, 200)
+  if (action === 'continue') {
+    return {
+      base: AI_API_BASE,
+      path: '/v1/generate/chapter',
+      pick: 'content',
+      body: {
+        novel_type: 'scifi',
+        chapter_title: '续写章节',
+        chapter_outline: instruction,
+        previous_content: content,
+        model_type: 'local',
+        max_tokens: 1000,
+        temperature: 0.8,
+      },
+    }
+  }
+  // 扩写/润色/改写都走内容优化：三者的 optimization_type 不同，后端真会换提示词
+  const optimizationType = action === 'expand' ? 'comprehensive' : action === 'polish' ? 'language' : 'plot'
+  return {
+    base: NOVEL_API_BASE,
+    path: '/v1/optimize/content',
+    pick: 'optimized_content',
+    body: {
+      content,
+      optimization_type: optimizationType,
+      novel_type: 'scifi',
+    },
+  }
+}
 
 export default function Editor() {
   const [content, setContent] = useState('')
-  const [wordCount, setWordCount] = useState(0)
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiLoading, setAiLoading] = useState(false)
   const [aiResult, setAiResult] = useState('')
+  const [aiActionLabel, setAiActionLabel] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  useEffect(() => {
-    setWordCount(content.replace(/\s/g, '').length)
-  }, [content])
+  // 字数直接由 content 派生，不用 state + useEffect：
+  // 在 effect 里 setState 会触发级联渲染（react-hooks/set-state-in-effect 会拦）。
+  const wordCount = content.replace(/\s/g, '').length
 
-  const handleAiAction = async (action: string) => {
-    if (!content.trim() && action !== 'generate') {
+  const handleAiAction = async (action: AiAction) => {
+    if (!content.trim() && action !== 'continue') {
       alert('请先输入内容')
       return
     }
     setAiLoading(true)
     setAiResult('')
+    setAiActionLabel(ACTION_LABELS[action])
     try {
-      // 走统一的 API client：读取构建期 base、附带 X-API-Key、正确解析 detail 错误
-      const res = await apiPost<Record<string, unknown>>(AI_API_BASE, '/v1/generate/chapter', {
-        novel_type: 'scifi',
-        chapter_title: 'AI辅助',
-        chapter_outline: aiPrompt || content.substring(0, 200),
-        previous_content: content,
-        model_type: 'local',
-        max_tokens: 1000,
-        temperature: 0.8,
-      })
+      const call = buildAiCall(action, aiPrompt, content)
+      const res = await apiPost<Record<string, unknown>>(call.base, call.path, call.body)
       if (res.ok && res.data) {
-        setAiResult(String(res.data.content ?? ''))
+        const text = res.data[call.pick]
+        setAiResult(typeof text === 'string' ? text : `未返回预期字段 ${call.pick}`)
       } else {
-        setAiResult(`AI生成失败: ${res.error || '未知错误'}`)
+        setAiResult(`${ACTION_LABELS[action]}失败: ${res.error || '未知错误'}`)
       }
     } catch (err) {
       setAiResult(`请求失败: ${err}`)
@@ -45,7 +102,9 @@ export default function Editor() {
 
   const insertAiResult = () => {
     if (aiResult) {
-      setContent(prev => prev + '\n\n' + aiResult)
+      // 续写是"接着写" → 追加；扩写/润色/改写是"改同一段" → 替换（追加会得到两份重复正文）
+      const isAppend = aiActionLabel === '续写'
+      setContent(prev => (isAppend ? prev + '\n\n' + aiResult : aiResult))
       setAiResult('')
     }
   }
@@ -88,6 +147,13 @@ export default function Editor() {
               className="input"
               value={content}
               onChange={e => setContent(e.target.value)}
+              onKeyDown={e => {
+                // 界面上写了「Ctrl+Enter 执行续写」就必须真的绑上，否则又是一条虚假承诺
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault()
+                  if (!aiLoading) void handleAiAction('continue')
+                }
+              }}
               placeholder="开始你的创作..."
               style={{ minHeight: 500, fontSize: 16, lineHeight: 1.8 }}
             />
@@ -120,10 +186,10 @@ export default function Editor() {
                 改写
               </button>
             </div>
-            {aiLoading && <p style={{ color: 'var(--text-secondary)' }}>AI生成中...</p>}
+            {aiLoading && <p style={{ color: 'var(--text-secondary)' }}>AI 生成中…</p>}
             {aiResult && (
               <div>
-                <h4 style={{ marginBottom: 8, fontSize: 14 }}>AI生成结果</h4>
+                <h4 style={{ marginBottom: 8, fontSize: 14 }}>{aiActionLabel}结果</h4>
                 <div style={{
                   background: 'var(--bg-dark)',
                   padding: 12,
@@ -136,7 +202,7 @@ export default function Editor() {
                   {aiResult}
                 </div>
                 <button className="btn btn-primary" style={{ marginTop: 8 }} onClick={insertAiResult}>
-                  插入到正文
+                  {aiActionLabel === '续写' ? '追加到正文' : '替换正文'}
                 </button>
               </div>
             )}
@@ -145,8 +211,10 @@ export default function Editor() {
           <div className="card">
             <h3 style={{ marginBottom: 12 }}>快捷键</h3>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              <p>Ctrl+S - 保存</p>
-              <p>F11 - 全屏模式</p>
+              {/* 此前写的是 Ctrl+S 保存 / F11 全屏 —— 两者在本页面都没绑定，
+                  用户按了没反应等于虚假承诺。这里只列真实可用的操作。 */}
+              <p>Ctrl+Enter — 按已填指令执行「续写」</p>
+              <p>导出按钮 — 下载当前正文为 novel.txt</p>
             </div>
           </div>
         </div>

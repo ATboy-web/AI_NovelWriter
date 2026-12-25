@@ -1220,10 +1220,17 @@ class ShellMixin:
         text.config(state=tk.DISABLED)
 
     def _show_about(self):
-        """显示关于"""
+        """显示关于（含「检查更新」入口）。
+
+        检查更新的逻辑全部在 `app/version_check.py`（可无 Tk 测试），这里只负责
+        把结果摆到界面上。网络请求走 `BackgroundRunner`，**绝不在 Tk 事件回调里
+        同步发请求** —— 无网络环境下会卡死整个窗口。
+        """
+        from app import version_check
+
         dialog = tk.Toplevel(self.root)
         dialog.title("关于")
-        dialog.geometry("420x320")
+        dialog.geometry("460x380")
         dialog.resizable(False, False)
 
         frame = tk.Frame(dialog, padx=20, pady=15)
@@ -1235,22 +1242,118 @@ class ShellMixin:
             text="功能：AI API / 长上下文记忆 / 智能体创作 / 文生图 / 名场面检测",
             font=UIStyle.font("body"),
             fg="#666",
-            wraplength=380,
+            wraplength=420,
             justify=tk.LEFT,
         ).pack(anchor=tk.W, pady=(5, 10))
 
         tk.Label(frame, text="开源地址：", font=UIStyle.font("body")).pack(anchor=tk.W)
         link = tk.Label(
             frame,
-            text="https://github.com/ATboy-web/AI_NovelWriter",
+            text=version_check.REPO,
             font=UIStyle.font("body"),
             fg="#2563eb",
             cursor="hand2",
         )
         link.pack(anchor=tk.W)
-        link.bind("<Button-1>", lambda e: webbrowser.open("https://github.com/ATboy-web/AI_NovelWriter"))
+        repo_url = f"https://github.com/{version_check.REPO}"
+        link.bind("<Button-1>", lambda e: webbrowser.open(repo_url))
 
-        tk.Button(frame, text="关闭", command=dialog.destroy, width=10).pack(pady=(15, 0))
+        # ---- 检查更新（手动触发；未点之前不联网）----
+        update_row = tk.Frame(frame)
+        update_row.pack(fill=tk.X, pady=(14, 4))
+
+        status_var = tk.StringVar(value=f"当前版本 v{__version__}")
+        status_label = tk.Label(
+            update_row,
+            textvariable=status_var,
+            font=UIStyle.font("body"),
+            fg="#666",
+            wraplength=270,
+            justify=tk.LEFT,
+        )
+        status_label.pack(side=tk.LEFT, anchor=tk.W)
+
+        open_btn = tk.Button(
+            frame,
+            text="打开下载页",
+            width=12,
+            command=lambda: webbrowser.open(version_check.RELEASES_PAGE),
+        )
+        open_btn.pack(anchor=tk.W, pady=(6, 0))
+
+        def _apply(result):
+            """在主线程渲染结果。`result` 恒为 `UpdateInfo`（永不抛异常）。"""
+            if not dialog.winfo_exists():
+                return
+            status_var.set(result.summary())
+            if result.has_update:
+                status_label.config(fg="#b45309")
+                check_btn.config(text="有新版本")
+                open_btn.config(command=lambda: webbrowser.open(result.url))
+            elif not result.ok:
+                status_label.config(fg="#dc2626")
+                check_btn.config(text="检查更新")
+            else:
+                status_label.config(fg="#15803d")
+                check_btn.config(text="检查更新")
+
+        def _on_click():
+            status_var.set("正在检查更新…")
+            status_label.config(fg="#666")
+            check_btn.config(state=tk.DISABLED)
+
+            from app.async_runner import BackgroundRunner
+
+            runner = BackgroundRunner(ui=dialog, log=lambda m: logger.debug(m))
+
+            def work():
+                return version_check.check_for_update(__version__)
+
+            def done(result):
+                check_btn.config(state=tk.NORMAL)
+                _apply(result)
+
+            def failed(exc):  # 理论上不会走到（check_for_update 不抛），兜底防"点了没反应"
+                check_btn.config(state=tk.NORMAL)
+                status_var.set(f"检查更新失败：{type(exc).__name__}（可手动到下载页查看）")
+                status_label.config(fg="#dc2626")
+
+            runner.submit(work, on_success=done, on_error=failed, name="anw-update-check")
+
+        check_btn = tk.Button(frame, text="检查更新", width=12, command=_on_click)
+        check_btn.pack(anchor=tk.W, pady=(4, 12))
+
+        tk.Button(frame, text="关闭", command=dialog.destroy, width=10).pack()
+
+    def _check_update(self):
+        """菜单「检查更新」：后台查 GitHub Releases，结果用弹窗告知。
+
+        与「关于」里的按钮走同一个 `version_check.check_for_update`，
+        区别只是这里不驻留窗口。检查失败**不静默** —— 会明确说"没查成"，
+        而不是让用户以为"已经是最新"。
+        """
+        from app import version_check
+        from app.async_runner import BackgroundRunner
+
+        runner = BackgroundRunner(ui=self.root, log=lambda m: logger.debug(m))
+
+        def work():
+            return version_check.check_for_update(__version__)
+
+        def done(result):
+            if result.has_update and result.latest:
+                if dialogs.askyesno(
+                    "发现新版本",
+                    f"当前 v{result.current}，最新 v{result.latest}。\n\n{result.summary()}\n\n是否打开下载页？",
+                ):
+                    webbrowser.open(result.url)
+            else:
+                dialogs.showinfo("检查更新", result.summary())
+
+        def failed(exc):  # 理论上不会走到（check_for_update 不抛），兜底防"点了没反应"
+            dialogs.showwarning("检查更新", f"检查更新失败：{type(exc).__name__}: {exc}")
+
+        runner.submit(work, on_success=done, on_error=failed, name="anw-update-check")
 
     def _on_close(self):
         """关闭应用"""
@@ -1300,4 +1403,107 @@ class ShellMixin:
     def run(self):
         """运行应用"""
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        # 首次启动引导：在 mainloop 之前排进事件队列 —— 此时窗口已建好（能弹模态），
+        # 又不阻塞主循环第一帧。走 `safe_after`（守卫要求：直接 .after( 会让
+        # 控件已销毁时的 TclError 从回调里抛穿线程顶层）。
+        try:
+            if not self._first_run_done():
+                safe_after(self.root, self._maybe_show_welcome)
+        except Exception as exc:  # noqa: BLE001 - 引导判断失败不得阻断启动
+            logger.debug(f"[新手引导] 判断失败（跳过）: {exc}")
         self.root.mainloop()
+
+    # ------------------------------------------------------------ 新手引导
+
+    def _first_run_done(self) -> bool:
+        """是否已看过当前版本的引导（读不到标记 ⇒ 当作没看过）。"""
+        from app import first_run
+
+        return first_run.is_completed()
+
+    def _maybe_show_welcome(self) -> None:
+        """首次启动时弹出引导；已看过则什么都不做。"""
+        try:
+            if self._first_run_done():
+                return
+            self._show_welcome()
+        except Exception as exc:  # noqa: BLE001 - 引导失败不得影响使用
+            logger.debug(f"[新手引导] 显示失败（忽略）: {exc}")
+
+    def _show_welcome(self, *, manual: bool = False) -> None:
+        """显示新手引导（5 步，每步可点按钮跳到对应界面）。
+
+        `manual=True` 时（菜单「帮助 → 新手引导」）不写标记：用户主动再看一遍
+        不代表"首次完成"，也不该把标记状态改坏。
+        """
+        from app import first_run
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("新手引导")
+        dialog.geometry("560x520")
+        dialog.transient(self.root)
+
+        body = tk.Frame(dialog, padx=20, pady=16)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        tk.Label(
+            body,
+            text=f"欢迎使用 AI 小说创作工坊 v{__version__}",
+            font=UIStyle.font("heading"),
+        ).pack(anchor=tk.W)
+        tk.Label(
+            body,
+            text="花 2 分钟看完这 5 步，就知道从哪里开始了。",
+            font=UIStyle.font("body"),
+            fg="#666",
+        ).pack(anchor=tk.W, pady=(4, 12))
+
+        def _close() -> None:
+            if not manual:
+                # 点「知道了」= 确认已看过；写失败（如无权限）不提示不阻断
+                from app import first_run as _fr
+
+                _fr.mark_completed()
+            dialog.destroy()
+
+        def _make_action(action: str):
+            def _go() -> None:
+                _close()
+                self._on_welcome_action(action)
+
+            return _go
+
+        for step in first_run.welcome_steps():
+            row = tk.Frame(body)
+            row.pack(fill=tk.X, pady=(0, 10))
+            tk.Label(row, text=step.title, font=UIStyle.font("subtitle_bold"), anchor="w").pack(fill=tk.X)
+            tk.Label(
+                row,
+                text=step.detail,
+                font=UIStyle.font("body"),
+                fg="#666",
+                justify=tk.LEFT,
+                anchor="w",
+                wraplength=430,
+            ).pack(fill=tk.X)
+            if step.action:
+                tk.Button(row, text="去这一步", width=10, command=_make_action(step.action)).pack(
+                    anchor="e", pady=(4, 0)
+                )
+
+        tk.Button(body, text="知道了，开始写作", command=_close, width=18).pack(anchor="e", pady=(6, 0))
+
+    def _on_welcome_action(self, action: str) -> None:
+        """执行引导步骤里的「去这一步」。动作名由 `first_run.welcome_steps()` 定义。"""
+        try:
+            if action == "settings":
+                self._show_settings()
+            elif action == "new_novel":
+                self._new_novel()
+            elif action.startswith("panel:"):
+                if not self._open_panel(action.split(":", 1)[1]):
+                    self._log("面板尚未就绪，请创建小说后再打开")
+            else:
+                logger.debug(f"[新手引导] 未知动作: {action}")
+        except Exception as exc:  # noqa: BLE001 - 引导里的动作失败不该带崩主窗口
+            logger.debug(f"[新手引导] 执行动作 {action} 失败: {exc}")

@@ -3,11 +3,13 @@
 每章完成后自动更新全局摘要、角色状态、向量检索库
 """
 
-from ..core.ai_internal import ai_service_headers, default_ai_service_url as _default_ai_service_url
 import json
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, Optional
+
+from ..core.ai_internal import ai_service_headers
+from ..core.ai_internal import default_ai_service_url as _default_ai_service_url
 
 
 class ChapterStatus(str, Enum):
@@ -22,7 +24,9 @@ class ChapterStatus(str, Enum):
 class FinalizationManager:
     """定稿管理器"""
 
-    def __init__(self, ai_service_url: str | None = None,
+    def __init__(
+        self,
+        ai_service_url: str | None = None,
     ):
         self.ai_service_url = ai_service_url or _default_ai_service_url()
         self.novel_data: Dict[str, Any] = {}

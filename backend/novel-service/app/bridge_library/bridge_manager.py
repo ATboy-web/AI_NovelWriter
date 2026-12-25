@@ -3,11 +3,13 @@
 管理和生成经典桥段
 """
 
-from ..core.ai_internal import ai_service_headers, default_ai_service_url as _default_ai_service_url
 import json
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
+
+from ..core.ai_internal import ai_service_headers
+from ..core.ai_internal import default_ai_service_url as _default_ai_service_url
 
 
 class BridgeCategory(str, Enum):
@@ -39,7 +41,9 @@ class BridgeTone(str, Enum):
 class BridgeManager:
     """桥段管理器"""
 
-    def __init__(self, ai_service_url: str | None = None,
+    def __init__(
+        self,
+        ai_service_url: str | None = None,
     ):
         self.ai_service_url = ai_service_url or _default_ai_service_url()
         self.bridge_library: Dict[str, List[Dict[str, Any]]] = {}

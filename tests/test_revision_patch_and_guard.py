@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-
 from app.application.revision_patch import apply_revision_edits, parse_revision_edits
 from app.application.writing_stages import GenerateDraft, ReviseDraft, StageDeps
 from app.domain.prose import detail_retention, protected_details, strip_invisible_chars

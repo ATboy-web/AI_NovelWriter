@@ -58,6 +58,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
+from .application import chapter_file_name
 from .domain.rework import (
     MAX_ATTEMPTS as DOMAIN_MAX_ATTEMPTS,
 )
@@ -82,7 +83,6 @@ from .domain.rework import (
     title_is_placeholder,
     validate_transition,
 )
-from .application import chapter_file_name
 from .storage import atomic_write_json, atomic_write_text
 from .text_stats import count_hanzi
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from app.storage import atomic_write_text
+
 from .save_chapter import chapter_file_name
 
 __all__ = [

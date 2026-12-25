@@ -3,13 +3,15 @@
 检测角色行为、剧情矛盾等逻辑冲突
 """
 
-from ..core.ai_internal import ai_service_headers, default_ai_service_url as _default_ai_service_url
 import json
 import re
 import threading
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
+
+from ..core.ai_internal import ai_service_headers
+from ..core.ai_internal import default_ai_service_url as _default_ai_service_url
 
 
 class ConflictType(str, Enum):
@@ -34,7 +36,9 @@ class ConflictSeverity(str, Enum):
 class ConsistencyChecker:
     """一致性检查器"""
 
-    def __init__(self, ai_service_url: str | None = None,
+    def __init__(
+        self,
+        ai_service_url: str | None = None,
     ):
         self.ai_service_url = ai_service_url or _default_ai_service_url()
         self.character_profiles: Dict[str, Dict[str, Any]] = {}

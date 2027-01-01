@@ -73,6 +73,7 @@ def _plugin_provider_key(plugin_name: str, provider_name: str, index: int) -> st
     digest = hashlib.sha1(f"{plugin_name}:{provider_name}:{index}".encode("utf-8")).hexdigest()[:6]
     return f"{_PLUGIN_PROVIDER_PREFIX}{plugin_part}_{provider_part}_{digest}"
 
+
 # AI诊断日志
 try:
     from .diagnostic_logger import get_logger

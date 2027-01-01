@@ -9,8 +9,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from shared.api_errors import internal_error as _internal_error
 
-from ..core.config import settings
 from ..core.ai_internal import ai_service_headers
+from ..core.config import settings
 from ..generators.novel_generator import NovelGenerator, NovelType
 
 

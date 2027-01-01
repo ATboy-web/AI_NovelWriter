@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-
 from app.application.revision_patch import apply_revision_edits, parse_revision_edits
 from app.application.writing_stages import GenerateDraft, ReviseDraft, StageDeps
 from app.domain.prose import detail_retention, protected_details, strip_invisible_chars
@@ -62,6 +61,19 @@ class TestRevisionPatchParsing:
         assert parse_revision_edits("{broken") is None
         assert parse_revision_edits('{"edits": [], "extra": 1}') is None
         assert parse_revision_edits('{"other": []}') is None
+
+    def test_non_dict_payloads_rejected(self):
+        """顶层不是对象（数组/数字）⇒ 非补丁协议，回退整章文本路径。"""
+        assert parse_revision_edits("[1, 2, 3]") is None
+        assert parse_revision_edits("42") is None
+
+    def test_edits_not_a_list_rejected(self):
+        assert parse_revision_edits('{"edits": "旧句"}') is None
+        assert parse_revision_edits('{"edits": null}') is None
+
+    def test_non_dict_items_are_dropped(self):
+        raw = json.dumps({"edits": ["不是对象", {"target": "留着。", "replacement": "改了。"}]}, ensure_ascii=False)
+        assert parse_revision_edits(raw) == [("留着。", "改了。")]
 
     def test_invalid_items_are_dropped_but_empty_result_is_list(self):
         raw = json.dumps(

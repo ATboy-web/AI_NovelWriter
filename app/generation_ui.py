@@ -14,14 +14,14 @@ from tkinter import filedialog, scrolledtext, ttk
 from loguru import logger
 
 from app import UIStyle, dialogs
-from app.async_runner import safe_after
-from app.diagnostic_logger import get_logger
-from app.parsing import parse_exp_json, parse_json_response
 
 # 用模块级函数而不是 `self._atomic_write`：后者来自 PersistenceMixin，
 # 依赖 Mixin 组合顺序。单测用 `__new__` 裸造实例时拿不到它，
 # 于是写盘静默失效（AttributeError 被外层 try 吞掉）—— 实测踩过。
 from app.application import SaveChapter, chapter_file_name
+from app.async_runner import safe_after
+from app.diagnostic_logger import get_logger
+from app.parsing import parse_exp_json, parse_json_response
 from app.storage import atomic_write_text
 
 _diag = get_logger()
@@ -1677,7 +1677,6 @@ class GenerationMixin:
                 settings_file = self.current_novel_dir / "memory" / "settings.json"
                 if not settings_file.exists():
                     try:
-                        concept = concept
                         self.agent.generate_settings(meta["genre"], meta["title"], concept)
                         if concept:
                             self._log("[世界观] 已基于用户想法生成世界观")
@@ -1736,7 +1735,6 @@ class GenerationMixin:
                 outline_file = self.current_novel_dir / "outline.json"
                 if not outline_file.exists() or not self.outline:
                     try:
-                        concept = concept
                         real_total = meta.get("total_chapters", meta.get("chapter_count"))
                         # 大题纲分批生成，超过50章先打前站
                         outline_count = min(real_total, 50) if real_total > 10 else real_total
@@ -1777,7 +1775,6 @@ class GenerationMixin:
 
                 if not overall_file.exists() or not stories_file.exists():
                     self._log("自动生成整体大纲和故事大纲...")
-                    concept = concept
                     chapter_outline = self.outline  # 已生成的章节大纲作为上下文
 
                     # 生成整体大纲

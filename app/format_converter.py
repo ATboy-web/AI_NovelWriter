@@ -266,12 +266,12 @@ class FormatConverter:
         except (TypeError, ValueError):  # 内置函数等拿不到签名：按"返回内容"处理
             params = {}
 
-        wants_output_file = any(
-            name in params for name in ("output_file", "output_path", "file_path", "path", "out")
-        )
+        wants_output_file = any(name in params for name in ("output_file", "output_path", "file_path", "path", "out"))
 
         if wants_output_file:
-            accepted = {k: v for k, v in kwargs.items() if k in params or any(p.kind == p.VAR_KEYWORD for p in params.values())}
+            accepted = {
+                k: v for k, v in kwargs.items() if k in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
+            }
             accepted["output_file"] = str(output_file)
             result = handler(**accepted)
             target = Path(result) if isinstance(result, (str, os.PathLike)) and str(result) else output_file

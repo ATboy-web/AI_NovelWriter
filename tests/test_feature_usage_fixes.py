@@ -37,7 +37,6 @@ from app.events import (
 sys.path.insert(0, str(Path(__file__).parent))
 import _source_scan as _scan  # noqa: E402
 
-
 # --------------------------------------------------------------------- 工具函数
 
 

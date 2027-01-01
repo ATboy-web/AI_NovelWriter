@@ -14,14 +14,14 @@ from tkinter import filedialog, scrolledtext, ttk
 from loguru import logger
 
 from app import UIStyle, dialogs
-from app.async_runner import safe_after
-from app.diagnostic_logger import get_logger
-from app.parsing import parse_exp_json, parse_json_response
 
 # 用模块级函数而不是 `self._atomic_write`：后者来自 PersistenceMixin，
 # 依赖 Mixin 组合顺序。单测用 `__new__` 裸造实例时拿不到它，
 # 于是写盘静默失效（AttributeError 被外层 try 吞掉）—— 实测踩过。
 from app.application import SaveChapter, chapter_file_name
+from app.async_runner import safe_after
+from app.diagnostic_logger import get_logger
+from app.parsing import parse_exp_json, parse_json_response
 from app.storage import atomic_write_text
 
 _diag = get_logger()

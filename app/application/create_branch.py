@@ -46,6 +46,7 @@ from app.domain.lineage import (
     last_chapter_number,
 )
 from app.storage import atomic_write_json, read_json_with_backup
+
 from .save_chapter import chapter_file_name
 
 __all__ = ["BranchPlan", "create_branch", "next_branch_id", "validate_checkpoint", "write_branch_meta"]

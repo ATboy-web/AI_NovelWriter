@@ -101,7 +101,7 @@ class TestPluginDiscoverDoesNotExecute:
 
 #: 一个**严格**的 MCP stdio 服务端：没先收到 initialize + initialized 就拒绝工具请求。
 #: 真实的官方 MCP server（filesystem / everything 等）就是这个行为。
-_STRICT_MCP_SERVER = r'''
+_STRICT_MCP_SERVER = r"""
 import json, sys
 
 initialized = False
@@ -138,7 +138,7 @@ for line in sys.stdin:
     if reply is not None:
         sys.stdout.write(json.dumps(reply) + "\n")
         sys.stdout.flush()
-'''
+"""
 
 
 def _stdio_client(tmp_path, script: str):
@@ -449,9 +449,7 @@ class TestReasoningAndUsageFixes:
         start = adapter.parse_stream_chunk(
             'data: {"type":"message_start","message":{"usage":{"input_tokens":120,"output_tokens":0}}}'
         )
-        delta = adapter.parse_stream_chunk(
-            'data: {"type":"message_delta","usage":{"output_tokens":30}}'
-        )
+        delta = adapter.parse_stream_chunk('data: {"type":"message_delta","usage":{"output_tokens":30}}')
         usage = start.usage.merged_with(delta.usage)
 
         assert usage.prompt_tokens == 120
@@ -500,18 +498,18 @@ class TestMobileSecurityBoundaries:
             assert 'android:allowBackup="false"' in text, manifest
 
     def test_network_security_config_only_allows_loopback_cleartext(self):
-        text = (
-            REPO_ROOT / "mobile-app/webview-app/app/src/main/res/xml/network_security_config.xml"
-        ).read_text(encoding="utf-8")
+        text = (REPO_ROOT / "mobile-app/webview-app/app/src/main/res/xml/network_security_config.xml").read_text(
+            encoding="utf-8"
+        )
         assert '<base-config cleartextTrafficPermitted="false">' in text
         assert '<domain-config cleartextTrafficPermitted="true">' in text
         for host in ("localhost", "127.0.0.1", "10.0.2.2"):
             assert f">{host}<" in text
 
     def test_webview_only_loads_local_assets_and_disables_debug_in_release(self):
-        text = (
-            REPO_ROOT / "mobile-app/webview-app/app/src/main/java/com/ainovelwriter/MainActivity.java"
-        ).read_text(encoding="utf-8")
+        text = (REPO_ROOT / "mobile-app/webview-app/app/src/main/java/com/ainovelwriter/MainActivity.java").read_text(
+            encoding="utf-8"
+        )
         assert "s.setAllowFileAccess(false);" in text
         assert "s.setAllowContentAccess(false);" in text
         assert "setAllowUniversalAccessFromFileURLs(false)" in text
@@ -521,9 +519,9 @@ class TestMobileSecurityBoundaries:
         assert "shouldOverrideUrlLoading" in text
 
     def test_native_ai_service_rejects_remote_plain_http(self):
-        text = (
-            REPO_ROOT / "mobile-app/novel-app/app/src/main/java/com/ainovelwriter/service/AIService.kt"
-        ).read_text(encoding="utf-8")
+        text = (REPO_ROOT / "mobile-app/novel-app/app/src/main/java/com/ainovelwriter/service/AIService.kt").read_text(
+            encoding="utf-8"
+        )
         assert 'startsWith("https://")' in text
         assert "远程必须 https://" in text
 
@@ -884,10 +882,9 @@ class TestReviewSelfCheckFixes:
 
     def test_mobile_ai_endpoint_loopback_check_is_exact_host(self):
         """`http://localhost.evil.com` 不能被当成本机而放行明文。"""
-        kt = (
-            REPO_ROOT
-            / "mobile-app/novel-app/app/src/main/java/com/ainovelwriter/service/AIService.kt"
-        ).read_text(encoding="utf-8")
+        kt = (REPO_ROOT / "mobile-app/novel-app/app/src/main/java/com/ainovelwriter/service/AIService.kt").read_text(
+            encoding="utf-8"
+        )
         assert 'startsWith("http://localhost")' not in kt
         assert 'startsWith("http://127.0.0.1")' not in kt
         assert 'startsWith("http://10.0.2.2")' not in kt
@@ -904,8 +901,6 @@ class TestReviewSelfCheckFixes:
         for host in ("localhost", "127.0.0.1", "10.0.2.2"):
             assert f">{host}<" in cfg
 
-        manifest = (
-            REPO_ROOT / "mobile-app/novel-app/app/src/main/AndroidManifest.xml"
-        ).read_text(encoding="utf-8")
+        manifest = (REPO_ROOT / "mobile-app/novel-app/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
         assert 'android:networkSecurityConfig="@xml/network_security_config"' in manifest
         assert 'android:usesCleartextTraffic="false"' in manifest

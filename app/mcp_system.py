@@ -622,9 +622,7 @@ class MCPClient:
         ]
         text = "".join(json.dumps(msg, ensure_ascii=False) + "\n" for msg in steps)
         proc = self._spawn_stdio()
-        stdout, stderr = self._communicate_stdio(
-            proc, text, self._timeout_for("initialize"), "initialize"
-        )
+        stdout, stderr = self._communicate_stdio(proc, text, self._timeout_for("initialize"), "initialize")
         messages = self._extract_messages(stdout)
         if messages:
             return messages[0]

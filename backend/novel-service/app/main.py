@@ -18,12 +18,6 @@ from .api.routes import router as api_router
 from .core.config import settings
 from .generators.novel_generator import NovelGeneratorFactory, NovelType
 
-
-def _default_ai_service_url() -> str:
-    """默认 AI 服务地址：优先读配置 AI_SERVICE_URL（容器内为 http://ai-service:8001）。"""
-    return settings.AI_SERVICE_URL or "http://localhost:8001"
-
-
 # 导入中间件
 from .middleware import (
     AuthMiddleware,
@@ -42,6 +36,12 @@ try:
 except ImportError:
     HAS_NEW_FEATURES = False
     new_features_router = None
+
+
+def _default_ai_service_url() -> str:
+    """默认 AI 服务地址：优先读配置 AI_SERVICE_URL（容器内为 http://ai-service:8001）。"""
+    return settings.AI_SERVICE_URL or "http://localhost:8001"
+
 
 # 创建FastAPI应用
 app = FastAPI(

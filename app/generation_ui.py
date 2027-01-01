@@ -1677,7 +1677,6 @@ class GenerationMixin:
                 settings_file = self.current_novel_dir / "memory" / "settings.json"
                 if not settings_file.exists():
                     try:
-                        concept = concept
                         self.agent.generate_settings(meta["genre"], meta["title"], concept)
                         if concept:
                             self._log("[世界观] 已基于用户想法生成世界观")
@@ -1736,7 +1735,6 @@ class GenerationMixin:
                 outline_file = self.current_novel_dir / "outline.json"
                 if not outline_file.exists() or not self.outline:
                     try:
-                        concept = concept
                         real_total = meta.get("total_chapters", meta.get("chapter_count"))
                         # 大题纲分批生成，超过50章先打前站
                         outline_count = min(real_total, 50) if real_total > 10 else real_total
@@ -1777,7 +1775,6 @@ class GenerationMixin:
 
                 if not overall_file.exists() or not stories_file.exists():
                     self._log("自动生成整体大纲和故事大纲...")
-                    concept = concept
                     chapter_outline = self.outline  # 已生成的章节大纲作为上下文
 
                     # 生成整体大纲

@@ -280,7 +280,18 @@ class AIClient:
         # --- 小米 MiMo
         "mimo-v2.5-pro": "mimo-v2.5",
         "mimo-v2.5": None,
+        # --- 七牛云：免费池全活动共享限流（free_campaign_global_limit）随时可能关门，
+        # 失败时自动落到同平台的低价付费模型兜底，避免整条自动创作被一条 429 打断
+        "qiniu/conatus-free": "deepseek/deepseek-v4.1-flash-1214",
     }
+
+    #: 七牛免费模型全局限流（`free_campaign_global_limit`）专用的长退避序列（秒）。
+    #: 全活动共享闸门通常要等数十秒才重开，通用 2/4/8s 基本是白等。
+    FREE_LIMIT_BACKOFF = (15.0, 30.0, 60.0)
+
+    #: 全局限流后主模型的冷却时长（秒）：降级成功后的这段时间里，
+    #: 后续调用直接走备用模型，不再每次都先白等一轮 15/30/60s 退避。
+    MODEL_COOLDOWN_SECONDS = 300.0
 
     def __init__(self, config: AppConfig):
         self.config = config
@@ -290,6 +301,10 @@ class AIClient:
         self.metrics = AIMetrics()
         #: 余额结果缓存（60s），避免频繁请求触发限流
         self._balance_cache = BalanceCache()
+        #: 模型级全局限流冷却表：{模型名: 冷却截止的 monotonic 时间}。
+        #: 免费模型触发 `free_campaign_global_limit` 并成功切到备用模型后写入，
+        #: 冷却期内后续调用直接走备用模型，不再每次都先白等 105s 退避。
+        self._model_cooldown: Dict[str, float] = {}
         self._init_client()
 
     @staticmethod
@@ -949,6 +964,24 @@ class AIClient:
 
         provider = self.config.get("api_provider", "ollama")
         model = self.config.get("model", "qwen2.5:14b")
+
+        # 全局限流冷却：主模型刚被免费池闸门（free_campaign_global_limit）挡住、
+        # 且备用模型已经兜底成功时，冷却期内直接走备用模型 ——
+        # 否则每次调用都要先白等一轮 15/30/60s 退避才切过去，自动创作会被拖垮。
+        configured_model = model
+        cooldown_until = self._model_cooldown.get(model)
+        if cooldown_until is not None:
+            remaining = cooldown_until - time.monotonic()
+            if remaining > 0:
+                fallback_model = self.FALLBACK_CHAIN.get(model)
+                if fallback_model:
+                    self._log(
+                        f"[限流冷却] {model} 冷却中（剩余 {remaining:.0f}s），本次直接改用备用模型 {fallback_model}"
+                    )
+                    model = fallback_model
+            else:
+                self._model_cooldown.pop(model, None)
+
         # 修 P9 同类缺陷：这两项设置页一直在写、配置里也一直有，但 v2 的两个入口
         # 都把它们硬编码成 4096 / 0.8 —— 用户"改了温度和输出上限却毫无变化"。
         max_tokens = kwargs.get("max_tokens", self._cfg_int("max_tokens", 4096))
@@ -1098,6 +1131,7 @@ class AIClient:
             if fallback_model:
                 self._log(f"模型降级: {model} -> {fallback_model}")
                 # 不修改持久化配置，只在本次请求中使用降级模型
+                failed_model = model
                 model = fallback_model
                 # 降级只做一次，不递归。provider 仍传用户配置值，
                 # 由 _resolve_endpoint 按降级后的模型名重新判定归属。
@@ -1117,11 +1151,23 @@ class AIClient:
                     )
                     latency = time.time() - start
                     self.metrics.record(latency)
+                    # 主模型确实是被全局限流挡住、且备用模型兜底成功 ⇒
+                    # 让主模型进入冷却期，后续调用直接走备用，不再反复白等退避。
+                    if rate_limit_message and failed_model == configured_model:
+                        self._model_cooldown[failed_model] = time.monotonic() + self.MODEL_COOLDOWN_SECONDS
+                        self._log(
+                            f"[限流冷却] {failed_model} 冷却 {self.MODEL_COOLDOWN_SECONDS:.0f}s，"
+                            f"期间直接使用备用模型 {model}"
+                        )
                     return result
                 except Exception as fallback_error:
                     # 降级模型也失败，记录并抛出原始错误（保留完整错误链）
                     self._log(f"降级模型 {model} 也失败: {fallback_error}")
                     self.metrics.record(time.time() - start, error=True)
+                    if rate_limit_message:
+                        # 主模型全局限流 + 备用模型也挂了：给出可照做的中文提示，
+                        # 而不是一段只有 'Client error 429' 的原始 httpx 文案
+                        raise Exception(f"{rate_limit_message}（备用模型 {model} 也失败：{fallback_error}）") from e
                     raise e from fallback_error  # 保留完整错误链
 
             if rate_limit_message:
@@ -1215,14 +1261,26 @@ class AIClient:
                 return adapter.parse_response(response.json())
             except Exception as exc:  # noqa: BLE001 - 需按类型分流
                 status = getattr(getattr(exc, "response", None), "status_code", None)
-                if attempt < max_retries and adapter.is_transient(exc):
-                    detail = f", HTTP {status}" if status else ""
-                    self._log(
-                        f"[重试] 瞬时故障（{type(exc).__name__}{detail}），"
-                        f"{delay:.0f}s 后重试 ({attempt + 1}/{max_retries})"
-                    )
-                    time.sleep(delay)
-                    delay = min(delay * 2, 30.0)
+                # 七牛免费池全活动共享闸门：429 且错误码为 free_campaign_global_limit。
+                # 这类限流要等数十秒才可能重开，不能按通用的 2/4/8s 退避（基本白等）。
+                free_limit = status == 429 and self._response_error_code(exc) == "free_campaign_global_limit"
+                if attempt < max_retries and (free_limit or adapter.is_transient(exc)):
+                    if free_limit:
+                        steps = self.FREE_LIMIT_BACKOFF
+                        wait = steps[min(attempt, len(steps) - 1)] if steps else delay
+                        self._log(
+                            f"[重试] 免费模型全局限流（free_campaign_global_limit），"
+                            f"{wait:.0f}s 后重试 ({attempt + 1}/{max_retries})"
+                        )
+                    else:
+                        wait = delay
+                        detail = f", HTTP {status}" if status else ""
+                        self._log(
+                            f"[重试] 瞬时故障（{type(exc).__name__}{detail}），"
+                            f"{wait:.0f}s 后重试 ({attempt + 1}/{max_retries})"
+                        )
+                        delay = min(delay * 2, 30.0)
+                    time.sleep(wait)
                     continue
                 raise
 

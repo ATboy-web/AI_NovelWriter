@@ -8,9 +8,9 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 171 |
-| 依赖边数 | 527 |
-| 其中函数内延迟导入 | 109 |
+| 内部模块数 | 172 |
+| 依赖边数 | 530 |
+| 其中函数内延迟导入 | 110 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
 
@@ -65,7 +65,7 @@
 | `ui.panels.base` | 13 |
 | `parsing` | 12 |
 | `application` | 9 |
-| `diagnostic_logger` | 8 |
+| `diagnostic_logger` | 9 |
 | `text_stats` | 8 |
 | `config` | 7 |
 | `domain.lineage` | 7 |
@@ -107,6 +107,7 @@
 | `adapters.file_lineage` | 🔴`storage` |
 | `adapters.path_probe` | — |
 | `agent_orchestrator` | 🔴`ai_client`, 🔴`token_estimator` |
+| `agent_types` | 🔴`application.tool_policy`, ⚪`diagnostic_logger` |
 | `ai_client` | 🔴`config`, ⚪`diagnostic_logger`, ⚪`performance_monitor`, ⚪`plugin_system`, 🔴`prompt_library`, 🔴`providers`, 🔴`token_estimator`, 🔴`usage_tracker` |
 | `ai_settings_ui` | 🔴`app`, ⚪`ai_client`, ⚪`async_runner`, 🔴`config`, 🔴`dialogs`, 🔴`providers` |
 | `application` | — |
@@ -192,7 +193,7 @@
 | `navigation` | — |
 | `note_manager` | 🔴`config`, 🔴`storage` |
 | `note_ui` | 🔴`app`, 🔴`dialogs` |
-| `novel_agent` | 🔴`agent_orchestrator`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, ⚪`application.consistency_policy`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`consistency`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, ⚪`novel_store`, 🔴`parsing`, ⚪`plugin_system`, ⚪`prompt_library`, ⚪`scene_detector`, 🔴`text_stats`, 🔴`usage_tracker`, ⚪`writing_skills` |
+| `novel_agent` | 🔴`agent_orchestrator`, 🔴`agent_types`, 🔴`ai_client`, 🔴`application.build_context`, 🔴`application.character_progression`, 🔴`application.collaboration`, ⚪`application.consistency_policy`, 🔴`application.generate_characters`, 🔴`application.long_chapter`, 🔴`application.phase_timer`, 🔴`application.prose_check`, 🔴`application.review_policy`, 🔴`application.tool_governance`, 🔴`application.tool_policy`, 🔴`application.writing_stages`, 🔴`config`, ⚪`consistency`, ⚪`diagnostic_logger`, 🔴`domain.plot`, 🔴`domain.prose`, ⚪`mcp_system`, 🔴`memory_manager`, ⚪`novel_store`, 🔴`parsing`, ⚪`plugin_system`, ⚪`prompt_library`, ⚪`scene_detector`, 🔴`text_stats`, 🔴`usage_tracker`, ⚪`writing_skills` |
 | `novel_store` | 🔴`events`, 🔴`storage` |
 | `novel_synopsis_ui` | 🔴`app`, 🔴`async_runner`, 🔴`dialogs` |
 | `novel_toolkit` | 🔴`storage` |

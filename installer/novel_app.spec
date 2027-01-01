@@ -24,6 +24,8 @@ a = Analysis(
         'app.note_manager',
         'app.fullscreen_writer',
         'app.novel_agent',
+        # 拆分批次 5a：从 novel_agent 平移出的领域类型与工具协议（novel_agent 静态 import）
+        'app.agent_types',
         'app.reading_manager',
         'app.ui_style',
         # v3.4 主题系统：theme_system 由 ui_style 静态 import；

@@ -8,8 +8,8 @@
 
 | 指标 | 值 |
 |---|---|
-| 内部模块数 | 161 |
-| 依赖边数 | 489 |
+| 内部模块数 | 162 |
+| 依赖边数 | 490 |
 | 其中函数内延迟导入 | 103 |
 | 循环依赖环数 | 2（**会真炸的：0**） |
 | 语法错误文件 | 0 |
@@ -107,7 +107,7 @@
 | `adapters.file_lineage` | 🔴`storage` |
 | `adapters.path_probe` | — |
 | `agent_orchestrator` | 🔴`ai_client`, 🔴`token_estimator` |
-| `ai_client` | 🔴`config`, ⚪`diagnostic_logger`, ⚪`performance_monitor`, ⚪`plugin_system`, 🔴`prompt_library`, 🔴`providers`, 🔴`token_estimator`, 🔴`usage_tracker` |
+| `ai_client` | 🔴`config`, ⚪`diagnostic_logger`, ⚪`performance_monitor`, ⚪`plugin_system`, 🔴`prompt_library`, 🔴`providers`, 🔴`request_throttle`, 🔴`token_estimator`, 🔴`usage_tracker` |
 | `ai_settings_ui` | 🔴`app`, ⚪`ai_client`, ⚪`async_runner`, 🔴`config`, 🔴`dialogs`, 🔴`providers` |
 | `application` | — |
 | `application.build_context` | ⚪`application.chapter_state`, ⚪`application.foreshadow_ledger`, 🔴`domain.plot`, ⚪`skill_library`, 🔴`token_estimator`, ⚪`writing_presets`, ⚪`writing_skills` |
@@ -209,6 +209,7 @@
 | `providers.registry` | 🔴`providers.anthropic`, 🔴`providers.base`, 🔴`providers.ollama`, 🔴`providers.openai_compat`, 🔴`providers.reasoning` |
 | `reader_ui` | 🔴`app`, 🔴`dialogs` |
 | `reading_manager` | 🔴`config`, 🔴`storage` |
+| `request_throttle` | — |
 | `review_store` | 🔴`domain.review_dimensions`, 🔴`storage`, ⚪`writing_presets` |
 | `rework` | 🔴`application`, 🔴`domain.rework`, ⚪`parsing`, ⚪`review_store`, 🔴`storage`, 🔴`text_stats`, ⚪`writing_presets` |
 | `scene_detector` | — |

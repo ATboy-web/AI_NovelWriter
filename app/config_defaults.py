@@ -37,6 +37,11 @@ DEFAULT_CONFIG = {
     "timeout": 600.0,
     "connect_timeout": 10.0,
     "max_retries": 3,
+    # 并发控制（2027-01，适配七牛等限流平台）：
+    # `max_concurrency` 同时允许在飞的请求数（0=不限制；默认 1=串行，最稳）
+    # `request_interval` 相邻请求的最小间隔秒数（0=不间隔），用于压低 RPM/TPM
+    "max_concurrency": 1,
+    "request_interval": 0.0,
     "balance_url": "",
     "balance_total_path": "",
     "balance_currency_path": "",

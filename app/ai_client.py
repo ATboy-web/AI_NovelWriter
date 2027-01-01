@@ -45,6 +45,7 @@ from .providers import (
     parse_tags,
     parse_version,
 )
+from .request_throttle import get_request_throttle
 from .token_estimator import estimate_messages_tokens, estimate_tokens
 from .usage_tracker import usage_tracker
 
@@ -402,6 +403,19 @@ class AIClient:
 
     def _cfg_int(self, key: str, default: int) -> int:
         return int(self._cfg_float(key, default))
+
+    def _request_limits(self) -> tuple:
+        """读取并发控制配置：`(最大并发数, 最小请求间隔秒)`。
+
+        - `max_concurrency`：同时允许在飞的请求数；`0` = 不限制（默认 1 = 串行）
+        - `request_interval`：相邻请求的最小间隔（秒）；`0` = 不间隔
+
+        每次请求前现场读取，用户在设置里改完保存即生效（`AIClient` 重建前后都有效）。
+        非法/缺失值回落到默认值，绝不因为配置脏了而让请求失败。
+        """
+        max_concurrency = max(0, self._cfg_int("max_concurrency", 1))
+        min_interval = max(0.0, self._cfg_float("request_interval", 0.0))
+        return max_concurrency, min_interval
 
     # ============================================================ S7 端点校验
 
@@ -894,7 +908,35 @@ class AIClient:
             429: "请求过于频繁（429）：稍后重试，或检查配额",
         }
         hint = hints.get(status) or (f"服务端错误（{status}）" if status >= 500 else f"HTTP {status}")
+        if status == 429 and "free_campaign_global_limit" in (detail or ""):
+            # 七牛 Conatus 免费模型：整个活动池的全局闸门，不是本账号配额问题
+            hint = (
+                "七牛云 Conatus 免费模型全局限流（free_campaign_global_limit）："
+                "免费活动池已满，请改用付费模型或稍后再试"
+            )
         return f"{hint}；响应：{detail}" if detail else hint
+
+    @staticmethod
+    def _response_error_code(exc: BaseException) -> str:
+        """从 HTTP 错误响应体里取 `error.code`（七牛等网关用它区分限流类型）。
+
+        只读不抛：响应体可能是 HTML/空/已被消费，取不到一律返回空串。
+        """
+        response = getattr(exc, "response", None)
+        if response is None:
+            return ""
+        try:
+            data = response.json()
+        except Exception:  # noqa: BLE001 - 非 JSON 响应体
+            return ""
+        if not isinstance(data, dict):
+            return ""
+        error = data.get("error")
+        if isinstance(error, dict):
+            code = error.get("code")
+            if isinstance(code, str):
+                return code
+        return ""
 
     # ============================================================ 主入口: chat
 
@@ -1011,6 +1053,7 @@ class AIClient:
 
             # 检查是否为认证错误（不可重试）
             is_auth_error = False
+            rate_limit_message = ""
             if hasattr(e, "response") and hasattr(e.response, "status_code"):
                 status = e.response.status_code
                 if status == 401:
@@ -1026,7 +1069,16 @@ class AIClient:
                         f" provider={provider}, model={model}"
                     )
                 elif status == 429:
-                    self._log("[错误] API请求过于频繁 (429) - 请稍后重试。")
+                    if self._response_error_code(e) == "free_campaign_global_limit":
+                        # 七牛 Conatus 免费模型：整个活动免费池的全局闸门打满，
+                        # 与用户账号的 RPM/TPM/额度都无关；重试/等一会都可能无效
+                        rate_limit_message = (
+                            "七牛云 Conatus 免费模型当前全局限流（free_campaign_global_limit）："
+                            "免费活动池已满，请改用付费模型（如 deepseek/deepseek-v4.1-flash-1214）或稍后再试。"
+                        )
+                        self._log(f"[错误] API请求过于频繁 (429) - {rate_limit_message}")
+                    else:
+                        self._log("[错误] API请求过于频繁 (429) - 请稍后重试。")
 
             # 🔍 失败日志
             if _diag_logger:
@@ -1072,6 +1124,9 @@ class AIClient:
                     self.metrics.record(time.time() - start, error=True)
                     raise e from fallback_error  # 保留完整错误链
 
+            if rate_limit_message:
+                # 给界面一个能照做的报错（原始 httpx 文案只有 'Client error 429 ...'）
+                raise Exception(rate_limit_message) from e
             raise
 
     def _invoke_chat(
@@ -1141,17 +1196,21 @@ class AIClient:
         url = spec.resolved_url(base)
         max_retries = max(0, self._cfg_int("max_retries", 3))
         delay = 2.0
+        max_concurrency, min_interval = self._request_limits()
 
         for attempt in range(max_retries + 1):
             try:
                 prepared = adapter.build_request(request)
                 headers = self._merged_headers(adapter, spec, api_key, prepared)
-                response = self.client.post(
-                    url,
-                    json=prepared.json_body,
-                    headers=headers,
-                    timeout=self._httpx_timeout(spec),
-                )
+                # 并发/间隔闸门只包住「这一次 HTTP 调用」：重试的 sleep 在闸门外，
+                # 退避等待期间不占名额，避免把所有其他任务饿死。
+                with get_request_throttle().slot(max_concurrency, min_interval):
+                    response = self.client.post(
+                        url,
+                        json=prepared.json_body,
+                        headers=headers,
+                        timeout=self._httpx_timeout(spec),
+                    )
                 response.raise_for_status()
                 return adapter.parse_response(response.json())
             except Exception as exc:  # noqa: BLE001 - 需按类型分流
@@ -1348,38 +1407,41 @@ class AIClient:
         pieces: list = []
         usage: Optional[UsageData] = None
         started = time.time()
+        max_concurrency, min_interval = self._request_limits()
 
         try:
-            with self.client.stream(
-                prepared.method,
-                url,
-                json=prepared.json_body,
-                headers=headers,
-                timeout=self._httpx_timeout(spec),
-            ) as response:
-                response.raise_for_status()
-                for line in response.iter_lines():
-                    if not line:
-                        continue
-                    try:
-                        delta = adapter.parse_stream_chunk(line)
-                    except Exception as exc:  # noqa: BLE001
-                        if _diag_logger:
-                            _diag_logger.log("API_CALL", "stream_chunk_parse_error", error=exc)
-                        continue
-                    if delta is None:
-                        continue
-                    if delta.text:
-                        pieces.append(delta.text)
-                        if callback:
-                            callback(delta.text)
-                    if delta.usage is not None and delta.usage.total_tokens > 0:
-                        # #12：按字段合并，而不是后一条整条覆盖前一条。
-                        # Anthropic 的 input_tokens 在 message_start、output_tokens
-                        # 在 message_delta —— 整条替换会把 prompt_tokens 清零。
-                        usage = delta.usage if usage is None else usage.merged_with(delta.usage)
-                    if delta.done:
-                        break
+            # 与 `_send` 共用同一把进程级闸门：流式请求在整个流读完前占一个名额
+            with get_request_throttle().slot(max_concurrency, min_interval):
+                with self.client.stream(
+                    prepared.method,
+                    url,
+                    json=prepared.json_body,
+                    headers=headers,
+                    timeout=self._httpx_timeout(spec),
+                ) as response:
+                    response.raise_for_status()
+                    for line in response.iter_lines():
+                        if not line:
+                            continue
+                        try:
+                            delta = adapter.parse_stream_chunk(line)
+                        except Exception as exc:  # noqa: BLE001
+                            if _diag_logger:
+                                _diag_logger.log("API_CALL", "stream_chunk_parse_error", error=exc)
+                            continue
+                        if delta is None:
+                            continue
+                        if delta.text:
+                            pieces.append(delta.text)
+                            if callback:
+                                callback(delta.text)
+                        if delta.usage is not None and delta.usage.total_tokens > 0:
+                            # #12：按字段合并，而不是后一条整条覆盖前一条。
+                            # Anthropic 的 input_tokens 在 message_start、output_tokens
+                            # 在 message_delta —— 整条替换会把 prompt_tokens 清零。
+                            usage = delta.usage if usage is None else usage.merged_with(delta.usage)
+                        if delta.done:
+                            break
         except Exception:
             self._observe_call(spec.key, request.model, (time.time() - started) * 1000.0, ok=False)
             raise
@@ -1407,6 +1469,15 @@ class AIClient:
         if str(provider or "").startswith(_PLUGIN_PROVIDER_PREFIX):
             return provider
         model_lower = model.lower()
+
+        # 聚合平台：模型 id 带厂商前缀（如七牛 `deepseek/deepseek-v4.1-flash-1214`、
+        # `qiniu/conatus-free`）。这是平台命名空间，不能按子串改判给原厂 ——
+        # 否则会把七牛的 Key 发到 api.deepseek.com。带 `/` 的模型名一律尊重配置的 provider。
+        if "/" in model:
+            return provider
+        # 七牛同时代理各家的无前缀模型名（如 `deepseek-v3`、`qwen3-max`），同样不能改判
+        if provider == "qiniu":
+            return provider
 
         # GLM系列（智谱）
         if model_lower.startswith("glm"):

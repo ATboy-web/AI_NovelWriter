@@ -123,6 +123,8 @@ class _AIForm:
     timeout_var: Any
     connect_var: Any
     retries_var: Any
+    max_concurrency_var: Any
+    interval_var: Any
     # 余额
     bal_state: Any
     bal_url_entry: Any
@@ -355,6 +357,18 @@ class AISettingsMixin:
         f.retries_var = tk.StringVar()
         ttk.Spinbox(net_box, from_=0, to=10, textvariable=f.retries_var, width=12).pack(anchor=tk.W, padx=20, pady=2)
 
+        # 并发控制（2027-01）：七牛等平台 429 多来自并发/速率限制而非额度耗尽，
+        # 允许用户手动限流后再逐步加压，观察从哪个并发开始出现 429。
+        _label(net_box, "最大并发请求数（1 = 串行排队；0 = 不限制）—— 同时在飞的请求上限")
+        f.max_concurrency_var = tk.StringVar()
+        ttk.Spinbox(net_box, from_=0, to=32, textvariable=f.max_concurrency_var, width=12).pack(
+            anchor=tk.W, padx=20, pady=2
+        )
+
+        _label(net_box, "请求最小间隔（秒，0 = 不间隔）—— 相邻两次请求之间的最短等待，用于压低 RPM/TPM")
+        f.interval_var = tk.StringVar()
+        ttk.Entry(net_box, textvariable=f.interval_var, width=12).pack(anchor=tk.W, padx=20, pady=2)
+
     def _ai_build_balance_section(self, f: "_AIForm", parent) -> None:
         bal_box = ttk.LabelFrame(parent, text="余额查询")
         bal_box.pack(fill=tk.X, padx=20, pady=6)
@@ -512,6 +526,8 @@ class AISettingsMixin:
         f.timeout_var.set(str(prof.get("timeout", 600.0)))
         f.connect_var.set(str(prof.get("connect_timeout", 10.0)))
         f.retries_var.set(str(prof.get("max_retries", 3)))
+        f.max_concurrency_var.set(str(prof.get("max_concurrency", 1)))
+        f.interval_var.set(str(prof.get("request_interval", 0.0)))
         for entry, key in (
             (f.bal_url_entry, "balance_url"),
             (f.bal_total_entry, "balance_total_path"),
@@ -625,6 +641,8 @@ class AISettingsMixin:
             ("timeout", f.timeout_var.get().strip()),
             ("connect_timeout", f.connect_var.get().strip()),
             ("max_retries", f.retries_var.get().strip()),
+            ("max_concurrency", f.max_concurrency_var.get().strip()),
+            ("request_interval", f.interval_var.get().strip()),
             ("balance_url", f.bal_url_entry.get().strip()),
             ("balance_total_path", f.bal_total_entry.get().strip()),
             ("balance_currency_path", f.bal_cur_entry.get().strip()),

@@ -172,6 +172,40 @@ DEFAULT_SPECS: tuple[ProviderSpec, ...] = (
         canonical_order=50,
         note="国内外双币种计价；官方只有文本/ASR/TTS，无文生图接口",
     ),
+    # ------------------------------------------------------------ 七牛云（聚合平台）
+    ProviderSpec(
+        key="qiniu",
+        name="七牛云 AI",
+        base_url="https://api.qnaigc.com/v1",
+        default_model="deepseek/deepseek-v4.1-flash-1214",
+        models=(
+            "deepseek/deepseek-v4.1-flash-1214",
+            "qiniu/conatus-free",
+            "deepseek/deepseek-v4.1-flash",
+            "deepseek/deepseek-v4-flash",
+            "deepseek/deepseek-v4-pro",
+            "z-ai/glm-5.3",
+            "z-ai/glm-5.3-flash",
+            "qwen/qwen3.8-max",
+            "qwen/qwen3.7-flash",
+            "moonshotai/kimi-k3",
+            "minimax/minimax-m4",
+            "bytedance/doubao-seed-2-2-turbo",
+            "tencent/hy4.1-flash",
+        ),
+        auth=AuthStyle.BEARER,
+        chat_path="/chat/completions",
+        base_url_includes_v1=True,
+        supports=_caps(thinking=True, json_mode=True),
+        # 七牛的开启/关闭思考按模型族区分（qwen* 用 enable_thinking，其余用 thinking）→ 专属风格
+        thinking_style="qiniu",
+        canonical_order=55,
+        note=(
+            "七牛云 AI 大模型推理（OpenAI 兼容，BaseURL https://api.qnaigc.com/v1）；"
+            "模型 id 通常带厂商前缀（deepseek/…、qwen/…）。qiniu/conatus-free 为限时免费模型，"
+            "免费池全活动共享，429 多为 free_campaign_global_limit（请改用付费模型或稍后再试）"
+        ),
+    ),
     ProviderSpec(
         key="dashscope",
         name="阿里云百炼 (兼容模式)",

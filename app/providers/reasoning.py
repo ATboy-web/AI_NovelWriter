@@ -10,6 +10,7 @@
 | `glm` | 智谱 GLM | `thinking={"type":"enabled"}`；`reasoning_effort` 仅 5.2/5.1 支持；思考时 `temperature` **强制 1.0** |
 | `qwen` | 通义千问 | `enable_thinking=True` + `thinking_budget`（默认取 max_tokens 的一半） |
 | `kimi` | Kimi | `thinking={"type":"enabled","keep":"all"}`；思考时移除 `temperature`；`k2.7` **不接受** thinking 参数 |
+| `qiniu` | 七牛云 AI | 按模型族分流：`qwen*` 用 `enable_thinking` + `thinking_budget`；其余（`deepseek/…`、`qiniu/conatus-free` 等）用 `thinking={"type": …}`（实测七牛默认开启思考，必须显式 disabled） |
 | `""` | openai 等 | 无思考模式（即使 UI 打开也不发送未定义字段） |
 
 ⚠️ 关键约定：**小于 1000 max_tokens 时一律关闭思考** —— 否则思考过程会把
@@ -136,11 +137,45 @@ def _disable_kimi(body: dict, req: ChatRequest) -> None:
     body.pop("reasoning_effort", None)
 
 
+# ---------------------------------------------------------------- 七牛云（聚合平台）
+
+#: 2027-01 实测（api.qnaigc.com）：
+#: - `qiniu/conatus-free` 与 `deepseek/deepseek-v4.1-flash-1214` **省略 thinking 字段时默认开启思考**，
+#:   16 token 预算全被 `reasoning_content` 吃光、`content` 为空；只有显式
+#:   `thinking={"type":"disabled"}` 才会直接出正文；
+#: - `qwen/qwen3.7-max` 不认 `thinking` 字段（传 disabled 仍在思考），只认
+#:   `enable_thinking=false`（`reasoning_len=0`）。
+#: 因此七牛不能照搬 deepseek 或 qwen 的单一样板，必须按模型族分支。
+
+
+def _qiniu_is_qwen(model: str) -> bool:
+    return "qwen" in (model or "").lower()
+
+
+def _style_qiniu(body: dict, req: ChatRequest) -> None:
+    if _qiniu_is_qwen(req.model):
+        body["enable_thinking"] = True
+        body["thinking_budget"] = req.max_tokens // 2
+    else:
+        # 不附带 reasoning_effort：七牛文档只声明 thinking 开关（各模型对 effort 支持不一）
+        body["thinking"] = {"type": "enabled"}
+
+
+def _disable_qiniu(body: dict, req: ChatRequest) -> None:
+    if _qiniu_is_qwen(req.model):
+        body["enable_thinking"] = False
+        body.pop("thinking_budget", None)
+    else:
+        body["thinking"] = {"type": "disabled"}
+        body.pop("reasoning_effort", None)
+
+
 THINKING_STYLES = {
     "deepseek": _style_deepseek,
     "glm": _style_glm,
     "qwen": _style_qwen,
     "kimi": _style_kimi,
+    "qiniu": _style_qiniu,
 }
 
 
@@ -151,6 +186,7 @@ THINKING_DISABLERS = {
     "glm": _disable_glm,
     "qwen": _disable_qwen,
     "kimi": _disable_kimi,
+    "qiniu": _disable_qiniu,
 }
 
 

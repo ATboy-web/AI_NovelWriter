@@ -87,6 +87,9 @@ AI_PROFILE_FIELDS = (
     "timeout",
     "connect_timeout",
     "max_retries",
+    # 并发控制（2027-01）：同时最多几个请求在飞 / 相邻请求最小间隔秒数
+    "max_concurrency",
+    "request_interval",
     "balance_url",
     "balance_total_path",
     "balance_currency_path",
@@ -110,6 +113,8 @@ AI_PROFILE_LABELS: Dict[str, str] = {
     "timeout": "读取超时（秒）",
     "connect_timeout": "连接超时（秒）",
     "max_retries": "瞬时故障重试次数",
+    "max_concurrency": "最大并发请求数（0=不限制）",
+    "request_interval": "请求最小间隔（秒）",
     "balance_url": "余额接口地址（可选）",
     "balance_total_path": "余额字段路径（可选）",
     "balance_currency_path": "币种字段路径（可选）",
@@ -123,6 +128,8 @@ PROFILE_FIELD_RANGES: Dict[str, tuple] = {
     "timeout": (5.0, 7200.0),
     "connect_timeout": (1.0, 300.0),
     "max_retries": (0, 10),
+    "max_concurrency": (0, 32),
+    "request_interval": (0.0, 120.0),
 }
 
 #: 思考强度的合法取值（各家 API 的并集；registry 里的 adapter 会各自裁剪）
@@ -203,7 +210,7 @@ def _coerce_profile_field(key: str, value: Any) -> Any:
         number = float(value)
     except (TypeError, ValueError):
         raise ValueError(f"需要数字，得到 {value!r}") from None
-    if key in ("max_tokens", "context_window", "max_retries"):
+    if key in ("max_tokens", "context_window", "max_retries", "max_concurrency"):
         number = int(number)
     if lo_hi is not None and not (lo_hi[0] <= number <= lo_hi[1]):
         raise ValueError(f"需在 {lo_hi[0]} ~ {lo_hi[1]} 之间，得到 {number}")

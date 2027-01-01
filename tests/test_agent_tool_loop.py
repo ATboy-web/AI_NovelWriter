@@ -22,6 +22,7 @@ from app.application.tool_loop import (  # noqa: E402
     MAX_CALLS_PER_ROUND,
     MAX_RESULT_CHARS,
     MAX_TOOL_ROUNDS_PER_TURN,
+    chat_with_tools,
     execute_tool_calls,
     format_tools_section,
     parse_tool_calls,
@@ -96,6 +97,21 @@ class TestFormatToolsSection:
         assert "bad name" not in text
         assert "最多连续 3 轮" in text
 
+    def test_malformed_input_schema_is_tolerated(self):
+        """`input_schema` 不是 dict / properties 的键不是字符串 ⇒ 不崩，只是参数列表为空或跳过坏键。"""
+        text = format_tools_section(
+            [
+                {"name": "get_outline", "description": "坏 schema", "input_schema": "不是对象"},
+                {
+                    "name": "get_characters",
+                    "description": "混合键",
+                    "input_schema": {"properties": {"name": {}, 1: {}, "": {}}},
+                },
+            ]
+        )
+        assert "- get_outline()：坏 schema" in text
+        assert "- get_characters(name)：混合键" in text
+
     def test_tool_table_comes_from_available_tools_after_capability_filter(self):
         """真正注入的是 `available_tools()` 的结果：不存在未启用能力的工具。"""
         from app.novel_agent import NovelAgent, Tool, ToolRegistry
@@ -155,6 +171,17 @@ class TestParseToolCalls:
         assert parse_tool_calls(None) == []
         assert parse_tool_calls(123) == []
 
+    def test_json_array_and_reason_only_payloads_are_rejected(self):
+        """顶层是数组 / 只有 reason 没有 tool_calls ⇒ 不是工具指令，返回空。"""
+        assert parse_tool_calls("[1, 2, 3]") == []
+        assert parse_tool_calls("[]") == []
+        assert parse_tool_calls('{"reason": "只是想说明一下"}') == []
+
+    def test_tool_calls_field_not_a_list_returns_empty(self):
+        """`tool_calls` 不是列表（如字符串 / null）⇒ 归一化后为空。"""
+        assert parse_tool_calls('{"tool_calls": "get_outline"}') == []
+        assert parse_tool_calls('{"tool_calls": null}') == []
+
 
 class TestExecuteToolCalls:
     def test_executes_and_renders_results(self):
@@ -184,6 +211,97 @@ class TestExecuteToolCalls:
         )
         assert "已截断" in lines[0]
         assert len(lines[0]) < MAX_RESULT_CHARS + 400
+
+    def test_non_serializable_result_falls_back_to_str(self):
+        """结果里有 json 无法序列化的对象（如自定义对象 / NaN）时退回 `str()`，不能抛错。"""
+        lines, _ = execute_tool_calls(
+            [{"name": "get_outline", "arguments": {}}],
+            lambda _n, **_k: {"ok": float("nan"), "obj": object()},
+        )
+        assert lines and "get_outline" in lines[0]
+
+    def test_non_serializable_arguments_fall_back_to_str(self):
+        """arguments 里有不可 JSON 序列化的值时，渲染行退回 `str()` 而不是抛错。"""
+        lines, records = execute_tool_calls(
+            [{"name": "get_outline", "arguments": {"obj": object()}}],
+            lambda _n, **_k: {"success": True},
+        )
+        assert lines and "get_outline" in lines[0]
+        assert records[0]["arguments"]["obj"] is not None
+
+    def test_empty_calls_and_non_dict_entries(self):
+        """空列表 / 非 dict 条目：不执行任何调用，返回空结果。"""
+        lines, records = execute_tool_calls([], lambda _n, **_k: {})
+        assert lines == [] and records == []
+        lines2, records2 = execute_tool_calls([{"name": "get_outline", "arguments": "不是字典"}], lambda _n, **_k: {})
+        assert len(lines2) == 1 and records2[0]["arguments"] == {}
+
+
+class TestChatWithTools:
+    """`chat_with_tools` 的入口边界：没有可调用工具时零额外请求、原样返回首轮响应。"""
+
+    def test_non_callable_call_tool_returns_response_untouched(self):
+        class _AI:
+            def __init__(self):
+                self.calls = []
+
+            def chat(self, *a, **k):
+                self.calls.append((a, k))
+                return "不该被调用"
+
+        ai = _AI()
+        response = '{"tool_calls": [{"name": "get_outline", "arguments": {}}]}'
+        out = chat_with_tools(ai, "sys", "prompt", response, None, max_tokens=100)
+        assert out == response, "call_tool 不可调用时应原样返回，不发起额外请求"
+        assert ai.calls == []
+
+    def test_prose_response_passes_through_without_extra_chat(self):
+        class _AI:
+            def __init__(self):
+                self.calls = []
+
+            def chat(self, *a, **k):
+                self.calls.append((a, k))
+                return "不该被调用"
+
+        ai = _AI()
+        out = chat_with_tools(ai, "sys", "prompt", "这是正文。", lambda _n, **_k: {}, max_tokens=100)
+        assert out == "这是正文。"
+        assert ai.calls == []
+
+    def test_rounds_execute_then_return_prose(self):
+        class _AI:
+            def __init__(self):
+                self.calls = []
+
+            def chat(self, *a, **k):
+                self.calls.append((a, k))
+                return "最终正文。"
+
+        ai = _AI()
+        seen = []
+
+        def call_tool(name, **kw):
+            seen.append((name, kw))
+            return {"success": True, "result": "大纲内容"}
+
+        response = '{"tool_calls": [{"name": "get_outline", "arguments": {"chapter_num": 2}}]}'
+        out = chat_with_tools(ai, "sys", "prompt", response, call_tool, max_tokens=100, label="第2章")
+        assert out == "最终正文。"
+        assert seen == [("get_outline", {"chapter_num": 2})]
+        assert len(ai.calls) == 1
+
+    def test_forced_round_still_tool_json_returns_empty(self):
+        """轮次用尽后强制出正文仍只给工具指令 ⇒ 返回空串（不能把工具 JSON 当正文写进书里）。"""
+
+        class _AI:
+            def chat(self, *a, **k):
+                return '{"tool_calls": [{"name": "get_outline", "arguments": {}}]}'
+
+        ai = _AI()
+        response = '{"tool_calls": [{"name": "get_outline", "arguments": {}}]}'
+        out = chat_with_tools(ai, "sys", "prompt", response, lambda _n, **_k: {"success": True}, max_tokens=100)
+        assert out == ""
 
 
 # ====================================================================== Writer 集成

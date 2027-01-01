@@ -12,6 +12,7 @@ from app.application.prompt_eval import (
     duplicate_paragraph_ratio,
     evaluate_sample,
     evaluate_samples,
+    summarize_directory,
 )
 
 REPO = Path(__file__).resolve().parent.parent
@@ -83,3 +84,33 @@ class TestEvaluateSample:
         payload = json.loads(proc.stdout)
         assert payload[0]["name"].endswith("draft.txt")
         assert payload[0]["detail_ok"] is True
+
+    def test_summarize_directory_pairs_reference_and_skips_noise(self, tmp_path):
+        """`summarize_directory` 的目录约定：只收 .txt/.md；同名 `.reference.txt` 自动配对；
+        其它后缀、子目录与 `.reference.txt` 自身不单独成样本。"""
+        sample_dir = tmp_path / "samples"
+        sample_dir.mkdir()
+        (sample_dir / "a.txt").write_text(GOOD_SAMPLE, encoding="utf-8")
+        (sample_dir / "a.reference.txt").write_text(GOOD_SAMPLE, encoding="utf-8")
+        (sample_dir / "b.md").write_text(BAD_SAMPLE, encoding="utf-8")
+        (sample_dir / "notes.json").write_text("{}", encoding="utf-8")
+        (sample_dir / "sub").mkdir()
+
+        cards = summarize_directory(sample_dir)
+
+        assert [card["name"] for card in cards] == ["a.txt", "b.md"]
+        # a.txt 配到了 a.reference.txt（同内容）⇒ 细节守恒 100%；b.md 无参考 ⇒ 不算 detail 字段
+        assert cards[0]["detail_ok"] is True and cards[0]["detail_ratio"] == 1.0
+        assert "detail_ratio" not in cards[1]
+        assert cards[1]["slop_hard"] > cards[0]["slop_hard"]
+
+    def test_collect_slop_issues_survives_broken_processor(self, monkeypatch):
+        """词表/处理器坏掉时评估工具不应抛错（返回空列表，评估照常跑完）。"""
+        import app.application.prompt_eval as pe
+
+        class _Boom:
+            def check_text(self, _text):
+                raise RuntimeError("词表坏了")
+
+        monkeypatch.setattr(pe, "AntiSlopProcessor", _Boom)
+        assert collect_slop_issues(GOOD_SAMPLE) == []

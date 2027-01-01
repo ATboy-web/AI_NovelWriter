@@ -289,6 +289,155 @@ class TestConceptNotPolluted:
         assert 'concept = f"{base_concept}' in body or "base_concept" in body, "提示词应拼到局部变量 concept 上"
 
 
+class TestAutoGenerateConceptClosure:
+    """`_auto_generate` 的嵌套 `run()` 必须读到外层的 `concept`（2027-01-01 事故）。
+
+    现场日志：
+
+        [内容模式] 18+:开 擦边:开
+        世界观生成失败，跳过: cannot access local variable 'concept' where it is not associated with a value
+        ...
+        大纲生成失败: cannot access local variable 'concept' where it is not associated with a value
+
+    根因：`run()` 里写了三处 `concept = concept`。Python 的规则是**只要函数体里出现过
+    赋值，该名字整个函数内都是局部变量** —— 于是右侧求值时它还没有绑定 ⇒
+    `UnboundLocalError`。这个异常被外层的 `try/except Exception` 吞掉后，只留下
+    "世界观生成失败 / 大纲生成失败"两行日志，世界设定与整本大纲全没生成。
+
+    那个写法来自 2026-11-19 的 `6321ef9`：把 `concept = meta.get("concept", "")`
+    改成"读外层 concept"时误留了自赋值（意图大概是 `nonlocal` 却写成了赋值）。
+    这里用**运行时**测试钉住它 —— 静态字符串守卫拦不住"能编译但语义错"的代码。
+    """
+
+    @staticmethod
+    def _auto_generate_node() -> ast.FunctionDef:
+        tree = ast.parse((REPO / "app" / "generation_ui.py").read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "_auto_generate":
+                return node
+        raise AssertionError("找不到 _auto_generate")
+
+    def test_no_self_assignment_in_auto_generate(self):
+        """通用守卫：`_auto_generate` 内不得出现 `x = x` 自赋值。
+
+        这种语句不是"保持原值"的合法写法 —— 它会把 `x` 变成当前函数的局部变量，
+        进而让外层同名变量在该函数内不可见。
+        """
+        bad = []
+        for node in ast.walk(self._auto_generate_node()):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == node.value.id:
+                        bad.append((node.lineno, target.id))
+        assert not bad, f"_auto_generate 里出现自赋值 x = x（会把 x 变成局部变量）: {bad}"
+
+    def test_nested_run_does_not_rebind_concept(self):
+        """更具体：嵌套 `run()` 里不得给 `concept` 赋值（只能读外层闭包变量）。"""
+        node = self._auto_generate_node()
+        run_fn = next(
+            (n for n in node.body if isinstance(n, ast.FunctionDef) and n.name == "run"),
+            None,
+        )
+        assert run_fn is not None, "找不到 _auto_generate 里的 run()"
+        stores = [
+            n.lineno
+            for n in ast.walk(run_fn)
+            if isinstance(n, ast.Name) and n.id == "concept" and isinstance(n.ctx, ast.Store)
+        ]
+        assert not stores, f"run() 里又给 concept 赋值了（行 {stores}）—— 会触发 UnboundLocalError"
+
+    def test_world_settings_and_outline_receive_concept(self, tmp_path, monkeypatch):
+        """运行时回归：走一遍"没有 settings.json"的自动创作入口。
+
+        修复前这里会抛 `UnboundLocalError: concept`，被吞成两行"生成失败"；
+        修复后 `generate_settings` / `generate_outline` 都必须收到拼好的 concept。
+        """
+        import threading
+        import types
+
+        from app import generation_ui
+        from app.generation_ui import GenerationMixin
+
+        class _SyncThread:
+            """把 threading.Thread 变成同步执行 —— run() 里的异常才能在本线程暴露。"""
+
+            def __init__(self, target=None, daemon=None, **kwargs):
+                self._target = target
+
+            def start(self):
+                self._target()
+
+        monkeypatch.setattr(generation_ui, "threading", types.SimpleNamespace(Thread=_SyncThread))
+
+        calls = {"settings": [], "outline": []}
+
+        class _Agent:
+            def generate_settings(self, genre, title, concept):
+                calls["settings"].append((genre, title, concept))
+                return {"世界": {}}
+
+            def generate_outline(self, genre, title, count, concept="", total_chapters=None):
+                calls["outline"].append(concept)
+                return []
+
+        class _Store:
+            def __init__(self):
+                self.updated = []
+
+            def update_meta(self, meta):
+                self.updated.append(dict(meta))
+                return meta
+
+        class _AutoBtn:
+            def config(self, **kwargs):
+                pass
+
+        # 预置 characters / outlines，让流程跳过角色生成与整体大纲，聚焦 concept 传递
+        (tmp_path / "characters").mkdir()
+        (tmp_path / "characters" / "c1.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "outlines").mkdir()
+        (tmp_path / "outlines" / "overall.json").write_text("[]", encoding="utf-8")
+        (tmp_path / "outlines" / "stories.json").write_text("{}", encoding="utf-8")
+
+        meta = {
+            "genre": "东方玄幻",
+            "title": "测试小说",
+            "concept": "原始概念",
+            "total_chapters": 1,
+            "chapter_count": 1,
+        }
+        logs: list[str] = []
+        store = _Store()
+
+        app = GenerationMixin.__new__(GenerationMixin)
+        app.current_novel_dir = tmp_path
+        app.config = {"adult_content": True, "edge_content": False}
+        app.agent = _Agent()
+        app.outline = []
+        app.root = None
+        app.auto_btn = _AutoBtn()
+        app._auto_running = False
+        app._state_lock = threading.Lock()
+        app._get_meta = lambda: meta
+        app._log = logs.append
+        app._check_ready = lambda: True
+        app._build_content_hint = lambda adult, edge, genre: "【内容提示】"
+        app._novel_store = lambda: store
+        app._refresh_outline_list = lambda: None
+        app._clear_checkpoint = lambda: None
+
+        app._auto_generate()
+
+        assert not [m for m in logs if "生成失败" in m], f"自动创作里仍有生成失败：{logs}"
+        expected = "原始概念\n\n【内容提示】"
+        assert calls["settings"] == [("东方玄幻", "测试小说", expected)], (
+            f"世界观生成没拿到 concept: {calls['settings']}"
+        )
+        assert calls["outline"] == [expected], f"大纲生成没拿到 concept: {calls['outline']}"
+        assert any("[世界观] 已基于用户想法生成世界观" in m for m in logs), f"世界观生成未走成功分支：{logs}"
+        assert meta["concept"] == "原始概念", "concept 被写回 meta 了（提示词污染回归）"
+
+
 # ====================================================================== 默认不思考
 
 

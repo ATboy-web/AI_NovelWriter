@@ -258,12 +258,16 @@ class TestAgentConsistencyTool:
         assert any("失败（忽略）" in line for line in logs)
 
     def test_tool_registration_and_ui_wiring_are_real(self):
+        import app.generation_review_ui as generation_review_ui
         import app.generation_ui as generation_ui
 
         register_src = inspect.getsource(NovelAgent._register_tools)
         assert "self._check_consistency(content, chapter)" in register_src
         assert "一致性检查完成, 内容长度" not in register_src, "纯桩已移除"
 
-        ui_src = inspect.getsource(generation_ui)
+        # 拆分批次 4c：`_review_context` 已平移到 `app/generation_review_ui.py`。
+        # 两处源码拼起来查，保证「审校输出不再停留在旧的句式入口」这条约束
+        # 无论实现住在哪个文件都成立。
+        ui_src = inspect.getsource(generation_ui) + inspect.getsource(generation_review_ui)
         assert "from app.application.consistency_policy import check_consistency" in ui_src
         assert "check_chapter" not in ui_src, "审校输出不再停留在旧的句式入口"

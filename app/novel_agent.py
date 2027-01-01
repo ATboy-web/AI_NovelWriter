@@ -246,8 +246,8 @@ def _safe_tool_error(exc: Exception) -> str:
         home = os.path.expanduser("~")
         if home and len(home) > 3:
             detail = detail.replace(home, "~").replace(home.replace("\\", "/"), "~")
-    except Exception:
-        pass
+    except Exception as home_exc:  # noqa: BLE001 - 路径脱敏是锦上添花，失败时保留原始摘要
+        logger.debug(f"[工具] 本机路径脱敏失败（保留原始摘要）: {type(home_exc).__name__}")
     if len(detail) > _TOOL_ERROR_MAX_CHARS:
         detail = detail[:_TOOL_ERROR_MAX_CHARS] + "…"
     return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
